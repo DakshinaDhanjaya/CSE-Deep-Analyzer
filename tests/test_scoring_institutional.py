@@ -351,6 +351,19 @@ def test_recompute_financial_sectors_accrual_and_graham_ncavps_exclusions():
             'graham margin of safety' not in (d.label or '').lower() and 'ncavps' not in (d.label or '').lower()
             for d in sc.drivers.negative + sc.drivers.positive
         )
+        total_w = sum(
+            float(p.effective_weight)
+            for k, p in sc.pillars.items()
+            if k in ('valuation', 'quality', 'growth', 'momentum') and p.score is not None
+        ) or 1.0
+        weighted_sum = sum(
+            float(p.score) * float(p.effective_weight)
+            for k, p in sc.pillars.items()
+            if k in ('valuation', 'quality', 'growth', 'momentum') and p.score is not None
+        ) / total_w
+        assert sc.composite is not None
+        assert abs(float(sc.composite) - (weighted_sum - float(sc.drivers.liquidity_penalty or 0.0))) <= 6.5
+        assert sc.composite < 90.0
 
     assert any('cash flow accrual quality' in (d.label or '').lower() for d in ins_sc.drivers.negative)
     assert all(

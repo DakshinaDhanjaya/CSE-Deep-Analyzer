@@ -97,7 +97,7 @@ def _applicable_keys(key: PillarKey, sector_model: str) -> List[str]:
         return ['pe', 'pe_vs_history', 'pb', 'graham_mos', 'ey_spread', 'dividend_yield']
     if key == 'quality':
         if sector_model in ('bank', 'finance_lfc', 'bank_finance'):
-            return ['roe', 'accrual_quality', 'roa', 'equity_assets', 'cost_to_income', 'impairment_to_nii']
+            return ['roe', 'roa', 'equity_assets', 'cost_to_income', 'impairment_to_nii']
         if sector_model == 'insurance':
             return ['roe', 'net_margin', 'accrual_quality', 'roa', 'equity_assets']
         return ['roe', 'roic', 'roce', 'net_margin', 'gross_margin', 'accrual_quality', 'sloan_accrual', 'debt_equity', 'interest_coverage', 'current_ratio', 'piotroski_f', 'altman_z2']
@@ -560,15 +560,16 @@ def compute_stock_score(inp: ScoringInput) -> ScoreRecord:
             accrual = latest.operating_cash_flow / latest.net_profit
             cash_conversion = accrual
             quality_metrics['cfo_to_net_profit'] = to_fixed(accrual, 2)
-            sub_metrics.append(
-                _SubMetricResult(
-                    key='accrual_quality',
-                    label='Cash Flow Accrual Quality',
-                    pillar='quality',
-                    score=linear_score(accrual, 0.2, 1.25),
-                    detail=f'CFO/Net Profit {accrual:.2f}x',
+            if sector_model not in ('bank', 'finance_lfc', 'bank_finance'):
+                sub_metrics.append(
+                    _SubMetricResult(
+                        key='accrual_quality',
+                        label='Cash Flow Accrual Quality',
+                        pillar='quality',
+                        score=linear_score(accrual, 0.2, 1.25),
+                        detail=f'CFO/Net Profit {accrual:.2f}x',
+                    )
                 )
-            )
 
         sloan_accrual = compute_sloan_accrual(latest.net_profit, latest.operating_cash_flow, latest.total_assets)
         if sloan_accrual is not None:

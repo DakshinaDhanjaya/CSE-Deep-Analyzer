@@ -5924,7 +5924,7 @@
       },
       "expected": {
         "symbol": "COMB.N0000",
-        "composite": 76.2,
+        "composite": 75.7,
         "rating": "Strong Buy",
         "confidence": "Low",
         "pillars": {
@@ -5954,13 +5954,13 @@
             "key": "quality",
             "label": "Quality",
             "role": "fundamental",
-            "score": 86.7,
-            "raw_score": 86.7,
+            "score": 85.2,
+            "raw_score": 85.2,
             "weight": 30.0,
             "effective_weight": 33.3,
-            "usable_count": 5,
-            "total_count": 6,
-            "coverage": 0.83,
+            "usable_count": 4,
+            "total_count": 5,
+            "coverage": 0.8,
             "coverage_weight": 1.0,
             "anchor_present": true,
             "metrics": {
@@ -6125,9 +6125,9 @@
           "completeness": {
             "non_null_pillars": 4,
             "total_pillars": 4,
-            "usable_metrics": 20,
-            "total_metrics": 29,
-            "avg_coverage": 0.64
+            "usable_metrics": 19,
+            "total_metrics": 28,
+            "avg_coverage": 0.63
           },
           "safety_grade": "Moderate",
           "red_flags": [],
@@ -6158,7 +6158,25 @@
         "mos_pct": null,
         "safety_tier": null,
         "tech_signal": null,
-        "rating_note": null
+        "rating_note": null,
+        "rs_rating": null,
+        "rs_vs_aspi_63d_pct": null,
+        "rvol_20d": null,
+        "accum_ratio_10d": null,
+        "smart_money_signal": null,
+        "market_stage": null,
+        "pct_from_52w_high": null,
+        "vcp_tightness": null,
+        "action_status": null,
+        "action_reason": null,
+        "playbooks": [],
+        "entry_zone_low": null,
+        "entry_zone_high": null,
+        "stop_loss": null,
+        "target_price": null,
+        "net_rr_ratio": null,
+        "net_upside_pct": null,
+        "net_risk_pct": null
       }
     },
     {
@@ -21569,8 +21587,8 @@
       },
       "expected": {
         "symbol": "COMB.N0000",
-        "composite": 67.4,
-        "rating": "Buy",
+        "composite": 71.7,
+        "rating": "Strong Buy",
         "confidence": "Medium",
         "pillars": {
           "valuation": {
@@ -21599,13 +21617,13 @@
             "key": "quality",
             "label": "Quality",
             "role": "fundamental",
-            "score": 63.3,
-            "raw_score": 63.3,
+            "score": 76.3,
+            "raw_score": 76.3,
             "weight": 30.0,
             "effective_weight": 33.3,
-            "usable_count": 5,
-            "total_count": 6,
-            "coverage": 0.83,
+            "usable_count": 4,
+            "total_count": 5,
+            "coverage": 0.8,
             "coverage_weight": 1.0,
             "anchor_present": true,
             "metrics": {
@@ -21703,12 +21721,6 @@
           ],
           "negative": [
             {
-              "pillar": "quality",
-              "label": "Cash Flow Accrual Quality",
-              "impact": -38.5,
-              "detail": "CFO/Net Profit 0.22x"
-            },
-            {
               "pillar": "momentum",
               "label": "MACD Histogram",
               "impact": -9.3,
@@ -21719,6 +21731,12 @@
               "label": "Equity / Assets Ratio",
               "impact": -1.7,
               "detail": "Equity/Assets 10.0%"
+            },
+            {
+              "pillar": "momentum",
+              "label": "52-Week Range Position",
+              "impact": 2.1,
+              "detail": "At 45% of 52W range"
             }
           ],
           "metrics": {
@@ -21761,7 +21779,7 @@
           "data_as_of": "2026-12-03",
           "benchmark_basis": "absolute",
           "calibration_basis": "fixed",
-          "pre_override_rating": "Buy",
+          "pre_override_rating": "Strong Buy",
           "rating_eligible": true,
           "ineligibility_reason": null,
           "technical_only": false,
@@ -21770,9 +21788,9 @@
           "completeness": {
             "non_null_pillars": 4,
             "total_pillars": 4,
-            "usable_metrics": 22,
-            "total_metrics": 29,
-            "avg_coverage": 0.71
+            "usable_metrics": 21,
+            "total_metrics": 28,
+            "avg_coverage": 0.7
           },
           "safety_grade": "Safe",
           "red_flags": [],
@@ -21802,7 +21820,25 @@
         "mos_pct": null,
         "safety_tier": null,
         "tech_signal": null,
-        "rating_note": null
+        "rating_note": null,
+        "rs_rating": null,
+        "rs_vs_aspi_63d_pct": null,
+        "rvol_20d": null,
+        "accum_ratio_10d": null,
+        "smart_money_signal": null,
+        "market_stage": null,
+        "pct_from_52w_high": null,
+        "vcp_tightness": null,
+        "action_status": null,
+        "action_reason": null,
+        "playbooks": [],
+        "entry_zone_low": null,
+        "entry_zone_high": null,
+        "stop_loss": null,
+        "target_price": null,
+        "net_rr_ratio": null,
+        "net_upside_pct": null,
+        "net_risk_pct": null
       }
     },
     {
@@ -26714,7 +26750,7 @@
             "weight": 30.0,
             "effective_weight": 0.0,
             "usable_count": 0,
-            "total_count": 6,
+            "total_count": 5,
             "coverage": 0.0,
             "coverage_weight": 0.0,
             "anchor_present": false,
@@ -26870,7 +26906,7 @@
             "non_null_pillars": 1,
             "total_pillars": 4,
             "usable_metrics": 11,
-            "total_metrics": 29,
+            "total_metrics": 28,
             "avg_coverage": 1.0
           },
           "safety_grade": null,
@@ -26896,7 +26932,25 @@
         "mos_pct": null,
         "safety_tier": null,
         "tech_signal": null,
-        "rating_note": null
+        "rating_note": null,
+        "rs_rating": null,
+        "rs_vs_aspi_63d_pct": null,
+        "rvol_20d": null,
+        "accum_ratio_10d": null,
+        "smart_money_signal": null,
+        "market_stage": null,
+        "pct_from_52w_high": null,
+        "vcp_tightness": null,
+        "action_status": null,
+        "action_reason": null,
+        "playbooks": [],
+        "entry_zone_low": null,
+        "entry_zone_high": null,
+        "stop_loss": null,
+        "target_price": null,
+        "net_rr_ratio": null,
+        "net_upside_pct": null,
+        "net_risk_pct": null
       }
     },
     {
@@ -41985,7 +42039,7 @@
             "weight": 30.0,
             "effective_weight": 0.0,
             "usable_count": 0,
-            "total_count": 6,
+            "total_count": 5,
             "coverage": 0.0,
             "coverage_weight": 0.0,
             "anchor_present": false,
@@ -42141,7 +42195,7 @@
             "non_null_pillars": 1,
             "total_pillars": 4,
             "usable_metrics": 11,
-            "total_metrics": 29,
+            "total_metrics": 28,
             "avg_coverage": 1.0
           },
           "safety_grade": null,
@@ -42167,7 +42221,25 @@
         "mos_pct": null,
         "safety_tier": null,
         "tech_signal": null,
-        "rating_note": null
+        "rating_note": null,
+        "rs_rating": null,
+        "rs_vs_aspi_63d_pct": null,
+        "rvol_20d": null,
+        "accum_ratio_10d": null,
+        "smart_money_signal": null,
+        "market_stage": null,
+        "pct_from_52w_high": null,
+        "vcp_tightness": null,
+        "action_status": null,
+        "action_reason": null,
+        "playbooks": [],
+        "entry_zone_low": null,
+        "entry_zone_high": null,
+        "stop_loss": null,
+        "target_price": null,
+        "net_rr_ratio": null,
+        "net_upside_pct": null,
+        "net_risk_pct": null
       }
     },
     {
@@ -69841,7 +69913,7 @@
             "weight": 30.0,
             "effective_weight": 0.0,
             "usable_count": 0,
-            "total_count": 6,
+            "total_count": 5,
             "coverage": 0.0,
             "coverage_weight": 0.0,
             "anchor_present": false,
@@ -69991,7 +70063,7 @@
             "non_null_pillars": 1,
             "total_pillars": 4,
             "usable_metrics": 11,
-            "total_metrics": 29,
+            "total_metrics": 28,
             "avg_coverage": 1.0
           },
           "safety_grade": null,
@@ -70019,7 +70091,25 @@
         "mos_pct": null,
         "safety_tier": null,
         "tech_signal": null,
-        "rating_note": null
+        "rating_note": null,
+        "rs_rating": null,
+        "rs_vs_aspi_63d_pct": null,
+        "rvol_20d": null,
+        "accum_ratio_10d": null,
+        "smart_money_signal": null,
+        "market_stage": null,
+        "pct_from_52w_high": null,
+        "vcp_tightness": null,
+        "action_status": null,
+        "action_reason": null,
+        "playbooks": [],
+        "entry_zone_low": null,
+        "entry_zone_high": null,
+        "stop_loss": null,
+        "target_price": null,
+        "net_rr_ratio": null,
+        "net_upside_pct": null,
+        "net_risk_pct": null
       }
     },
     {
