@@ -1,0 +1,622 @@
+import re
+import unicodedata
+from typing import Any, Dict, List, Optional, Tuple
+from rapidfuzz import fuzz
+
+SLFRS_SYNONYM_LIBRARY: Dict[str, Dict[str, Any]] = {
+    'revenue': {
+        'statement': 'comprehensive_income',
+        'aliases': [
+            'revenue',
+            'net revenue',
+            'revenue/ income',
+            'revenue / income',
+            'other operating revenue',
+            'turnover',
+            'gross revenue',
+            'revenue from contracts with customers',
+            'revenue from contracts with',
+            'total revenue',
+            'sales revenue',
+            'investment income',
+            'dividend income',
+            'total operating income',
+            'net gain on financial assets',
+            'operating income',
+        ],
+    },
+    'net_interest_income': {
+        'statement': 'comprehensive_income',
+        'aliases': [
+            'net interest income',
+            'gross income',
+            'net interest and dividend income',
+        ],
+    },
+    'cost_of_sales': {
+        'statement': 'comprehensive_income',
+        'aliases': [
+            'cost of sales',
+            'cost of services',
+            'cost of goods sold',
+            'direct costs',
+        ],
+    },
+    'gross_profit': {
+        'statement': 'comprehensive_income',
+        'aliases': [
+            'gross profit',
+            'gross profit for the period',
+            'gross profit for the year',
+        ],
+    },
+    'administrative_expenses': {
+        'statement': 'comprehensive_income',
+        'aliases': [
+            'administrative expenses',
+            'admin expenses',
+            'administration expenses',
+            'general and administrative expenses',
+        ],
+    },
+    'distribution_expenses': {
+        'statement': 'comprehensive_income',
+        'aliases': [
+            'distribution expenses',
+            'distribution costs',
+            'selling and distribution expenses',
+            'selling and distribution costs',
+            'selling and distribution',
+        ],
+    },
+    'finance_income': {
+        'statement': 'comprehensive_income',
+        'aliases': [
+            'finance income',
+            'interest income',
+        ],
+    },
+    'interest_expense': {
+        'statement': 'comprehensive_income',
+        'aliases': [
+            'finance costs',
+            'finance cost',
+            'finance expenses',
+            'interest expense',
+            'interest expenses',
+        ],
+    },
+    'operating_profit': {
+        'statement': 'comprehensive_income',
+        'aliases': [
+            'operating profit',
+            'total operating profit',
+            'results from operating activities',
+            'profit from operating activities',
+            'profit from operations',
+            'operating profit before share of profit of equity accounted investees',
+            'profit before finance cost',
+            'profit before finance costs',
+        ],
+    },
+    'profit_before_tax': {
+        'statement': 'comprehensive_income',
+        'aliases': [
+            'profit before tax',
+            'profit before taxation',
+            'profit before income tax',
+            'profit/(loss) before taxation',
+            'profit/(loss) before tax',
+            'profit or loss before tax',
+        ],
+    },
+    'income_tax_expense': {
+        'statement': 'comprehensive_income',
+        'aliases': [
+            'income tax expense',
+            'income tax expense charge reversal',
+            'income tax expense (charge)/reversal',
+            'income tax (expense)/reversal',
+            'income tax credits expenses',
+            'income tax credits / (expenses)',
+            'taxation',
+            'income tax',
+            'tax expense',
+        ],
+    },
+    'profit_for_period': {
+        'statement': 'comprehensive_income',
+        'aliases': [
+            'profit for the period',
+            'profit for the year',
+            'net profit',
+            'profit/(loss) for the period',
+            'profit/(loss) for the year',
+            'profit/(loss) for the year/period',
+            'profit /(loss) for the year/period',
+            'profit/(loss) after tax',
+            'profit after tax',
+            'profit after taxation',
+            'loss for the period',
+            'loss for the year',
+            'net profit for',
+            'profit for the period from continuing operations',
+            'profit after income taxation',
+        ],
+    },
+    'profit_attributable_owners': {
+        'statement': 'comprehensive_income',
+        'aliases': [
+            'profit attributable to owners of the parent',
+            'profit attributable to equity holders of the company',
+            'profit attributable to equity holders of the parent',
+            'equity holders of the parent',
+            'owners of the parent',
+            'equity holders of the company',
+        ],
+    },
+    'non_controlling_interests': {
+        'statement': 'comprehensive_income',
+        'aliases': [
+            'non-controlling interests',
+            'non controlling interests',
+            'minority interest',
+            'minority interests',
+            'profit attributable to non-controlling interests',
+        ],
+    },
+    'eps_basic': {
+        'statement': 'comprehensive_income',
+        'aliases': [
+            'basic eps',
+            'basic earnings per share',
+            'basic earnings per ordinary share for the period',
+            'earnings / (loss) per ordinary share',
+            'earnings per share on profit basic earning per share',
+            'earning per share basic profit loss for the period attributable to',
+            'earning per share basic profit for the period attributable to',
+            'earnings per share',
+            'basic diluted loss per share',
+            'basic and diluted earnings per share',
+            'per share basic diluted',
+            'basic loss per share',
+            'loss per share',
+            'weighted average earnings per share',
+            'basic rupees per share',
+            'earnings per share basic diluted earnings per share',
+            'earnings per share from continuing operations',
+            'basic profit per share rs',
+            'loss per share - basic diluted',
+            'loss per share for the period',
+            'earnings per share - lkr',
+            'earnings per share diluted and basic earnings per ordinary',
+        ],
+    },
+    'total_assets': {
+        'statement': 'financial_position',
+        'aliases': ['total assets'],
+    },
+    'current_assets': {
+        'statement': 'financial_position',
+        'aliases': ['total current assets', 'current assets'],
+    },
+    'non_current_assets': {
+        'statement': 'financial_position',
+        'aliases': ['total non-current assets', 'non-current assets', 'non current assets'],
+    },
+    'total_equity': {
+        'statement': 'financial_position',
+        'aliases': [
+            'total equity',
+            'shareholders funds',
+            'total shareholders equity',
+            "total shareholders' funds",
+            'total shareholders funds',
+        ],
+    },
+    'stated_capital': {
+        'statement': 'financial_position',
+        'aliases': ['stated capital', 'share capital'],
+    },
+    'retained_earnings': {
+        'statement': 'financial_position',
+        'aliases': [
+            'retained earnings',
+            'retained profit',
+            'retained profits',
+            'revenue reserves',
+            'revenue reserve',
+            'accumulated profit',
+            'accumulated profits',
+            'accumulated losses',
+            'accumulated loss',
+            'accumulated profit loss',
+            'unappropriated profit',
+        ],
+    },
+    'equity_attributable_to_parent': {
+        'statement': 'financial_position',
+        'aliases': [
+            'total equity attributable to equity holders of the company',
+            'total equity attributable to equity holders of the parent',
+            'equity attributable to equity holders of the company',
+            'equity attributable to equity holders of the parent',
+            'equity attributable to owners of the parent',
+            'equity attributable to owners of the company',
+        ],
+    },
+    'inventories': {
+        'statement': 'financial_position',
+        'aliases': ['inventories', 'inventory', 'stocks'],
+    },
+    'trade_receivables': {
+        'statement': 'financial_position',
+        'aliases': ['trade and other receivables', 'trade receivables'],
+    },
+    'total_liabilities': {
+        'statement': 'financial_position',
+        'aliases': ['total liabilities'],
+    },
+    'current_liabilities': {
+        'statement': 'financial_position',
+        'aliases': ['total current liabilities', 'current liabilities'],
+    },
+    'non_current_liabilities': {
+        'statement': 'financial_position',
+        'aliases': ['total non-current liabilities', 'non-current liabilities', 'non current liabilities'],
+    },
+    'balance_sheet_cash': {
+        'statement': 'financial_position',
+        'aliases': ['cash and cash equivalents', 'cash and bank balances', 'cash and short term funds'],
+    },
+    'non_current_borrowings': {
+        'statement': 'financial_position',
+        'aliases': [
+            'non-current borrowings',
+            'long term borrowings',
+            'interest bearing borrowings',
+            'interest bearing loans and borrowings',
+        ],
+    },
+    'current_borrowings': {
+        'statement': 'financial_position',
+        'aliases': [
+            'current borrowings',
+            'short term borrowings',
+            'bank overdrafts',
+        ],
+    },
+    'operating_cash_flow': {
+        'statement': 'cash_flows',
+        'aliases': [
+            'operating cash flow',
+            'net cash generated from operating activities',
+            'net cash flows from operating activities',
+            'net cash from operating activities',
+            'net cash flow from operating activities',
+            'net cash and cash equivalent from/(utilized in) operating activities',
+            'net cash and cash equivalents from/(utilized in) operating activities',
+            'net cash from/(used in) operating activities',
+            'net cash from used in operating activities',
+            'net cash flow from used in operating activities',
+        ],
+    },
+    'depreciation_amortization': {
+        'statement': 'cash_flows',
+        'aliases': [
+            'depreciation',
+            'depreciation of property plant and equipment',
+            'depreciation and amortisation',
+            'depreciation and amortization',
+            'depreciation amortisation',
+            'amortisation of intangible assets',
+            'amortization of intangible assets',
+            'amortisation of right of use assets',
+            'amortization of right of use assets',
+        ],
+    },
+    'dividends_paid': {
+        'statement': 'cash_flows',
+        'aliases': [
+            'dividend paid',
+            'dividends paid',
+            'ordinary dividends paid',
+            'dividends paid to equity holders',
+            'dividends paid to equity holders of the bank',
+            'dividends paid to shareholders',
+            'interim and final dividends paid',
+            'dividend paid to owners of the parent',
+        ],
+    },
+    'fair_value_gains': {
+        'statement': 'comprehensive_income',
+        'aliases': [
+            'fair value gain on investment properties',
+            'change in fair value of investment property',
+            'change in fair value of investment properties',
+            'net gains arising from changes in fair value of investment properties',
+            'gain on change in fair value of biological assets',
+            'change in fair value of biological assets',
+        ],
+    },
+    'impairment_charges': {
+        'statement': 'comprehensive_income',
+        'aliases': [
+            'impairment charges',
+            'impairment for loans and other losses',
+            'credit loss expense',
+            'impairment charge for loans and other losses',
+            'impairment charge reversal on loans and advances',
+        ],
+    },
+    'capex': {
+        'statement': 'cash_flows',
+        'aliases': [
+            'capital expenditure',
+            'purchase of property plant and equipment',
+            'acquisition of property plant and equipment',
+            'additions to property plant and equipment',
+        ],
+    },
+}
+
+_SECTION_BANNER_LABELS = {
+    'assets',
+    'non current assets',
+    'current assets',
+    'equity',
+    'equity liabilities',
+    'equity and liabilities',
+    'liabilities',
+    'non current liabilities',
+    'current liabilities',
+    'income statement',
+    'statement of profit or loss',
+    'statement of comprehensive income',
+    'statement of financial position',
+    'statement of cash flows',
+    'cash flows from operating activities',
+    'cash flows from investing activities',
+    'cash flows from financing activities',
+    'other comprehensive income',
+    'total comprehensive income',
+    'total comprehensive income for the period',
+    'total comprehensive income for the year',
+    'notes to the financial statements',
+    'attributable to',
+    'operating activities',
+    'investing activities',
+    'financing activities',
+}
+
+
+CORE_INDICATOR_FIELDS = frozenset({
+    'revenue',
+    'net_interest_income',
+    'gross_profit',
+    'operating_profit',
+    'profit_before_tax',
+    'income_tax_expense',
+    'profit_for_period',
+    'profit_attributable_owners',
+    'eps_basic',
+    'total_assets',
+    'current_assets',
+    'non_current_assets',
+    'total_equity',
+    'stated_capital',
+    'retained_earnings',
+    'total_liabilities',
+    'current_liabilities',
+    'non_current_liabilities',
+    'balance_sheet_cash',
+    'non_current_borrowings',
+    'current_borrowings',
+    'operating_cash_flow',
+    'capex',
+})
+
+_NON_CORE_INTERMEDIATE_LABELS = {
+    'other operating income',
+    'inventories',
+    'intangible assets',
+    'fair value gain on investment properties',
+    'gain on bargain purchase',
+    'net fee and commission income',
+    'investment in equity accounted investee',
+    'investment in equity accounted investees',
+    'other gains losses',
+    'share of profit of equity accounted investees',
+    'share of profit of investment in associates',
+    'share of profit from associates',
+    'net change in fair value through profit or loss financial assets',
+    'net change in fair value of financial assets at fair value through profit or loss',
+    'business promotion expenses',
+    'spare parts sales',
+    'interest paid to government and other on lease',
+    'equity attributable to owners of the company',
+    'equity attributable to owners of the',
+    'equity attributable to owners of the parent',
+    'equity attributable to equity holders of the parent',
+    'total equity attributable to equity holders',
+    'total equity attributable to equity holders of the company',
+    'total equity attributable to equity holders of the',
+    'deferred tax asset',
+    'deferred tax assets',
+    'deferred tax liability',
+    'deferred tax liabilities',
+    'property plant and equipment',
+    'property plant equipment',
+    'held to maturity financial assets',
+    'other income and gains',
+    'other operating expenses',
+    'less personnel expenses',
+    'personnel expenses',
+    'operating expenses personnel costs',
+    'personnel costs',
+    'tax liability',
+    'net gains arising from changes in fair value of investment properties',
+}
+
+
+def normalize_slfrs_label(text: str) -> str:
+    s = unicodedata.normalize('NFKC', text).lower().strip()
+    s = s.lstrip('-–—• ')
+    s = s.rstrip('* ')
+    s = re.sub(r'^(?:less|add)\s*:\s*', '', s)
+    s = re.sub(r'\(\s*note[-:\s]*\d+(?:\.\d+)?\s*\)', '', s)
+    s = re.sub(r'^\s*(?:(?:\(\s*)?(?:note\s*\d+|\d{1,3}[.)]?)(?:\s*\))?)\s+', '', s)
+    s = re.sub(r'\s+(?:(?:\(\s*)?(?:note\s*\d+|\d{1,3})(?:\s*\))?)\s*$', '', s)
+    s = re.sub(r'(?:\s*\((?:[a-z]{1,2}|i{1,3}|iv)\))+\s*$', '', s)
+    s = re.sub(r'\(\s*loss\s*\)\s*/\s*', '', s)
+    s = re.sub(r'/\s*\(\s*loss\s*\)', '', s)
+    s = re.sub(r'\(\s*(?:in\s+)?(?:rs\.?|lkr|rupees)\s*\)', '', s)
+    s = re.sub(r'(?:\s*[-–—]?\s*(?:\(\s*(?:group|company)\s*\)|(?:group|company)))\s*$', '', s)
+    s = re.sub(r'[^a-z0-9\s\-]', ' ', s)
+    s = re.sub(r'\s+', ' ', s).strip()
+    s = re.sub(r'^(?:equity\s+(?:(?:and|&)\s+)?liabilities(?:\s+equity)?)\s+', '', s)
+    s = re.sub(r'^cash\s+flows?\s+from\s+(?:used\s+in\s+)?(?:operating|investing|financing)\s+activities\s+', '', s)
+    s = re.sub(r'^(?:total\s+comprehensive\s+income|net\s+of\s+tax|earnings\s+deficit\s+per\s+share)\s+', '', s)
+    return s.strip()
+
+
+def is_non_review_noise_label(
+    label: str,
+    section: Optional[str] = None,
+    statement_type: Optional[str] = None,
+) -> bool:
+    raw = (label or '').strip()
+    if not raw:
+        return True
+    if raw.endswith(':'):
+        return True
+    raw_lower = raw.lower()
+    if 'diluted and basic' in raw_lower or 'basic and diluted' in raw_lower:
+        return True
+    if 'earnings per share' in raw_lower and ':' in raw_lower:
+        return True
+    norm = normalize_slfrs_label(raw)
+    if not norm or len(norm) < 3:
+        return True
+    if norm.isdigit():
+        return True
+    if norm in _SECTION_BANNER_LABELS or norm in _NON_CORE_INTERMEDIATE_LABELS:
+        return True
+    if statement_type == 'financial_position' and norm in ('non-controlling interests', 'non controlling interests', 'minority interest', 'minority interests'):
+        return True
+    sec_norm = (section or '').strip().lower()
+    if sec_norm in ('oci', 'attributable_oci'):
+        return True
+    if 'other comprehensive income' in norm or 'reclassification adjustment' in norm:
+        return True
+    if norm.startswith('items that will not be reclassified') or norm.startswith('items that may be reclassified'):
+        return True
+    if norm.startswith('total comprehensive income'):
+        return True
+    return False
+
+
+def get_slfrs_aliases_for_field(field_name: str) -> List[str]:
+    entry = SLFRS_SYNONYM_LIBRARY.get(field_name)
+    return list(entry.get('aliases', [])) if entry else []
+
+
+def detect_parent_nci_ambiguity(norm_label: str) -> bool:
+    has_parent = any(k in norm_label for k in ('owners of the parent', 'equity holders', 'parent'))
+    has_nci = any(k in norm_label for k in ('non controlling', 'non-controlling', 'minority'))
+    return has_parent and has_nci
+
+
+def match_slfrs_candidate(
+    row_label: str,
+    statement_type: str,
+    fields_spec: Dict[str, Any],
+    *,
+    is_contradictory_fn: Any,
+    threshold: float = 0.88,
+    ambiguity_margin: float = 0.05,
+) -> Dict[str, Any]:
+    norm = normalize_slfrs_label(row_label)
+    if not norm:
+        return {'matched_field': None, 'confidence': 0.0, 'reason': 'low_confidence', 'candidates': []}
+
+    scored: List[Tuple[float, str]] = []
+    seen_fields: set[str] = set()
+    candidate_pool: Dict[str, Tuple[str, List[str]]] = {}
+
+    for fname, spec in fields_spec.items():
+        if str(spec.get('statement') or '') != statement_type:
+            continue
+        merged_aliases = list(dict.fromkeys([str(a) for a in (spec.get('aliases') or [])] + get_slfrs_aliases_for_field(fname)))
+        candidate_pool[fname] = (statement_type, merged_aliases)
+
+    for fname, entry in SLFRS_SYNONYM_LIBRARY.items():
+        if str(entry.get('statement') or '') == statement_type and fname not in candidate_pool:
+            candidate_pool[fname] = (statement_type, list(entry.get('aliases', [])))
+
+    label_is_non = 'non-current' in row_label.lower() or 'non current' in norm
+    for fname, (_, aliases) in candidate_pool.items():
+        if fname in seen_fields:
+            continue
+        seen_fields.add(fname)
+        if is_contradictory_fn(norm, fname):
+            continue
+        best = 0.0
+        for al in aliases:
+            norm_al = normalize_slfrs_label(al)
+            if not norm_al:
+                continue
+            alias_is_non = 'non-current' in al.lower() or 'non current' in norm_al
+            if label_is_non != alias_is_non:
+                continue
+            if norm == norm_al:
+                best = 1.0
+                break
+            sim = max(
+                float(fuzz.ratio(norm, norm_al)),
+                float(fuzz.token_sort_ratio(norm, norm_al)),
+            ) / 100.0
+            if sim > best:
+                best = sim
+        if best > 0.0:
+            scored.append((round(best, 4), fname))
+
+    scored.sort(key=lambda x: x[0], reverse=True)
+    top_candidates = [{'field_name': f, 'score': round(s * 100.0, 1)} for s, f in scored[:3] if s >= 0.45]
+
+    if not scored:
+        return {'matched_field': None, 'confidence': 0.0, 'reason': 'low_confidence', 'candidates': []}
+
+    top_score, top_field = scored[0]
+    second_score = scored[1][0] if len(scored) > 1 else 0.0
+
+    if detect_parent_nci_ambiguity(norm):
+        return {
+            'matched_field': None,
+            'confidence': top_score,
+            'reason': 'ambiguous_match',
+            'candidates': top_candidates,
+        }
+
+    if top_score < threshold:
+        return {
+            'matched_field': None,
+            'confidence': top_score,
+            'reason': 'low_confidence',
+            'candidates': top_candidates,
+        }
+
+    if top_score < 0.98 and (top_score - second_score) < ambiguity_margin:
+        return {
+            'matched_field': None,
+            'confidence': top_score,
+            'reason': 'ambiguous_match',
+            'candidates': top_candidates,
+        }
+
+    return {
+        'matched_field': top_field,
+        'confidence': top_score,
+        'reason': None,
+        'candidates': top_candidates,
+    }

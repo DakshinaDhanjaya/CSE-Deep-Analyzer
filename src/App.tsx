@@ -1,0 +1,179 @@
+import { useState } from 'react';
+import {
+  Activity,
+  Award,
+  BookOpen,
+  Briefcase,
+  Building2,
+  Cpu,
+  Database,
+  Download,
+  Layers,
+  LayoutDashboard,
+  Moon,
+  Sun,
+  Tags,
+} from 'lucide-react';
+import BacktestPage from './components/BacktestPage.js';
+import CompanyExplorer from './components/CompanyExplorer.js';
+import Dashboard from './components/Dashboard.js';
+import DataCoveragePage from './components/DataCoveragePage.js';
+import MethodologyPage from './components/MethodologyPage.js';
+import LabelReviewPage from './components/LabelReviewPage.js';
+import PortfolioPage from './components/PortfolioPage.js';
+import PortfolioOptimizerPage from './components/PortfolioOptimizerPage.js';
+import RecommendationsPage from './components/RecommendationsPage.js';
+import ReportDownloaderPage from './components/ReportDownloaderPage.js';
+import SystemPage from './components/SystemPage.js';
+import { getThemeTokens } from './theme.js';
+import { useTheme } from './lib/theme.js';
+import { cn } from './lib/utils.js';
+
+type NavTab =
+  | 'dashboard'
+  | 'explorer'
+  | 'recommendations'
+  | 'coverage'
+  | 'downloader'
+  | 'label_review'
+  | 'portfolio'
+  | 'optimizer'
+  | 'backtest'
+  | 'system'
+  | 'methodology';
+
+type ExplorerTab = 'overview' | 'signal' | 'technical' | 'financials' | 'ingest' | 'valuation';
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [explorerTarget, setExplorerTarget] = useState<{
+    symbol?: string;
+    tab?: ExplorerTab;
+  }>({});
+  const [theme, toggleTheme] = useTheme();
+  const isDark = theme === 'dark';
+  const t = getThemeTokens(isDark);
+
+  const openExplorer = (symbol?: string, tab: ExplorerTab = 'overview') => {
+    setExplorerTarget({ symbol, tab });
+    setActiveTab('explorer');
+  };
+
+  const navItems: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard }> = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'explorer', label: 'Explorer', icon: Building2 },
+    { id: 'recommendations', label: 'Recommendations', icon: Award },
+    { id: 'coverage', label: 'Data Coverage', icon: Database },
+    { id: 'downloader', label: 'Downloader', icon: Download },
+    { id: 'label_review', label: 'Fix Rows', icon: Tags },
+    { id: 'portfolio', label: 'Portfolio', icon: Briefcase },
+    { id: 'optimizer', label: 'Optimizer', icon: Layers },
+    { id: 'backtest', label: 'Backtest', icon: Activity },
+    { id: 'system', label: 'System', icon: Cpu },
+    { id: 'methodology', label: 'Methodology', icon: BookOpen },
+  ];
+
+  return (
+    <div className={`h-screen overflow-hidden font-sans flex flex-col ${t.pageBg}`}>
+      <nav
+        className={`border-b backdrop-blur px-4 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0 ${
+          isDark
+            ? 'bg-[#0B0F19]/95 border-slate-800/80 text-slate-100'
+            : 'bg-white/95 border-slate-200 text-slate-900 shadow-sm'
+        }`}
+      >
+        <div className="flex items-center gap-2.5 shrink-0">
+          <div className="p-1.5 rounded-lg bg-blue-600 text-white">
+            <LayoutDashboard size={16} />
+          </div>
+          <h1 className="text-sm font-bold tracking-tight uppercase whitespace-nowrap">
+            CSE Analyst Desktop
+          </h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-1 min-w-0 text-[11px] font-semibold uppercase tracking-wide">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setActiveTab(item.id)}
+                className={cn(
+                  'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-colors shrink-0 whitespace-nowrap',
+                  activeTab === item.id
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : isDark
+                      ? 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                )}
+              >
+                <Icon size={13} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+          title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+          className={`shrink-0 p-1.5 rounded-lg border transition-colors ${
+            isDark
+              ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+              : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+          }`}
+        >
+          {isDark ? <Sun size={15} /> : <Moon size={15} />}
+        </button>
+      </nav>
+
+      <main className={`flex-1 overflow-y-auto min-w-0 app-scroll ${t.pageBg}`}>
+        <div className="max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-4 space-y-5 min-h-full flex flex-col">
+          <div className="flex-1 space-y-5 min-w-0">
+            {activeTab === 'dashboard' && (
+              <Dashboard
+                onExplore={(sym) => openExplorer(sym, 'overview')}
+                onOpenOptimizer={() => setActiveTab('optimizer')}
+              />
+            )}
+            {activeTab === 'explorer' && (
+              <CompanyExplorer
+                initialSymbol={explorerTarget.symbol}
+                initialTab={explorerTarget.tab}
+                onOpenMethodology={() => setActiveTab('methodology')}
+              />
+            )}
+            {activeTab === 'recommendations' && (
+              <RecommendationsPage onSelectSymbol={(sym, tab) => openExplorer(sym, tab || 'signal')} />
+            )}
+            {activeTab === 'coverage' && (
+              <DataCoveragePage onOpenExplorer={(sym) => openExplorer(sym, 'financials')} />
+            )}
+            {activeTab === 'downloader' && <ReportDownloaderPage />}
+            {activeTab === 'label_review' && <LabelReviewPage />}
+            {activeTab === 'portfolio' && (
+              <PortfolioPage onSelectSymbol={(sym) => openExplorer(sym, 'signal')} />
+            )}
+            {activeTab === 'optimizer' && (
+              <PortfolioOptimizerPage onSelectSymbol={(sym) => openExplorer(sym, 'signal')} />
+            )}
+            {activeTab === 'backtest' && <BacktestPage />}
+            {activeTab === 'system' && <SystemPage />}
+            {activeTab === 'methodology' && <MethodologyPage />}
+          </div>
+
+          <footer
+            className={`${t.card} px-4 py-2.5 flex flex-col md:flex-row items-center justify-between gap-2 text-[10px] shrink-0`}
+          >
+            <span className={`font-mono uppercase font-bold ${t.heading}`}>
+              CSE Analyst Desktop • Local Python &amp; SQLite Edition
+            </span>
+            <span className={`text-center md:text-right ${t.muted}`}>
+              Rule-based educational research tool for personal use only, not licensed investment advice. Data is delayed and from unofficial sources; verify with official CSE and company filings.
+            </span>
+          </footer>
+        </div>
+      </main>
+    </div>
+  );
+}

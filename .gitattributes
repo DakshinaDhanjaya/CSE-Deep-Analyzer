@@ -1,0 +1,7 @@
+*.py linguist-detectable=true
+server/** linguist-detectable=true
+scripts/** linguist-detectable=true
+tests/** linguist-detectable=true
+analytics/** linguist-detectable=true
+package-lock.json linguist-generated=true
+tests/fixtures/** linguist-vendored=true

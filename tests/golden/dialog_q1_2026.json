@@ -1,0 +1,67 @@
+{
+  "pdf_path": "data/pdfs/DIAL.N0000/FY2026/Quarterly_2026-03-31.pdf",
+  "pdf_sha256": "150ba6a38f16a3c4f4268a5dd1146316978e4502be686d21542224f572a55959",
+  "symbol": "DIAL.N0000",
+  "company_name": "DIALOG AXIATA PLC",
+  "fiscal_year": 2026,
+  "period": "Q1",
+  "level": "Group",
+  "unit_label": "Sri Lanka Rupees thousands",
+  "unit_multiplier": 1000,
+  "shares_outstanding": 9200334994,
+  "pages": {
+    "financial_position": 3,
+    "comprehensive_income": 4,
+    "cash_flows": 7
+  },
+  "printed_labels": {
+    "financial_position": "2",
+    "comprehensive_income": "3",
+    "cash_flows": "6"
+  },
+  "per_share_fields": [
+    "eps_basic",
+    "eps_diluted"
+  ],
+  "group_current_thousands": {
+    "total_assets": 280417244,
+    "total_equity": 99206489,
+    "total_liabilities": 181210755,
+    "stated_capital": 39905563,
+    "reserves": 59284778,
+    "non_controlling_interest": 16148,
+    "revenue": 47292196,
+    "gross_profit": 26846200,
+    "operating_profit": 12851123,
+    "profit_before_tax": 10886118,
+    "profit_for_period": 9187074,
+    "profit_attributable_owners": 9186092,
+    "profit_attributable_nci": 982,
+    "eps_basic": 1.0,
+    "eps_diluted": 1.0,
+    "operating_cash_flow": 19818356,
+    "cash_at_end_per_cash_flow_statement": 11276935,
+    "balance_sheet_cash": 18940082,
+    "bank_overdrafts": 7663147,
+    "fx_effect_on_cash": 170768,
+    "opening_cash": 3245397,
+    "net_increase_in_cash": 7860770
+  },
+  "group_comparative_thousands": {
+    "total_assets": 275475186,
+    "total_equity": 90012728,
+    "total_liabilities": 185462458,
+    "revenue": 43293951,
+    "profit_for_period": 4129054,
+    "eps_basic": 0.45,
+    "operating_cash_flow": 19424494
+  },
+  "company_current_thousands": {
+    "total_assets": 239904302,
+    "total_equity": 81908055,
+    "total_liabilities": 157996247,
+    "revenue": 36020411,
+    "profit_for_period": 7591884,
+    "eps_basic": 0.83
+  }
+}

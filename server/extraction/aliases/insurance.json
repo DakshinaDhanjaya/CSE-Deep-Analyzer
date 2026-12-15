@@ -1,0 +1,23 @@
+{
+  "profile": "insurance",
+  "extends": "general",
+  "required_fields": [
+    "total_assets",
+    "total_equity",
+    "total_liabilities",
+    "revenue",
+    "profit_for_period",
+    "eps_basic",
+    "operating_cash_flow"
+  ],
+  "fields": {
+    "revenue": {
+      "statement": "comprehensive_income",
+      "aliases": ["net earned premium", "gross written premium", "total revenue", "revenue"]
+    },
+    "operating_profit": {
+      "statement": "comprehensive_income",
+      "aliases": ["profit from operations", "underwriting profit", "operating profit"]
+    }
+  }
+}

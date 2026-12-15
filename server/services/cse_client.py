@@ -1,0 +1,621 @@
+import asyncio
+import json
+import math
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional, Set, Tuple
+import httpx
+from ..db.companies import get_company_by_symbol, list_companies, sync_companies_bulk
+from ..db.prices import get_latest_price, get_prices_by_symbol, upsert_prices_bulk
+from ..db.settings import get_settings
+from ..models import CompanyRecord, PriceBar
+from .recompute import recompute_all_scores
+from .symbols import base_symbol, canonicalize_symbol
+
+CSE_BASE_URL = 'https://www.cse.lk/api'
+OFFLINE_MESSAGE = 'Offline mode is on. Turn it off in System to download.'
+SHORT_TTL_SEC = 60.0
+LONG_TTL_SEC = 12.0 * 60.0 * 60.0
+MIN_REQUEST_INTERVAL_SEC = 1.5
+
+_memory_cache: Dict[str, Tuple[Any, float]] = {}
+_rate_lock = asyncio.Lock()
+_last_request_at = 0.0
+
+BROWSER_HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+    'Accept': 'application/json, text/plain, */*',
+    'Origin': 'https://www.cse.lk',
+    'Referer': 'https://www.cse.lk/',
+}
+
+
+class OfflineModeError(RuntimeError):
+    pass
+
+
+def ensure_online_mode() -> None:
+    if get_settings().offline_mode:
+        raise OfflineModeError(OFFLINE_MESSAGE)
+
+
+def _get_cache(key: str) -> Optional[Any]:
+    entry = _memory_cache.get(key)
+    if entry is None:
+        return None
+    val, expires_at = entry
+    if time.monotonic() > expires_at:
+        _memory_cache.pop(key, None)
+        return None
+    return val
+
+
+def _set_cache(key: str, value: Any, ttl_sec: float) -> None:
+    _memory_cache[key] = (value, time.monotonic() + ttl_sec)
+
+
+async def _throttle_cse() -> None:
+    global _last_request_at
+    async with _rate_lock:
+        now = time.monotonic()
+        elapsed = now - _last_request_at
+        if _last_request_at > 0 and elapsed < MIN_REQUEST_INTERVAL_SEC:
+            await asyncio.sleep(MIN_REQUEST_INTERVAL_SEC - elapsed)
+        _last_request_at = time.monotonic()
+
+
+async def fetch_cse_endpoint(
+    endpoint: str,
+    method: str = 'POST',
+    form_body: Optional[Dict[str, str]] = None,
+    json_body: Optional[Dict[str, Any]] = None,
+    ttl_sec: float = SHORT_TTL_SEC,
+    cache_key: Optional[str] = None,
+) -> Any:
+    ensure_online_mode()
+    key = cache_key or f'{method}:{endpoint}:{json.dumps(form_body or json_body or {}, sort_keys=True)}'
+    cached = _get_cache(key)
+    if cached is not None:
+        return cached
+
+    last_err: Optional[Exception] = None
+    async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+        for attempt in range(3):
+            try:
+                await _throttle_cse()
+                headers = dict(BROWSER_HEADERS)
+                if method == 'GET':
+                    resp = await client.get(f'{CSE_BASE_URL}/{endpoint}', headers=headers)
+                elif form_body is not None:
+                    headers['Content-Type'] = 'application/x-www-form-urlencoded'
+                    resp = await client.post(
+                        f'{CSE_BASE_URL}/{endpoint}',
+                        headers=headers,
+                        data=form_body,
+                    )
+                else:
+                    headers['Content-Type'] = 'application/json'
+                    resp = await client.post(
+                        f'{CSE_BASE_URL}/{endpoint}',
+                        headers=headers,
+                        json=json_body,
+                    )
+
+                if resp.status_code >= 400:
+                    raise RuntimeError(f'CSE HTTP {resp.status_code}')
+
+                text = resp.text
+                parsed = json.loads(text) if text else {}
+                _set_cache(key, parsed, ttl_sec)
+                return parsed
+            except Exception as err:
+                last_err = err
+                if attempt < 2:
+                    await asyncio.sleep((2 ** attempt) * 0.7)
+
+    raise last_err if last_err is not None else RuntimeError('CSE fetch failed')
+
+
+def _to_iso_date(raw: Any) -> str:
+    if isinstance(raw, (int, float)) and math.isfinite(raw):
+        sec = raw / 1000.0 if raw > 1e12 else raw
+        return datetime.fromtimestamp(sec, tz=timezone.utc).strftime('%Y-%m-%d')
+    if isinstance(raw, str) and raw.strip():
+        s = raw.strip()
+        try:
+            if s.endswith('Z'):
+                s = s[:-1] + '+00:00'
+            return datetime.fromisoformat(s).strftime('%Y-%m-%d')
+        except ValueError:
+            pass
+    return datetime.now(timezone.utc).strftime('%Y-%m-%d')
+
+
+def parse_chart_bars(symbol: str, raw: Any) -> List[PriceBar]:
+    clean = canonicalize_symbol(symbol)
+    bars: List[PriceBar] = []
+
+    if isinstance(raw, dict) and isinstance(raw.get('priceList'), list):
+        for p in raw['priceList']:
+            if not isinstance(p, list) or len(p) < 2:
+                continue
+            try:
+                close = float(p[1])
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(close) or close <= 0:
+                continue
+            vol = float(p[2]) if len(p) > 2 and p[2] is not None else None
+            bars.append(
+                PriceBar(
+                    symbol=clean,
+                    date=_to_iso_date(p[0]),
+                    close=close,
+                    volume=vol,
+                )
+            )
+    elif (isinstance(raw, dict) and isinstance(raw.get('chartData'), list)) or isinstance(raw, list):
+        items = raw['chartData'] if isinstance(raw, dict) else raw
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            raw_close = item.get('p') or item.get('y') or item.get('v') or item.get('close') or item.get('value') or 0
+            try:
+                close = float(raw_close)
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(close) or close <= 0:
+                continue
+            vol: Optional[float] = None
+            if item.get('q') is not None:
+                vol = float(item['q'])
+            elif item.get('v') is not None and item.get('p') is not None:
+                vol = float(item['v'])
+            bars.append(
+                PriceBar(
+                    symbol=clean,
+                    date=_to_iso_date(item.get('d') or item.get('t') or item.get('date')),
+                    open=float(item['o']) if item.get('o') is not None else None,
+                    high=float(item['h']) if item.get('h') is not None else None,
+                    low=float(item['l']) if item.get('l') is not None else None,
+                    close=close,
+                    volume=vol,
+                    turnover=float(item['to']) if item.get('to') is not None else None,
+                )
+            )
+    return bars
+
+
+async def get_daily_market_summary() -> Dict[str, Any]:
+    try:
+        data = await fetch_cse_endpoint('dailyMarketSummery', ttl_sec=SHORT_TTL_SEC)
+        top_gainers: List[Dict[str, Any]] = []
+        try:
+            g_data = await fetch_cse_endpoint('topGainers', ttl_sec=SHORT_TTL_SEC)
+            if isinstance(g_data, list):
+                top_gainers = [
+                    {
+                        'symbol': g.get('symbol'),
+                        'tradePrice': g.get('price'),
+                        'percentageChange': (
+                            f"{g['changePercentage']:.2f}"
+                            if isinstance(g.get('changePercentage'), (int, float))
+                            else g.get('changePercentage', '0.00')
+                        ),
+                    }
+                    for g in g_data
+                ]
+        except Exception:
+            top_gainers = []
+
+        top_losers: List[Dict[str, Any]] = []
+        try:
+            l_data = await fetch_cse_endpoint('topLooses', ttl_sec=SHORT_TTL_SEC)
+            if isinstance(l_data, list):
+                top_losers = [
+                    {
+                        'symbol': item.get('symbol'),
+                        'tradePrice': item.get('price'),
+                        'percentageChange': (
+                            f"{item['changePercentage']:.2f}"
+                            if isinstance(item.get('changePercentage'), (int, float))
+                            else item.get('changePercentage', '0.00')
+                        ),
+                    }
+                    for item in l_data
+                ]
+        except Exception:
+            top_losers = []
+
+        today = data[0][0] if isinstance(data, list) and data and isinstance(data[0], list) and data[0] else {}
+        prev = data[1][0] if isinstance(data, list) and len(data) > 1 and isinstance(data[1], list) and data[1] else today
+        asi_today = float(today.get('asi') or 0)
+        asi_prev = float(prev.get('asi') or asi_today or 1)
+        spp_today = float(today.get('spp') or 0)
+        spp_prev = float(prev.get('spp') or spp_today or 1)
+        turnover_val = float(today.get('marketTurnover') or 0)
+
+        today_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        if asi_today > 0:
+            upsert_prices_bulk(
+                [
+                    PriceBar(
+                        symbol='ASPI',
+                        date=today_date,
+                        close=asi_today,
+                        turnover=turnover_val or None,
+                    )
+                ]
+            )
+
+        return {
+            'reqMarketSummery': [
+                {
+                    'id': 1,
+                    'value': asi_today,
+                    'change': asi_today - asi_prev,
+                    'percentageChange': ((asi_today - asi_prev) / asi_prev) * 100.0 if asi_prev else 0.0,
+                },
+                {
+                    'id': 2,
+                    'value': spp_today,
+                    'change': spp_today - spp_prev,
+                    'percentageChange': ((spp_today - spp_prev) / spp_prev) * 100.0 if spp_prev else 0.0,
+                },
+            ],
+            'reqTurnOver': [{'id': 1, 'value': turnover_val}],
+            'reqTopGainerAndLoser': {'topGainers': top_gainers, 'topLosers': top_losers},
+            'gainersCount': len(top_gainers),
+            'losersCount': len(top_losers),
+            'stale': False,
+        }
+    except Exception:
+        aspi_latest = get_latest_price('ASPI')
+        if aspi_latest:
+            return {
+                'reqMarketSummery': [
+                    {'id': 1, 'value': aspi_latest.close, 'change': 0, 'percentageChange': 0},
+                    {'id': 2, 'value': 0, 'change': 0, 'percentageChange': 0},
+                ],
+                'reqTurnOver': [{'id': 1, 'value': aspi_latest.turnover or 0}],
+                'reqTopGainerAndLoser': {'topGainers': [], 'topLosers': []},
+                'gainersCount': 0,
+                'losersCount': 0,
+                'stale': True,
+            }
+        raise
+
+
+async def get_all_sectors() -> Dict[str, Any]:
+    data = await fetch_cse_endpoint('allSectors', ttl_sec=SHORT_TTL_SEC)
+    return {'reqSectors': data if isinstance(data, list) else data.get('reqSectors', [])}
+
+
+async def get_trade_summary() -> Any:
+    data = await fetch_cse_endpoint('tradeSummary', ttl_sec=SHORT_TTL_SEC)
+    items = data.get('reqTradeSummery') if isinstance(data, dict) else None
+    if isinstance(items, list) and items:
+        today_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        bars: List[PriceBar] = []
+        companies: List[CompanyRecord] = []
+        for item in items:
+            if not isinstance(item, dict) or not item.get('symbol'):
+                continue
+            clean = canonicalize_symbol(str(item['symbol']))
+            companies.append(
+                CompanyRecord(
+                    symbol=clean,
+                    name=item.get('name') or clean,
+                    sector=item.get('sector') or 'Listed Equity',
+                    stock_id=item['id'] if isinstance(item.get('id'), int) else None,
+                    market_cap=float(item['marketCap']) if isinstance(item.get('marketCap'), (int, float)) else None,
+                )
+            )
+            raw_close = item.get('price') or item.get('closingPrice') or item.get('lastTradedPrice') or 0
+            close = float(raw_close)
+            if math.isfinite(close) and close > 0:
+                vol = item.get('sharevolume') if item.get('sharevolume') is not None else item.get('qty')
+                bars.append(
+                    PriceBar(
+                        symbol=clean,
+                        date=today_date,
+                        open=float(item['open']) if item.get('open') is not None else None,
+                        high=float(item['high']) if item.get('high') is not None else None,
+                        low=float(item['low']) if item.get('low') is not None else None,
+                        close=close,
+                        volume=float(vol) if vol is not None else None,
+                        turnover=float(item['turnover']) if item.get('turnover') is not None else None,
+                    )
+                )
+        if companies:
+            sync_companies_bulk(companies, preserve_spsl_default=True)
+        if bars:
+            upsert_prices_bulk(bars)
+    return data
+
+
+async def get_today_share_price() -> Any:
+    return await fetch_cse_endpoint('todaySharePrice', ttl_sec=SHORT_TTL_SEC)
+
+
+async def get_aspi_data() -> Any:
+    data = await fetch_cse_endpoint(
+        'chartData',
+        form_body={'chartId': '1', 'period': '5'},
+        ttl_sec=LONG_TTL_SEC,
+        cache_key='chartData:ASPI:5',
+    )
+    bars = parse_chart_bars('ASPI', data)
+    if bars:
+        upsert_prices_bulk(bars)
+    return data
+
+
+async def get_snp_data() -> Any:
+    return await fetch_cse_endpoint('snpData', ttl_sec=LONG_TTL_SEC)
+
+
+async def _fetch_profile_sector(symbol: str) -> Optional[str]:
+    try:
+        clean = canonicalize_symbol(symbol)
+        profile = await fetch_cse_endpoint(
+            'companyProfile',
+            form_body={'symbol': clean},
+            ttl_sec=LONG_TTL_SEC,
+            cache_key=f'companyProfile:{clean}',
+        )
+        info_list = profile.get('reqComSumInfo') if isinstance(profile, dict) else None
+        if isinstance(info_list, list) and info_list:
+            sector = info_list[0].get('sector')
+            if isinstance(sector, str) and sector.strip():
+                return sector.strip()
+        return None
+    except Exception:
+        return None
+
+
+async def get_company_info_summary(symbol: str) -> Dict[str, Any]:
+    clean = canonicalize_symbol(symbol)
+    try:
+        data = await fetch_cse_endpoint(
+            'companyInfoSummery',
+            form_body={'symbol': clean},
+            ttl_sec=SHORT_TTL_SEC,
+            cache_key=f'companyInfo:{clean}',
+        )
+        info = data.get('reqSymbolInfo') if isinstance(data, dict) and isinstance(data.get('reqSymbolInfo'), dict) else (data if isinstance(data, dict) else {})
+        price = float(info.get('closingPrice') or info.get('lastTradedPrice') or 0)
+        existing = get_company_by_symbol(clean)
+        resolved_sector = info.get('sectorName') or info.get('sector') or (existing.sector if existing else 'Unknown')
+        if resolved_sector in ('Unknown', 'Listed Equity'):
+            profile_sector = await _fetch_profile_sector(clean)
+            if profile_sector:
+                resolved_sector = profile_sector
+
+        if any(info.get(k) is not None for k in ('name', 'sectorName', 'id', 'marketCap', 'quantityIssued')):
+            sync_companies_bulk(
+                [
+                    CompanyRecord(
+                        symbol=clean,
+                        name=info.get('name') or (existing.name if existing else clean),
+                        sector=resolved_sector,
+                        isin=info.get('isin'),
+                        stock_id=info['id'] if isinstance(info.get('id'), int) else (existing.stock_id if existing else None),
+                        market_cap=(
+                            float(info['marketCap'])
+                            if isinstance(info.get('marketCap'), (int, float))
+                            else (existing.market_cap if existing else None)
+                        ),
+                        quantity_issued=(
+                            float(info['quantityIssued'])
+                            if isinstance(info.get('quantityIssued'), (int, float))
+                            else (existing.quantity_issued if existing else None)
+                        ),
+                    )
+                ],
+                preserve_spsl_default=True,
+            )
+
+        if math.isfinite(price) and price > 0:
+            upsert_prices_bulk(
+                [
+                    PriceBar(
+                        symbol=clean,
+                        date=datetime.now(timezone.utc).strftime('%Y-%m-%d'),
+                        open=float(info['open']) if info.get('open') is not None else None,
+                        high=float(info['hiTrade']) if info.get('hiTrade') is not None else None,
+                        low=float(info['lowTrade']) if info.get('lowTrade') is not None else None,
+                        close=price,
+                        volume=float(info['tdyShareVolume']) if info.get('tdyShareVolume') is not None else None,
+                        turnover=float(info['tdyTurnover']) if info.get('tdyTurnover') is not None else None,
+                    )
+                ]
+            )
+
+        return {
+            **(data if isinstance(data, dict) else {}),
+            'reqSymbolInfo': {**info, 'sectorName': resolved_sector},
+            'stale': False,
+        }
+    except Exception:
+        comp = get_company_by_symbol(clean)
+        latest_bar = get_latest_price(clean)
+        if comp or latest_bar:
+            return {
+                'reqSymbolInfo': {
+                    'symbol': clean,
+                    'name': comp.name if comp else clean,
+                    'sectorName': comp.sector if comp else 'Unknown',
+                    'closingPrice': latest_bar.close if latest_bar else None,
+                    'marketCap': comp.market_cap if comp else None,
+                    'percentageChange': 0,
+                },
+                'stale': True,
+            }
+        raise
+
+
+async def get_company_chart_data(symbol: str) -> Dict[str, Any]:
+    clean = canonicalize_symbol(symbol)
+    try:
+        comp = get_company_by_symbol(clean)
+        stock_id = comp.stock_id if comp else None
+        if not stock_id:
+            try:
+                info = await get_company_info_summary(clean)
+                stock_id = info.get('reqSymbolInfo', {}).get('id')
+            except Exception:
+                stock_id = None
+
+        form_body = {'stockId': str(stock_id) if stock_id else clean, 'period': '5'}
+        data = await fetch_cse_endpoint(
+            'companyChartDataByStock',
+            form_body=form_body,
+            ttl_sec=LONG_TTL_SEC,
+            cache_key=f"chart:{clean}:{stock_id or 'sym'}",
+        )
+        bars = parse_chart_bars(clean, data)
+        if bars:
+            upsert_prices_bulk(bars)
+        return {**(data if isinstance(data, dict) else {'data': data}), 'stale': False}
+    except Exception:
+        stored = get_prices_by_symbol(clean)
+        if stored:
+            return {
+                'priceList': [
+                    [
+                        int(datetime.fromisoformat(f'{b.date}T00:00:00+00:00').timestamp() * 1000),
+                        b.close,
+                        b.volume or 0,
+                    ]
+                    for b in stored
+                ],
+                'stale': True,
+            }
+        raise
+
+
+async def get_all_security_codes() -> List[Dict[str, Any]]:
+    data = await fetch_cse_endpoint(
+        'allSecurityCode',
+        method='GET',
+        ttl_sec=LONG_TTL_SEC,
+        cache_key='allSecurityCode',
+    )
+    return data if isinstance(data, list) else []
+
+
+async def get_sp_sl20_symbols() -> Set[str]:
+    data = await fetch_cse_endpoint('spsl', ttl_sec=LONG_TTL_SEC, cache_key='spsl')
+    items = data.get('reqSNPIndices') if isinstance(data, dict) else []
+    symbols: Set[str] = set()
+    if isinstance(items, list):
+        for item in items:
+            if isinstance(item, dict) and item.get('symbol'):
+                symbols.add(canonicalize_symbol(str(item['symbol'])))
+    return symbols
+
+
+async def get_financial_announcements_feed(from_date: str, to_date: str) -> List[Dict[str, Any]]:
+    data = await fetch_cse_endpoint(
+        'getFinancialAnnouncement',
+        form_body={'fromDate': from_date, 'toDate': to_date},
+        ttl_sec=LONG_TTL_SEC,
+        cache_key=f'finAnnFeed:{from_date}:{to_date}',
+    )
+    items = data.get('reqFinancialAnnouncemnets') if isinstance(data, dict) else None
+    return items if isinstance(items, list) else []
+
+
+async def get_financial_announcements_raw(symbol: str) -> Dict[str, Any]:
+    target_base = base_symbol(symbol).upper()
+    now = datetime.now(timezone.utc)
+    to_date = now.strftime('%Y-%m-%d')
+    from_date = (now - timedelta(days=730)).strftime('%Y-%m-%d')
+    items = await get_financial_announcements_feed(from_date, to_date)
+    matched = [
+        item
+        for item in items
+        if str(item.get('symbol') or '').strip().upper() == target_base
+    ]
+    return {
+        'reqFinancialAnnouncemnets': matched,
+        'reqFinancialFilings': [
+            {
+                'heading': item.get('fileText') or item.get('name') or 'Financial Filing',
+                'broadcastDate': item.get('uploadedDate') or item.get('authorizedDate') or '',
+                'path': item.get('path'),
+                'id': item.get('id'),
+            }
+            for item in matched
+        ],
+    }
+
+
+async def sync_daily_prices_for_all_companies() -> Dict[str, int]:
+    ensure_online_mode()
+    bars_upserted = 0
+    zero_bar_skipped = 0
+    missing_bars_count = 0
+    try:
+        await get_aspi_data()
+    except Exception:
+        try:
+            await get_daily_market_summary()
+        except Exception:
+            pass
+
+    trade_symbols: Set[str] = set()
+    try:
+        trade_data = await get_trade_summary()
+        items = trade_data.get('reqTradeSummery') if isinstance(trade_data, dict) else []
+        if isinstance(items, list):
+            for item in items:
+                if isinstance(item, dict) and item.get('symbol'):
+                    trade_symbols.add(canonicalize_symbol(str(item['symbol'])))
+    except Exception:
+        try:
+            await get_today_share_price()
+        except Exception:
+            pass
+
+    companies = list_companies()
+    for company in companies:
+        try:
+            existing_bars = get_prices_by_symbol(company.symbol, 20)
+            if len(existing_bars) >= 20:
+                continue
+            if not existing_bars and trade_symbols and company.symbol not in trade_symbols:
+                zero_bar_skipped += 1
+                missing_bars_count += 1
+                continue
+            stock_id = company.stock_id
+            if not stock_id:
+                zero_bar_skipped += 1
+                missing_bars_count += 1
+                continue
+
+            chart = await fetch_cse_endpoint(
+                'companyChartDataByStock',
+                form_body={'stockId': str(stock_id), 'period': '5'},
+                ttl_sec=LONG_TTL_SEC,
+                cache_key=f'chart:{company.symbol}:{stock_id}',
+            )
+            bars = parse_chart_bars(company.symbol, chart)
+            if bars:
+                bars_upserted += upsert_prices_bulk(bars)
+            else:
+                zero_bar_skipped += 1
+                if not existing_bars:
+                    missing_bars_count += 1
+        except Exception:
+            zero_bar_skipped += 1
+            continue
+
+    recompute_all_scores()
+    return {
+        'companiesSynced': len(companies),
+        'barsUpserted': bars_upserted,
+        'zeroBarSkipped': zero_bar_skipped,
+        'missingBarsCount': missing_bars_count,
+    }

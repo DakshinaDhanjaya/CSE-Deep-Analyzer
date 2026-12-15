@@ -1,0 +1,1564 @@
+from concurrent.futures import ThreadPoolExecutor
+import json
+import re
+import sqlite3
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Tuple
+import requests
+from ..db.connection import get_db
+from ..db.scores import ensure_scores_macro_columns
+from ..extraction.key_pool import record_key_error, record_key_success, select_ordered_keys
+from .macro_sources import (
+    OFFICIAL_SOURCES_ALLOWLIST,
+    build_source_badges,
+    classify_source_tier,
+    compute_deterministic_macro_factors,
+    fetch_all_official_indicators,
+    fetch_live_sl_official_evidence,
+    save_official_indicator,
+)
+from .math_utils import clamp
+from .symbols import normalize_sector_name as normalize_sector
+
+DEFAULT_SECTOR_MACRO_BETAS: Dict[str, float] = {
+    'interest_rates_cbsl': 0.45,
+    'fx_lkr_stability': 0.25,
+    'inflation_purchasing_power': 0.40,
+    'fiscal_imf_tax_policy': 0.45,
+    'political_stability': 0.50,
+    'external_tourism_commodities': 0.30,
+}
+
+SECTOR_MACRO_BETAS: Dict[str, Dict[str, float]] = {
+    'Banks': {
+        'interest_rates_cbsl': 0.70,
+        'fx_lkr_stability': 0.35,
+        'inflation_purchasing_power': 0.25,
+        'fiscal_imf_tax_policy': 0.80,
+        'political_stability': 0.65,
+        'external_tourism_commodities': 0.20,
+    },
+    'Diversified Financials': {
+        'interest_rates_cbsl': 0.80,
+        'fx_lkr_stability': 0.30,
+        'inflation_purchasing_power': 0.35,
+        'fiscal_imf_tax_policy': 0.70,
+        'political_stability': 0.60,
+        'external_tourism_commodities': 0.20,
+    },
+    'Insurance': {
+        'interest_rates_cbsl': 0.25,
+        'fx_lkr_stability': 0.25,
+        'inflation_purchasing_power': 0.30,
+        'fiscal_imf_tax_policy': 0.55,
+        'political_stability': 0.50,
+        'external_tourism_commodities': 0.20,
+    },
+    'Food, Beverage & Tobacco': {
+        'interest_rates_cbsl': 0.30,
+        'fx_lkr_stability': 0.20,
+        'inflation_purchasing_power': 0.65,
+        'fiscal_imf_tax_policy': 0.25,
+        'political_stability': 0.35,
+        'external_tourism_commodities': 0.40,
+    },
+    'Materials': {
+        'interest_rates_cbsl': 0.45,
+        'fx_lkr_stability': -0.25,
+        'inflation_purchasing_power': 0.30,
+        'fiscal_imf_tax_policy': 0.35,
+        'political_stability': 0.45,
+        'external_tourism_commodities': 0.55,
+    },
+    'Capital Goods': {
+        'interest_rates_cbsl': 0.65,
+        'fx_lkr_stability': 0.25,
+        'inflation_purchasing_power': 0.40,
+        'fiscal_imf_tax_policy': 0.55,
+        'political_stability': 0.70,
+        'external_tourism_commodities': 0.35,
+    },
+    'Consumer Services': {
+        'interest_rates_cbsl': 0.40,
+        'fx_lkr_stability': -0.45,
+        'inflation_purchasing_power': 0.25,
+        'fiscal_imf_tax_policy': 0.40,
+        'political_stability': 0.70,
+        'external_tourism_commodities': 0.90,
+    },
+    'Retailing': {
+        'interest_rates_cbsl': 0.50,
+        'fx_lkr_stability': 0.45,
+        'inflation_purchasing_power': 0.80,
+        'fiscal_imf_tax_policy': 0.35,
+        'political_stability': 0.45,
+        'external_tourism_commodities': 0.25,
+    },
+    'Telecommunication Services': {
+        'interest_rates_cbsl': 0.45,
+        'fx_lkr_stability': 0.35,
+        'inflation_purchasing_power': 0.45,
+        'fiscal_imf_tax_policy': 0.40,
+        'political_stability': 0.45,
+        'external_tourism_commodities': 0.25,
+    },
+    'Utilities': {
+        'interest_rates_cbsl': 0.50,
+        'fx_lkr_stability': 0.30,
+        'inflation_purchasing_power': 0.20,
+        'fiscal_imf_tax_policy': 0.60,
+        'political_stability': 0.65,
+        'external_tourism_commodities': 0.20,
+    },
+    'Energy': {
+        'interest_rates_cbsl': 0.35,
+        'fx_lkr_stability': 0.50,
+        'inflation_purchasing_power': 0.25,
+        'fiscal_imf_tax_policy': 0.50,
+        'political_stability': 0.55,
+        'external_tourism_commodities': 0.45,
+    },
+    'Health Care Equipment & Services': {
+        'interest_rates_cbsl': 0.30,
+        'fx_lkr_stability': 0.40,
+        'inflation_purchasing_power': 0.45,
+        'fiscal_imf_tax_policy': 0.30,
+        'political_stability': 0.35,
+        'external_tourism_commodities': 0.20,
+    },
+    'Real Estate': {
+        'interest_rates_cbsl': 0.80,
+        'fx_lkr_stability': 0.20,
+        'inflation_purchasing_power': 0.35,
+        'fiscal_imf_tax_policy': 0.50,
+        'political_stability': 0.70,
+        'external_tourism_commodities': 0.30,
+    },
+    'Transportation': {
+        'interest_rates_cbsl': 0.35,
+        'fx_lkr_stability': -0.35,
+        'inflation_purchasing_power': 0.25,
+        'fiscal_imf_tax_policy': 0.40,
+        'political_stability': 0.45,
+        'external_tourism_commodities': 0.80,
+    },
+    'Automobiles & Components': {
+        'interest_rates_cbsl': 0.60,
+        'fx_lkr_stability': 0.60,
+        'inflation_purchasing_power': 0.65,
+        'fiscal_imf_tax_policy': 0.45,
+        'political_stability': 0.45,
+        'external_tourism_commodities': 0.20,
+    },
+    'Real Estate Management & Development': {
+        'interest_rates_cbsl': 0.80,
+        'fx_lkr_stability': 0.20,
+        'inflation_purchasing_power': 0.35,
+        'fiscal_imf_tax_policy': 0.50,
+        'political_stability': 0.70,
+        'external_tourism_commodities': 0.30,
+    },
+    'Property & Casualty Insurance': {
+        'interest_rates_cbsl': 0.25,
+        'fx_lkr_stability': 0.25,
+        'inflation_purchasing_power': 0.30,
+        'fiscal_imf_tax_policy': 0.55,
+        'political_stability': 0.50,
+        'external_tourism_commodities': 0.20,
+    },
+}
+
+
+def compute_stock_macro_overlay(
+    *,
+    sector: Optional[str],
+    macro_snap: Dict[str, Any],
+    debt_to_equity: Optional[float] = None,
+    interest_coverage: Optional[float] = None,
+    is_net_cash: bool = False,
+    mos_pct: float = 0.0,
+    roe_pct: float = 0.0,
+) -> Tuple[float, str, float, str]:
+    canon_sec = normalize_sector(sector)
+    betas = dict(SECTOR_MACRO_BETAS.get(canon_sec, DEFAULT_SECTOR_MACRO_BETAS))
+    factors = macro_snap.get('factors') or []
+    factor_map = {str(f['key']): f for f in factors if isinstance(f, dict) and 'key' in f}
+
+    high_leverage = (debt_to_equity is not None and debt_to_equity >= 1.2) or (
+        interest_coverage is not None and interest_coverage < 2.5
+    )
+    if high_leverage:
+        betas['interest_rates_cbsl'] = betas.get('interest_rates_cbsl', 0.45) * 1.35
+        betas['political_stability'] = betas.get('political_stability', 0.50) * 1.20
+
+    contributions: List[Tuple[float, str, float]] = []
+    weighted_impact = 0.0
+    weight_norm = 0.0
+
+    for k, beta in betas.items():
+        f_obj = factor_map.get(k)
+        if not f_obj:
+            continue
+        f_score = clamp(float(f_obj.get('score') or 0.0), -1.0, 1.0)
+        f_conf = clamp(float(f_obj.get('confidence') or 0.75), 0.1, 1.0)
+        eff_beta = beta
+        if is_net_cash and f_score < 0.0 and k in ('interest_rates_cbsl', 'political_stability') and eff_beta > 0:
+            eff_beta *= 0.65
+        if (mos_pct >= 20.0 or roe_pct >= 18.0) and f_score < 0.0 and k in ('inflation_purchasing_power', 'fiscal_imf_tax_policy') and eff_beta > 0:
+            eff_beta *= 0.75
+        contrib = eff_beta * f_score * f_conf
+        weighted_impact += contrib
+        weight_norm += abs(eff_beta) * f_conf
+        short_lbl = str(f_obj.get('short_label') or k)
+        contributions.append((abs(contrib), short_lbl, contrib))
+
+    raw_ratio = (weighted_impact / max(1.0, weight_norm)) if weight_norm > 0 else 0.0
+    raw_tilts = macro_snap.get('sector_tilts') or {}
+    sector_tilts: Dict[str, float] = {}
+    for sk, sv in raw_tilts.items():
+        if sv is None:
+            continue
+        try:
+            sector_tilts[normalize_sector(str(sk))] = clamp(float(sv), -0.25, 0.25)
+        except (TypeError, ValueError):
+            continue
+    raw_scats = macro_snap.get('sector_catalysts') or {}
+    if isinstance(raw_scats, dict):
+        for sk, sv in raw_scats.items():
+            if isinstance(sv, dict) and sv.get('tilt') is not None:
+                c_key = normalize_sector(str(sk))
+                if c_key not in sector_tilts:
+                    try:
+                        sector_tilts[c_key] = clamp(float(sv['tilt']), -0.25, 0.25)
+                    except (TypeError, ValueError):
+                        pass
+    ai_tilt = sector_tilts.get(canon_sec, 0.0)
+
+    blended_ratio = clamp(0.85 * raw_ratio + ai_tilt, -1.0, 1.0)
+    impact_score = round(blended_ratio * 100.0, 1)
+    if impact_score >= 35.0:
+        stance = 'Strong Tailwind'
+    elif impact_score >= 12.0:
+        stance = 'Tailwind'
+    elif impact_score > -12.0:
+        stance = 'Neutral'
+    elif impact_score > -35.0:
+        stance = 'Headwind'
+    else:
+        stance = 'Strong Headwind'
+
+    return_adj_pct = round(clamp(blended_ratio * 4.0, -4.5, 3.5), 2)
+    contributions.sort(key=lambda x: x[0], reverse=True)
+    driver_parts = [f"{lbl} ({'+' if val >= 0 else ''}{val:.2f})" for mag, lbl, val in contributions[:2] if mag > 0.01]
+    if high_leverage:
+        driver_parts.append('Leverage sensitivity')
+    elif is_net_cash:
+        driver_parts.append('Net-cash buffer')
+    return impact_score, stance, return_adj_pct, ', '.join(driver_parts) if driver_parts else 'Balanced macro exposure'
+
+
+def compute_symbol_macro_impact(
+    *,
+    sector: Optional[str],
+    macro_snap: Dict[str, Any],
+    db_metrics: Optional[Dict[str, Any]] = None,
+    green_flags: Optional[List[str]] = None,
+    mos_pct: Optional[float] = None,
+) -> Tuple[float, str, float, str]:
+    metrics = db_metrics or {}
+    g_flags = green_flags or []
+    de_raw = metrics.get('debt_equity') if metrics.get('debt_equity') is not None else metrics.get('debt_to_equity')
+    ic_raw = metrics.get('interest_coverage')
+    roe_raw = metrics.get('roe')
+    de_val = float(de_raw) if de_raw is not None else None
+    ic_val = float(ic_raw) if ic_raw is not None else None
+    roe_val = float(roe_raw) if roe_raw is not None else 0.0
+    is_nc = (de_val is not None and de_val <= 0.10) or ('Net Cash' in g_flags)
+    return compute_stock_macro_overlay(
+        sector=sector,
+        macro_snap=macro_snap,
+        debt_to_equity=de_val,
+        interest_coverage=ic_val,
+        is_net_cash=is_nc,
+        mos_pct=float(mos_pct) if mos_pct is not None else 0.0,
+        roe_pct=roe_val,
+    )
+
+
+def apply_bounded_macro_rating_adjustment(
+    composite: Optional[float],
+    rating: str,
+    rating_eligible: bool,
+    flags: List[str],
+    macro_impact_score: float,
+) -> Tuple[Optional[float], str]:
+    if composite is None:
+        return None, rating
+    macro_pts = round(clamp(macro_impact_score * 0.06, -6.0, 6.0), 1)
+    adjusted_comp = round(clamp(float(composite) + macro_pts, 0.0, 100.0), 1)
+    if not rating_eligible:
+        return adjusted_comp, rating
+    severe = {'Negative Equity', 'Going Concern / Audit Flag', 'Altman Distress Zone', 'Paper-Profit Trap'}
+    if any(f in severe for f in flags):
+        return adjusted_comp, rating
+    next_rating = rating
+    if macro_impact_score <= -35.0 and rating == 'Strong Buy':
+        next_rating = 'Buy'
+    elif macro_impact_score <= -45.0 and rating == 'Buy' and adjusted_comp < 72.0:
+        next_rating = 'Hold'
+    return adjusted_comp, next_rating
+
+MACRO_FACTORS_META: List[Dict[str, str]] = [
+    {
+        'key': 'interest_rates_cbsl',
+        'label': 'CBSL Policy & T-Bill Rates',
+        'short_label': 'CBSL Rates',
+    },
+    {
+        'key': 'fx_lkr_stability',
+        'label': 'LKR / USD & FX Reserves',
+        'short_label': 'FX / LKR',
+    },
+    {
+        'key': 'inflation_purchasing_power',
+        'label': 'Inflation & Consumer Demand',
+        'short_label': 'Inflation',
+    },
+    {
+        'key': 'fiscal_imf_tax_policy',
+        'label': 'IMF Program & Fiscal/Tax Policy',
+        'short_label': 'IMF & Tax',
+    },
+    {
+        'key': 'political_stability',
+        'label': 'Political & Policy Continuity',
+        'short_label': 'Political',
+    },
+    {
+        'key': 'external_tourism_commodities',
+        'label': 'Tourism, Tea & Global Trade',
+        'short_label': 'Tourism & Trade',
+    },
+]
+
+FACTOR_KEYS = [f['key'] for f in MACRO_FACTORS_META]
+
+DEFAULT_BASELINE_FACTORS: List[Dict[str, Any]] = [
+    {
+        'key': 'interest_rates_cbsl',
+        'label': 'CBSL Policy & T-Bill Rates',
+        'score': 0.35,
+        'confidence': 0.80,
+        'trend': 'Easing',
+        'rationale': 'Accommodative CBSL OPR and lower T-bill yields support credit growth and equity multiples.',
+    },
+    {
+        'key': 'fx_lkr_stability',
+        'label': 'LKR / USD & FX Reserves',
+        'score': 0.25,
+        'confidence': 0.75,
+        'trend': 'Stable',
+        'rationale': 'Gross official reserves and remittance inflows keep LKR/USD relatively anchored.',
+    },
+    {
+        'key': 'inflation_purchasing_power',
+        'label': 'Inflation & Consumer Demand',
+        'score': 0.20,
+        'confidence': 0.75,
+        'trend': 'Benign',
+        'rationale': 'Low headline inflation aids real disposable income recovery after prior cost-of-living shocks.',
+    },
+    {
+        'key': 'fiscal_imf_tax_policy',
+        'label': 'IMF Program & Fiscal/Tax Policy',
+        'score': 0.25,
+        'confidence': 0.75,
+        'trend': 'On Track',
+        'rationale': 'Continued IMF EFF compliance and debt restructuring anchor sovereign risk, offset by elevated corporate taxes.',
+    },
+    {
+        'key': 'political_stability',
+        'label': 'Political & Policy Continuity',
+        'score': 0.15,
+        'confidence': 0.70,
+        'trend': 'Stable',
+        'rationale': 'Parliamentary majority reduces near-term policy reversal risk while investors watch SOE and tariff reforms.',
+    },
+    {
+        'key': 'external_tourism_commodities',
+        'label': 'Tourism, Tea & Global Trade',
+        'score': 0.35,
+        'confidence': 0.80,
+        'trend': 'Improving',
+        'rationale': 'Strong tourist arrivals and resilient tea/apparel exports bolster external current account.',
+    },
+]
+
+
+def ensure_macro_table(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        '''
+        CREATE TABLE IF NOT EXISTS macro_regime_snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            as_of_date TEXT NOT NULL,
+            source TEXT NOT NULL,
+            regime_label TEXT NOT NULL,
+            overall_macro_score REAL NOT NULL,
+            volatility_multiplier REAL NOT NULL,
+            factors_json TEXT NOT NULL,
+            sector_tilts_json TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            catalysts_json TEXT NOT NULL,
+            official_indicators_json TEXT,
+            sources_json TEXT,
+            forward_risks_json TEXT,
+            sector_catalysts_json TEXT,
+            created_at TEXT NOT NULL
+        )
+        '''
+    )
+    cols = {r['name'] for r in conn.execute('PRAGMA table_info(macro_regime_snapshots)').fetchall()}
+    if 'official_indicators_json' not in cols:
+        conn.execute('ALTER TABLE macro_regime_snapshots ADD COLUMN official_indicators_json TEXT')
+    if 'sources_json' not in cols:
+        conn.execute('ALTER TABLE macro_regime_snapshots ADD COLUMN sources_json TEXT')
+    if 'forward_risks_json' not in cols:
+        conn.execute('ALTER TABLE macro_regime_snapshots ADD COLUMN forward_risks_json TEXT')
+    if 'sector_catalysts_json' not in cols:
+        conn.execute('ALTER TABLE macro_regime_snapshots ADD COLUMN sector_catalysts_json TEXT')
+
+
+def _derive_regime_metrics(factors: List[Dict[str, Any]]) -> Tuple[float, float, str]:
+    if not factors:
+        return 0.0, 1.0, 'Neutral / Mixed'
+    weighted_sum = 0.0
+    weight_total = 0.0
+    for f in factors:
+        sc = clamp(float(f.get('score') or 0.0), -1.0, 1.0)
+        cf = clamp(float(f.get('confidence') or 0.75), 0.2, 1.0)
+        weighted_sum += sc * cf
+        weight_total += cf
+    avg_score = weighted_sum / max(1e-6, weight_total)
+    overall_score = round(clamp(avg_score * 100.0, -100.0, 100.0), 1)
+    pol_score = next((float(f.get('score') or 0.0) for f in factors if f.get('key') == 'political_stability'), 0.0)
+    fx_score = next((float(f.get('score') or 0.0) for f in factors if f.get('key') == 'fx_lkr_stability'), 0.0)
+    stress = max(0.0, -avg_score) * 0.35 + max(0.0, -pol_score) * 0.15 + max(0.0, -fx_score) * 0.10
+    relief = max(0.0, avg_score) * 0.18
+    vol_mult = round(clamp(1.0 + stress - relief, 0.85, 1.40), 3)
+
+    if overall_score >= 30.0:
+        label = 'IMF Recovery / Easing'
+    elif overall_score >= 10.0:
+        label = 'Constructive / Gradual Recovery'
+    elif overall_score > -15.0:
+        label = 'Neutral / Mixed'
+    elif overall_score > -40.0:
+        label = 'Cautious / Tightening'
+    else:
+        label = 'High Macro/Political Risk'
+    return overall_score, vol_mult, label
+
+
+def _normalize_factors(raw_factors: Any, base_factors: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    by_key: Dict[str, Dict[str, Any]] = {}
+    if isinstance(raw_factors, list):
+        for item in raw_factors:
+            if isinstance(item, dict) and item.get('key'):
+                by_key[str(item['key'])] = item
+    elif isinstance(raw_factors, dict):
+        for k, v in raw_factors.items():
+            if isinstance(v, dict):
+                by_key[str(k)] = v
+            else:
+                by_key[str(k)] = {'score': v}
+
+    fallback_map = {f['key']: f for f in (base_factors or DEFAULT_BASELINE_FACTORS)}
+    out: List[Dict[str, Any]] = []
+    for meta in MACRO_FACTORS_META:
+        k = meta['key']
+        src = by_key.get(k, {})
+        fb = fallback_map.get(k, {})
+        score = round(clamp(float(src.get('score', fb.get('score', 0.0))), -1.0, 1.0), 3)
+        conf = round(clamp(float(src.get('confidence', fb.get('confidence', 0.75))), 0.1, 1.0), 2)
+        trend = str(src.get('trend') or fb.get('trend') or ('Supportive' if score > 0.15 else 'Headwind' if score < -0.15 else 'Neutral'))[:40]
+        rationale = str(src.get('rationale') or fb.get('rationale') or '')[:260]
+        default_method = 'Official Math' if k in ('interest_rates_cbsl', 'fx_lkr_stability', 'inflation_purchasing_power', 'external_tourism_commodities') else 'Grounded Rubric (Temp 0)'
+        method = str(src.get('method') or fb.get('method') or default_method)[:40]
+        out.append(
+            {
+                'key': k,
+                'label': meta['label'],
+                'short_label': meta['short_label'],
+                'score': score,
+                'confidence': conf,
+                'trend': trend,
+                'rationale': rationale,
+                'method': method,
+            }
+        )
+    return out
+
+
+def snap_rubric_tier(raw_score: Any) -> float:
+    val = clamp(float(raw_score or 0.0), -1.0, 1.0)
+    tiers = (-1.0, -0.5, 0.0, 0.5, 1.0)
+    return min(tiers, key=lambda t: abs(t - val))
+
+
+def _filter_allowlisted_sources(raw_sources: Any) -> List[Dict[str, str]]:
+    if not isinstance(raw_sources, list):
+        return []
+    out: List[Dict[str, str]] = []
+    seen_urls: set[str] = set()
+    for item in raw_sources:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get('url') or '').strip()
+        org = str(item.get('organization') or '').strip()
+        title = str(item.get('title') or '').strip()
+        dt = str(item.get('date') or '').strip()
+        tier = classify_source_tier(url, org)
+        if tier is None:
+            continue
+        if url and url in seen_urls:
+            continue
+        if url:
+            seen_urls.add(url)
+        out.append(
+            {
+                'organization': org[:80] or 'Official Source',
+                'tier': tier,
+                'title': title[:140] or org[:80],
+                'url': url[:300],
+                'date': dt[:32],
+            }
+        )
+    return out[:15]
+
+
+def _baseline_snapshot() -> Dict[str, Any]:
+    now = datetime.now(timezone.utc)
+    factors = _normalize_factors(DEFAULT_BASELINE_FACTORS)
+    overall, vol_mult, label = _derive_regime_metrics(factors)
+    return {
+        'id': None,
+        'as_of_date': now.date().isoformat(),
+        'source': 'default_baseline',
+        'regime_label': label,
+        'overall_macro_score': overall,
+        'volatility_multiplier': vol_mult,
+        'factors': factors,
+        'sector_tilts': {},
+        'summary': (
+            'Sri Lanka baseline regime reflects gradual post-crisis recovery under IMF EFF continuity, '
+            'accommodative CBSL rates, improving tourism inflows, and stable LKR liquidity.'
+        ),
+        'catalysts': [
+            'CBSL monetary easing supporting credit & valuation expansion',
+            'Tourism arrivals and worker remittances anchoring FX stability',
+            'Corporate tax & utility tariff policy continuity watchpoints',
+        ],
+        'created_at': now.isoformat(),
+    }
+
+
+def _row_to_snapshot(row: sqlite3.Row) -> Dict[str, Any]:
+    factors_raw = json.loads(row['factors_json'])
+    sector_tilts = json.loads(row['sector_tilts_json'])
+    catalysts = json.loads(row['catalysts_json'])
+    keys = row.keys() if hasattr(row, 'keys') else ()
+    ind_raw = json.loads(row['official_indicators_json']) if ('official_indicators_json' in keys and row['official_indicators_json']) else {}
+    src_raw = json.loads(row['sources_json']) if ('sources_json' in keys and row['sources_json']) else []
+    fwd_raw = json.loads(row['forward_risks_json']) if ('forward_risks_json' in keys and row['forward_risks_json']) else []
+    scat_raw = json.loads(row['sector_catalysts_json']) if ('sector_catalysts_json' in keys and row['sector_catalysts_json']) else {}
+    norm_tilts: Dict[str, float] = {}
+    for k, v in (sector_tilts or {}).items():
+        if v is None:
+            continue
+        try:
+            norm_tilts[normalize_sector(str(k))] = round(clamp(float(v), -0.25, 0.25), 3)
+        except (TypeError, ValueError):
+            continue
+    norm_cats: Dict[str, str] = {}
+    if isinstance(scat_raw, dict):
+        for k, v in scat_raw.items():
+            c_sec = normalize_sector(str(k))
+            if isinstance(v, dict):
+                if v.get('tilt') is not None and c_sec not in norm_tilts:
+                    try:
+                        norm_tilts[c_sec] = round(clamp(float(v['tilt']), -0.25, 0.25), 3)
+                    except (TypeError, ValueError):
+                        pass
+                cat_txt = v.get('catalyst') or v.get('summary') or v.get('note') or ''
+                if str(cat_txt).strip():
+                    norm_cats[c_sec] = str(cat_txt)[:160]
+            elif v is not None and str(v).strip():
+                norm_cats[c_sec] = str(v)[:160]
+    return {
+        'id': int(row['id']),
+        'as_of_date': str(row['as_of_date']),
+        'source': str(row['source']),
+        'regime_label': str(row['regime_label']),
+        'overall_macro_score': float(row['overall_macro_score']),
+        'volatility_multiplier': float(row['volatility_multiplier']),
+        'factors': _normalize_factors(factors_raw),
+        'sector_tilts': norm_tilts,
+        'summary': str(row['summary']),
+        'catalysts': [str(c) for c in (catalysts or [])][:5],
+        'official_indicators': ind_raw if isinstance(ind_raw, dict) else {},
+        'sources': src_raw if isinstance(src_raw, list) else [],
+        'forward_risks': [str(x) for x in (fwd_raw or [])][:6] if isinstance(fwd_raw, list) else [],
+        'sector_catalysts': norm_cats,
+        'created_at': str(row['created_at']),
+    }
+
+
+def _save_snapshot(conn: sqlite3.Connection, snap: Dict[str, Any]) -> Dict[str, Any]:
+    ensure_macro_table(conn)
+    cur = conn.execute(
+        '''
+        INSERT INTO macro_regime_snapshots (
+            as_of_date, source, regime_label, overall_macro_score,
+            volatility_multiplier, factors_json, sector_tilts_json,
+            summary, catalysts_json, official_indicators_json, sources_json,
+            forward_risks_json, sector_catalysts_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''',
+        (
+            snap['as_of_date'],
+            snap['source'],
+            snap['regime_label'],
+            float(snap['overall_macro_score']),
+            float(snap['volatility_multiplier']),
+            json.dumps(snap['factors']),
+            json.dumps(snap.get('sector_tilts') or {}),
+            snap['summary'],
+            json.dumps(snap.get('catalysts') or []),
+            json.dumps(snap.get('official_indicators') or {}),
+            json.dumps(snap.get('sources') or []),
+            json.dumps(snap.get('forward_risks') or []),
+            json.dumps(snap.get('sector_catalysts') or {}),
+            snap['created_at'],
+        ),
+    )
+    conn.commit()
+    snap['id'] = int(cur.lastrowid) if cur.lastrowid else None
+    return snap
+
+
+def get_current_macro_regime() -> Dict[str, Any]:
+    conn = get_db()
+    ensure_macro_table(conn)
+    row = conn.execute(
+        'SELECT * FROM macro_regime_snapshots ORDER BY id DESC LIMIT 1'
+    ).fetchone()
+    if row is not None:
+        return _row_to_snapshot(row)
+    return _baseline_snapshot()
+
+
+def save_manual_macro_override(
+    factor_scores: Dict[str, float],
+    *,
+    summary: Optional[str] = None,
+    regime_label: Optional[str] = None,
+) -> Dict[str, Any]:
+    conn = get_db()
+    current = get_current_macro_regime()
+    base_factors = current['factors']
+    merged_input: Dict[str, Dict[str, Any]] = {f['key']: dict(f) for f in base_factors}
+    for k, val in (factor_scores or {}).items():
+        if k in merged_input:
+            sc = round(clamp(float(val), -1.0, 1.0), 3)
+            merged_input[k]['score'] = sc
+            merged_input[k]['trend'] = 'Supportive' if sc > 0.15 else 'Headwind' if sc < -0.15 else 'Neutral'
+            merged_input[k]['rationale'] = f'Manual scenario override ({sc:+.2f})'
+
+    factors = _normalize_factors(merged_input, base_factors)
+    overall, vol_mult, derived_label = _derive_regime_metrics(factors)
+    now = datetime.now(timezone.utc)
+    snap = {
+        'as_of_date': now.date().isoformat(),
+        'source': 'manual_override',
+        'regime_label': (regime_label or derived_label)[:60],
+        'overall_macro_score': overall,
+        'volatility_multiplier': vol_mult,
+        'factors': factors,
+        'sector_tilts': current.get('sector_tilts') or {},
+        'summary': (summary or f'Custom Sri Lanka macro/political scenario override ({overall:+.1f}/100).')[:500],
+        'catalysts': current.get('catalysts') or [],
+        'created_at': now.isoformat(),
+    }
+    saved = _save_snapshot(conn, snap)
+    sync_scores_macro_impact(saved)
+    return saved
+
+
+def reset_macro_regime_to_live() -> Dict[str, Any]:
+    conn = get_db()
+    ensure_macro_table(conn)
+    latest_ai = conn.execute(
+        "SELECT id FROM macro_regime_snapshots WHERE source = 'ai_live' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    if latest_ai is not None:
+        conn.execute(
+            "DELETE FROM macro_regime_snapshots WHERE id > ? AND source = 'manual_override'",
+            (int(latest_ai['id']),),
+        )
+    else:
+        conn.execute("DELETE FROM macro_regime_snapshots WHERE source = 'manual_override'")
+    conn.commit()
+    snap = get_current_macro_regime()
+    sync_scores_macro_impact(snap)
+    return snap
+
+
+def sync_scores_macro_impact(macro_snap: Optional[Dict[str, Any]] = None) -> int:
+    conn = get_db()
+    ensure_scores_macro_columns(conn)
+    snap = macro_snap or get_current_macro_regime()
+    comp_rows = conn.execute('SELECT symbol, sector FROM companies').fetchall()
+    sector_map = {str(r['symbol']): normalize_sector(r['sector']) for r in comp_rows}
+    score_rows = conn.execute(
+        'SELECT symbol, composite, rating, flags_json, drivers_json, macro_impact_score, base_composite, base_rating, base_mos_pct FROM scores'
+    ).fetchall()
+    updated = 0
+    for r in score_rows:
+        sym = str(r['symbol'])
+        try:
+            drv = json.loads(r['drivers_json']) if r['drivers_json'] else {}
+        except Exception:
+            drv = {}
+        try:
+            flags = json.loads(r['flags_json']) if r['flags_json'] else []
+        except Exception:
+            flags = []
+        metrics = drv.get('metrics') if isinstance(drv.get('metrics'), dict) else {}
+        green_flags = drv.get('green_flags') if isinstance(drv.get('green_flags'), list) else []
+        de_raw = metrics.get('debt_equity')
+        ic_raw = metrics.get('interest_coverage')
+        roe_raw = metrics.get('roe')
+        de_val = float(de_raw) if de_raw is not None else None
+        ic_val = float(ic_raw) if ic_raw is not None else None
+        roe_val = float(roe_raw) if roe_raw is not None else 0.0
+        is_nc = (de_val is not None and de_val <= 0.10) or ('Net Cash' in green_flags)
+        mos_val = float(r['base_mos_pct']) if r['base_mos_pct'] is not None else 0.0
+        impact_score, stance, _, drivers = compute_stock_macro_overlay(
+            sector=sector_map.get(sym, 'Unknown'),
+            macro_snap=snap,
+            debt_to_equity=de_val,
+            interest_coverage=ic_val,
+            is_net_cash=is_nc,
+            mos_pct=mos_val,
+            roe_pct=roe_val,
+        )
+        raw_comp = r['composite']
+        cur_rat = str(r['rating'] or 'Insufficient data')
+        rating_eligible = (
+            bool(drv.get('rating_eligible'))
+            if drv.get('rating_eligible') is not None
+            else (cur_rat != 'Insufficient data')
+        )
+        if r['base_composite'] is not None:
+            base_comp = float(r['base_composite'])
+        elif raw_comp is not None:
+            old_pts = round(clamp(float(r['macro_impact_score'] or 0.0) * 0.06, -6.0, 6.0), 1)
+            base_comp = round(clamp(float(raw_comp) - old_pts, 0.0, 100.0), 1)
+        else:
+            base_comp = None
+        base_rat = str(r['base_rating']) if r['base_rating'] else cur_rat
+        adj_comp, adj_rating = apply_bounded_macro_rating_adjustment(
+            base_comp,
+            base_rat,
+            rating_eligible,
+            flags if isinstance(flags, list) else [],
+            impact_score,
+        )
+        conn.execute(
+            '''UPDATE scores
+               SET macro_impact_score = ?, macro_stance = ?, macro_drivers = ?,
+                   composite = ?, rating = ?,
+                   base_composite = COALESCE(base_composite, ?),
+                   base_rating = COALESCE(base_rating, ?)
+               WHERE symbol = ?''',
+            (impact_score, stance, drivers, adj_comp, adj_rating, base_comp, base_rat, sym),
+        )
+        updated += 1
+    conn.commit()
+    return updated
+
+
+def apply_ephemeral_macro_override(
+    base_snapshot: Dict[str, Any],
+    override_factors: Optional[Dict[str, float]],
+) -> Dict[str, Any]:
+    if not override_factors:
+        return base_snapshot
+    merged_input: Dict[str, Dict[str, Any]] = {f['key']: dict(f) for f in base_snapshot.get('factors', [])}
+    changed = False
+    for k, val in override_factors.items():
+        if k in merged_input:
+            sc = round(clamp(float(val), -1.0, 1.0), 3)
+            merged_input[k]['score'] = sc
+            merged_input[k]['trend'] = 'Supportive' if sc > 0.15 else 'Headwind' if sc < -0.15 else 'Neutral'
+            changed = True
+    if not changed:
+        return base_snapshot
+    factors = _normalize_factors(merged_input, base_snapshot.get('factors'))
+    overall, vol_mult, label = _derive_regime_metrics(factors)
+    out = dict(base_snapshot)
+    out['source'] = 'what_if_override'
+    out['regime_label'] = label
+    out['overall_macro_score'] = overall
+    out['volatility_multiplier'] = vol_mult
+    out['factors'] = factors
+    return out
+
+
+def _extract_json_object(text: str) -> Dict[str, Any]:
+    cleaned = (text or '').strip()
+    if cleaned.startswith('```'):
+        lines = cleaned.splitlines()
+        if lines and lines[0].startswith('```'):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == '```':
+            lines = lines[:-1]
+        cleaned = '\n'.join(lines).strip()
+    start = cleaned.find('{')
+    end = cleaned.rfind('}')
+    if start >= 0 and end > start:
+        cleaned = cleaned[start : end + 1]
+    parsed = json.loads(cleaned)
+    if not isinstance(parsed, dict):
+        raise ValueError('AI macro response was not a JSON object')
+    return parsed
+
+
+_STRICT_SOURCE_TEXT = (
+    'STRICT SOURCE POLICY: Search and cite ONLY Tier 1 (cbsl.gov.lk, treasury.gov.lk, statistics.gov.lk, cse.lk, sltda.gov.lk), '
+    'Tier 2 (imf.org, worldbank.org, fitchratings.com, moodys.com, spglobal.com, adb.org), or '
+    'Tier 3 (economynext.com, tradingeconomics.com, reuters.com, bloomberg.com, kpmg.com). Reject unverified blogs or social media.\n'
+)
+
+_ANTI_HALLUCINATION_RULE = (
+    'ANTI-HALLUCINATION RULE: ONLY extract numbers or ratings that appear VERBATIM in the provided LIVE EVIDENCE text below. '
+    'NEVER use prior training memory or invent numbers. If a metric is NOT explicitly stated in the provided evidence, you MUST return null. '
+    'Include a "quotes" object mapping each non-null extracted field to its exact verbatim substring from the LIVE EVIDENCE text.\n'
+)
+
+
+def _build_evidence_text(
+    evidence_items: Optional[List[Dict[str, str]]],
+    struct_indicators: Optional[Dict[str, Any]] = None,
+) -> str:
+    parts: List[str] = []
+    if struct_indicators:
+        for k, v in struct_indicators.items():
+            if isinstance(v, dict) and (v.get('value') is not None or v.get('text_value') is not None):
+                val_s = v['value'] if v.get('value') is not None else v.get('text_value')
+                parts.append(f"{v.get('label', k)}: {val_s} {v.get('unit', '')} ({v.get('source_org', '')})")
+    if evidence_items:
+        for it in evidence_items[:10]:
+            parts.append(f"{it.get('title', '')} — {it.get('snippet', '')} ({it.get('source_name', '')})")
+    return '\n'.join(parts)
+
+
+def _format_evidence_block(
+    evidence_items: Optional[List[Dict[str, str]]],
+    struct_indicators: Optional[Dict[str, Any]] = None,
+) -> str:
+    lines: List[str] = []
+    if struct_indicators:
+        for k, v in struct_indicators.items():
+            if isinstance(v, dict) and (v.get('value') is not None or v.get('text_value') is not None):
+                val_s = v['value'] if v.get('value') is not None else v.get('text_value')
+                lines.append(f"- [Structural | {v.get('as_of_date', '')} | {v.get('source_org', '')}] {v.get('label', k)}: {val_s} {v.get('unit', '')}")
+    if evidence_items:
+        for it in evidence_items[:10]:
+            lines.append(
+                f"- [{it.get('source_tier', 'Tier 3')} | {it.get('published_date', '')} | {it.get('source_name', '')}] "
+                f"{it.get('title', '')} — {it.get('snippet', '')} ({it.get('url', '')})"
+            )
+    if not lines:
+        return ''
+    return (
+        '\nLIVE OFFICIAL EVIDENCE PACK:\n'
+        + '\n'.join(lines)
+        + '\n'
+    )
+
+
+def _verify_against_evidence(
+    val: Any,
+    quote: Optional[str],
+    evidence_text: str,
+    *,
+    is_numeric: bool = True,
+    require_quote: bool = True,
+) -> bool:
+    if val is None:
+        return False
+    norm_ev = re.sub(r'\s+', ' ', evidence_text or '').lower()
+    if not norm_ev.strip():
+        return False
+
+    q_str = re.sub(r'\s+', ' ', str(quote or '')).strip().lower()
+    if q_str:
+        q_probe = q_str[:60] if len(q_str) > 60 else q_str
+        if q_probe not in norm_ev:
+            return False
+    elif require_quote:
+        return False
+
+    if is_numeric:
+        try:
+            num = float(val)
+        except (TypeError, ValueError):
+            return False
+        candidates = {str(val).strip().lower(), f'{num:.2f}', f'{num:.1f}', f'{num:g}'}
+        if abs(num - round(num)) < 1e-6:
+            candidates.add(str(int(round(num))))
+        hay = q_str if q_str else norm_ev
+        for cand in candidates:
+            if not cand:
+                continue
+            pat = r'(?<![\d.])' + re.escape(cand) + r'(?![\d])'
+            if re.search(pat, hay) or re.search(pat, norm_ev):
+                return True
+        return False
+
+    val_str = str(val).strip()
+    if not val_str:
+        return False
+    rating_tokens = re.findall(r'\b(?:AAA|AA[+\-]?|A[+\-]?|BBB[+\-]?|BB[+\-]?|B[+\-]?|CCC[+\-]?|CC|C|RD|SD|Caa\d|Ba\d|Baa\d)\b', val_str, re.I)
+    for tok in rating_tokens:
+        if tok.lower() not in norm_ev:
+            return False
+    return True
+
+
+_INDICATOR_BOUNDS: Dict[str, Tuple[float, float]] = {
+    'cbsl_opr_pct': (2.0, 30.0),
+    'cbsl_srr_pct': (0.5, 15.0),
+    'cbsl_awpr_pct': (3.0, 35.0),
+    'ccpi_yoy_pct': (-10.0, 80.0),
+    'usd_lkr_spot': (150.0, 600.0),
+    'gross_reserves_usd_bn': (0.2, 50.0),
+    'remittances_yoy_pct': (-60.0, 200.0),
+    'fuel_import_shock': (-1.0, 1.0),
+    'tourism_revenue_yoy_pct': (-80.0, 300.0),
+    'private_credit_growth_pct': (-30.0, 60.0),
+}
+
+
+def _safe_float(val: Any, key: Optional[str] = None) -> Optional[float]:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return None
+    if key and key in _INDICATOR_BOUNDS:
+        lo, hi = _INDICATOR_BOUNDS[key]
+        if num < lo or num > hi:
+            return None
+    return num
+
+
+def _build_call_monetary_inflation_prompt(
+    today_str: str,
+    evidence_items: Optional[List[Dict[str, str]]] = None,
+    struct_indicators: Optional[Dict[str, Any]] = None,
+) -> str:
+    ev_block = _format_evidence_block(evidence_items, struct_indicators)
+    is_fallback = evidence_items is not None
+    guard = _ANTI_HALLUCINATION_RULE if is_fallback else ''
+    return (
+        f'Today is {today_str}. Extract the LATEST verified Sri Lanka monetary policy & inflation numbers.\n'
+        f'{_STRICT_SOURCE_TEXT}{guard}{ev_block}\n'
+        'Return ONLY valid JSON (use null whenever a field is not explicitly stated):\n'
+        '{\n'
+        '  "cbsl_opr_pct": null,\n'
+        '  "cbsl_policy_stance": null,\n'
+        '  "cbsl_srr_pct": null,\n'
+        '  "cbsl_awpr_pct": null,\n'
+        '  "ccpi_yoy_pct": null,\n'
+        '  "as_of_date": "YYYY-MM-DD",\n'
+        '  "forward_monetary_outlook": null,\n'
+        '  "quotes": {"cbsl_opr_pct": "exact verbatim quote from evidence if non-null"},\n'
+        '  "sources": [{"organization": "CBSL", "title": "Monetary Policy Review", "url": "https://www.cbsl.gov.lk/...", "date": "YYYY-MM-DD"}]\n'
+        '}'
+    )
+
+
+def _build_call_fx_reserves_prompt(
+    today_str: str,
+    evidence_items: Optional[List[Dict[str, str]]] = None,
+    struct_indicators: Optional[Dict[str, Any]] = None,
+) -> str:
+    ev_block = _format_evidence_block(evidence_items, struct_indicators)
+    is_fallback = evidence_items is not None
+    guard = _ANTI_HALLUCINATION_RULE if is_fallback else ''
+    return (
+        f'Today is {today_str}. Extract the LATEST verified Sri Lanka FX, reserves, remittances, and fuel shock indicators.\n'
+        f'{_STRICT_SOURCE_TEXT}{guard}{ev_block}\n'
+        'Return ONLY valid JSON (use null whenever not explicitly stated; fuel_import_shock in -1.0..+1.0 where negative=cost shock):\n'
+        '{\n'
+        '  "usd_lkr_spot": null,\n'
+        '  "gross_reserves_usd_bn": null,\n'
+        '  "remittances_yoy_pct": null,\n'
+        '  "fuel_import_shock": null,\n'
+        '  "as_of_date": "YYYY-MM-DD",\n'
+        '  "quotes": {"usd_lkr_spot": "exact verbatim quote if non-null", "gross_reserves_usd_bn": "exact verbatim quote if non-null"},\n'
+        '  "sources": [{"organization": "CBSL", "title": "External Sector", "url": "https://www.cbsl.gov.lk/...", "date": "YYYY-MM-DD"}]\n'
+        '}'
+    )
+
+
+def _build_call_fiscal_political_prompt(
+    today_str: str,
+    evidence_items: Optional[List[Dict[str, str]]] = None,
+    struct_indicators: Optional[Dict[str, Any]] = None,
+) -> str:
+    ev_block = _format_evidence_block(evidence_items, struct_indicators)
+    is_fallback = evidence_items is not None
+    guard = _ANTI_HALLUCINATION_RULE if is_fallback else ''
+    return (
+        f'Today is {today_str}. Assess Sri Lanka fiscal/IMF program progress, sovereign credit rating, and political/policy continuity.\n'
+        f'{_STRICT_SOURCE_TEXT}{guard}{ev_block}\n'
+        'DISCRETE RUBRIC SCORING: Score fiscal_imf_tax_policy and political_stability strictly using ONE of: '
+        '-1.0 (Crisis/Severe Headwind), -0.5 (Moderate Headwind / Stalled IMF Review / Fiscal Slippage), '
+        '0.0 (Neutral/Mixed), 0.5 (Constructive/Stabilizing: Active IMF EFF Review Completed or Budget On Track), 1.0 (Strong Tailwind).\n'
+        'Return ONLY valid JSON (use null for imf_eff_review or sovereign_rating if not verbatim in evidence):\n'
+        '{\n'
+        '  "imf_eff_review": null,\n'
+        '  "sovereign_rating": null,\n'
+        '  "forward_fiscal_milestones": [],\n'
+        '  "fiscal_imf_tax_policy": {"score": 0.0, "confidence": 0.7, "trend": "Neutral", "rationale": "dated evidence"},\n'
+        '  "political_stability": {"score": 0.0, "confidence": 0.7, "trend": "Neutral", "rationale": "dated evidence"},\n'
+        '  "quotes": {"imf_eff_review": "exact verbatim quote if non-null", "sovereign_rating": "exact verbatim quote if non-null"},\n'
+        '  "sources": [{"organization": "IMF", "title": "Sri Lanka EFF Review", "url": "https://www.imf.org/...", "date": "YYYY-MM-DD"}]\n'
+        '}'
+    )
+
+
+def _build_call_sectors_external_prompt(
+    today_str: str,
+    evidence_items: Optional[List[Dict[str, str]]] = None,
+    struct_indicators: Optional[Dict[str, Any]] = None,
+) -> str:
+    ev_block = _format_evidence_block(evidence_items, struct_indicators)
+    is_fallback = evidence_items is not None
+    guard = _ANTI_HALLUCINATION_RULE if is_fallback else ''
+    return (
+        f'Today is {today_str}. Extract Sri Lanka tourism revenue YoY, private credit growth, and forward 6-18m catalysts for CSE sectors.\n'
+        f'{_STRICT_SOURCE_TEXT}{guard}{ev_block}\n'
+        'Return ONLY valid JSON (use null whenever a numeric field is not verbatim in evidence; sector_tilts bounded -0.25 to +0.25):\n'
+        '{\n'
+        '  "tourism_revenue_yoy_pct": null,\n'
+        '  "private_credit_growth_pct": null,\n'
+        '  "regime_label": null,\n'
+        '  "summary": "2-3 sentence synthesis grounded ONLY in the evidence",\n'
+        '  "forward_risks": [],\n'
+        '  "sector_tilts": {"Banks": 0.0, "Diversified Financials": 0.0, "Consumer Services": 0.0, "Materials": 0.0, "Capital Goods": 0.0, "Food, Beverage & Tobacco": 0.0, "Energy": 0.0, "Utilities": 0.0, "Telecommunication Services": 0.0, "Retailing": 0.0, "Real Estate": 0.0, "Insurance": 0.0, "Health Care Equipment & Services": 0.0, "Transportation": 0.0},\n'
+        '  "sector_catalysts": {},\n'
+        '  "quotes": {"tourism_revenue_yoy_pct": "exact verbatim quote if non-null", "private_credit_growth_pct": "exact verbatim quote if non-null"},\n'
+        '  "sources": [{"organization": "SLTDA", "title": "Tourism Report", "url": "https://www.sltda.gov.lk/...", "date": "YYYY-MM-DD"}]\n'
+        '}'
+    )
+
+
+class _GeminiHttpError(RuntimeError):
+    def __init__(self, status_code: Optional[int], message: str, headers: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.headers = headers or {}
+
+
+def _call_gemini_grounded(key_row: Dict[str, Any], prompt: str) -> Tuple[Dict[str, Any], int, Dict[str, Any]]:
+    api_key = str(key_row.get('api_key') or '')
+    model = str(key_row.get('model') or 'gemini-3.5-flash-lite')
+    endpoint = f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent'
+    headers = {'x-goog-api-key': api_key, 'Content-Type': 'application/json'}
+    grounded_payload = {
+        'contents': [{'parts': [{'text': prompt}]}],
+        'tools': [{'google_search': {}}],
+        'generationConfig': {
+            'temperature': 0.0,
+            'topP': 1.0,
+            'maxOutputTokens': 2048,
+        },
+    }
+    resp = requests.post(endpoint, headers=headers, json=grounded_payload, timeout=45)
+    if resp.status_code == 400:
+        plain_payload = {
+            'contents': [{'parts': [{'text': prompt}]}],
+            'generationConfig': {
+                'responseMimeType': 'application/json',
+                'temperature': 0.0,
+                'topP': 1.0,
+                'maxOutputTokens': 2048,
+            },
+        }
+        resp = requests.post(endpoint, headers=headers, json=plain_payload, timeout=45)
+    if resp.status_code >= 400:
+        raise _GeminiHttpError(resp.status_code, f'HTTP {resp.status_code}: {resp.text[:240]}', dict(resp.headers))
+    data = resp.json()
+    candidates = data.get('candidates') or []
+    if not candidates:
+        raise _GeminiHttpError(resp.status_code, 'Gemini returned no candidates', dict(resp.headers))
+    parts = ((candidates[0].get('content') or {}).get('parts') or [])
+    text = ''.join(str(p.get('text') or '') for p in parts if isinstance(p, dict))
+    tokens = int((data.get('usageMetadata') or {}).get('totalTokenCount') or 0)
+    return _extract_json_object(text), tokens, dict(resp.headers)
+
+
+def _call_openai_compat_macro(key_row: Dict[str, Any], prompt: str) -> Tuple[Dict[str, Any], int, Dict[str, Any]]:
+    provider = str(key_row.get('provider') or 'groq').lower()
+    api_key = str(key_row.get('api_key') or '')
+    model = str(key_row.get('model') or 'openai/gpt-oss-120b')
+    url = 'https://api.groq.com/openai/v1/chat/completions' if provider == 'groq' else 'https://openrouter.ai/api/v1/chat/completions'
+    headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'}
+    payload: Dict[str, Any] = {
+        'model': model,
+        'messages': [{'role': 'user', 'content': prompt}],
+        'temperature': 0.0,
+        'top_p': 1.0,
+        'max_tokens': 1600,
+        'response_format': {'type': 'json_object'},
+    }
+    if provider == 'groq' and ('gpt-oss' in model or 'qwen' in model):
+        payload['reasoning_effort'] = 'low'
+    resp = requests.post(url, headers=headers, json=payload, timeout=45)
+    if resp.status_code == 400 and 'json_validate_failed' in resp.text:
+        payload.pop('response_format', None)
+        resp = requests.post(url, headers=headers, json=payload, timeout=45)
+    if resp.status_code >= 400:
+        raise _GeminiHttpError(resp.status_code, f'HTTP {resp.status_code}: {resp.text[:240]}', dict(resp.headers))
+    data = resp.json()
+    text = str(((data.get('choices') or [{}])[0].get('message') or {}).get('content') or '')
+    tokens = int((data.get('usage') or {}).get('total_tokens') or 0)
+    return _extract_json_object(text), tokens, dict(resp.headers)
+
+
+def _run_keys_call_with_rotation(
+    keys: List[Dict[str, Any]],
+    prompt: str,
+    start_idx: int,
+) -> Tuple[Optional[Dict[str, Any]], Optional[str], Optional[str], str, List[Dict[str, Any]]]:
+    n = len(keys)
+    last_err = ''
+    events: List[Dict[str, Any]] = []
+    for offset in range(n):
+        k = keys[(start_idx + offset) % n]
+        prov = str(k.get('provider') or '').lower()
+        try:
+            if prov == 'gemini':
+                parsed, tokens, headers = _call_gemini_grounded(k, prompt)
+            else:
+                parsed, tokens, headers = _call_openai_compat_macro(k, prompt)
+            events.append({'ok': True, 'key_id': int(k['id']), 'tokens': tokens, 'headers': headers})
+            return parsed, prov, f"{prov}:{k.get('model')}", '', events
+        except _GeminiHttpError as exc:
+            last_err = str(exc)
+            events.append({'ok': False, 'key_id': int(k['id']), 'status_code': exc.status_code, 'error': last_err, 'headers': exc.headers})
+        except Exception as exc:
+            last_err = str(exc)
+            events.append({'ok': False, 'key_id': int(k['id']), 'status_code': None, 'error': last_err, 'headers': {}})
+    return None, None, None, last_err, events
+
+
+def _pick_primary_source(sources: List[Dict[str, str]], default_org: str, default_url: str) -> Tuple[str, str, str]:
+    if sources:
+        s0 = sources[0]
+        return s0.get('organization') or default_org, s0.get('url') or default_url, s0.get('tier') or 'Tier 2'
+    return default_org, default_url, classify_source_tier(default_url, default_org) or 'Tier 2'
+
+
+def refresh_macro_regime_with_ai(force: bool = False) -> Dict[str, Any]:
+    now = datetime.now(timezone.utc)
+    today_str = now.date().isoformat()
+    conn = get_db()
+    ensure_macro_table(conn)
+
+    if not force:
+        cached_row = conn.execute(
+            "SELECT * FROM macro_regime_snapshots WHERE as_of_date = ? AND source IN ('official_grounded', 'ai_live') ORDER BY id DESC LIMIT 1",
+            (today_str,),
+        ).fetchone()
+        if cached_row is not None:
+            snap = _row_to_snapshot(cached_row)
+            gemini_count = len([k for k in select_ordered_keys(is_image_only=False) if str(k.get('provider') or '').lower() == 'gemini'])
+            return {
+                'ai_available': True,
+                'refreshed': False,
+                'cached_today': True,
+                'message': f'Returned locked {today_str} official snapshot (zero drift). Use Force Re-Fetch to re-query live sources.',
+                'diagnostics': {
+                    'gemini_keys_active': gemini_count,
+                    'provider_used': 'cached_today',
+                    'model_used': 'cached_today',
+                    'evidence_items_fetched': 0,
+                    'calls_succeeded': 4 if snap.get('source') == 'official_grounded' else 0,
+                    'calls_total': 4,
+                    'call_statuses': [],
+                },
+                'snapshot': snap,
+            }
+
+    if force:
+        try:
+            conn.execute(
+                "DELETE FROM macro_official_indicators WHERE indicator_key IN ('sovereign_rating','imf_eff_review','gross_reserves_usd_bn','remittances_yoy_pct','fuel_import_shock','cbsl_awpr_pct','tourism_revenue_yoy_pct','private_credit_growth_pct')"
+            )
+            conn.commit()
+        except Exception:
+            pass
+
+    indicators, _ = fetch_all_official_indicators(force_live=True)
+    all_keys = select_ordered_keys(is_image_only=False)
+    gemini_keys = [k for k in all_keys if str(k.get('provider') or '').lower() == 'gemini']
+    other_keys = [k for k in all_keys if str(k.get('provider') or '').lower() != 'gemini']
+
+    call_names = ['Monetary & Inflation', 'FX & Reserves', 'Fiscal & Political', 'Sectors & External']
+    parsed_slots: List[Optional[Dict[str, Any]]] = [None, None, None, None]
+    prov_slots: List[Optional[str]] = [None, None, None, None]
+    model_slots: List[Optional[str]] = [None, None, None, None]
+    err_slots: List[str] = ['', '', '', '']
+    all_events: List[Dict[str, Any]] = []
+    evidence_items_fetched = 0
+
+    if gemini_keys:
+        g_prompts = [
+            _build_call_monetary_inflation_prompt(today_str),
+            _build_call_fx_reserves_prompt(today_str),
+            _build_call_fiscal_political_prompt(today_str),
+            _build_call_sectors_external_prompt(today_str),
+        ]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futs = [pool.submit(_run_keys_call_with_rotation, gemini_keys, p, idx) for idx, p in enumerate(g_prompts)]
+            g_res = [f.result() for f in futs]
+        for idx, (p_obj, pv, md, er, evs) in enumerate(g_res):
+            all_events.extend(evs)
+            parsed_slots[idx] = p_obj
+            prov_slots[idx] = pv
+            model_slots[idx] = md
+            err_slots[idx] = er
+
+    direct_live_keys: set[str] = set()
+    for dk in ('usd_lkr_spot', 'cbsl_opr_pct', 'cbsl_policy_stance', 'cbsl_srr_pct', 'ccpi_yoy_pct'):
+        d_obj = indicators.get(dk)
+        if isinstance(d_obj, dict) and (
+            (dk == 'usd_lkr_spot' and d_obj.get('source_org') in ('ExchangeRate-API', 'Currency-API') and d_obj.get('value') is not None)
+            or (str(d_obj.get('source_url') or '').startswith('https://www.cbsl.gov.lk/') and d_obj.get('as_of_date') == today_str)
+        ):
+            direct_live_keys.add(dk)
+
+    missing_idxs = [i for i in range(4) if parsed_slots[i] is None]
+    ev_texts: Dict[int, str] = {}
+    if missing_idxs and other_keys:
+        ev_pack = fetch_live_sl_official_evidence()
+        evidence_items_fetched = int(ev_pack.get('total_items') or 0)
+        buckets = ev_pack.get('buckets') or {}
+        bucket_keys = ('monetary_inflation', 'fx_reserves', 'fiscal_political', 'sectors_external')
+        for idx, b_key in enumerate(bucket_keys):
+            ev_texts[idx] = _build_evidence_text(buckets.get(b_key), indicators)
+        b_prompts = {
+            0: _build_call_monetary_inflation_prompt(today_str, buckets.get('monetary_inflation'), indicators),
+            1: _build_call_fx_reserves_prompt(today_str, buckets.get('fx_reserves'), indicators),
+            2: _build_call_fiscal_political_prompt(today_str, buckets.get('fiscal_political'), indicators),
+            3: _build_call_sectors_external_prompt(today_str, buckets.get('sectors_external'), indicators),
+        }
+        workers = max(1, min(len(other_keys), len(missing_idxs)))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futs_b = {
+                idx: pool.submit(_run_keys_call_with_rotation, other_keys, b_prompts[idx], idx)
+                for idx in missing_idxs
+            }
+            for idx, fut in futs_b.items():
+                p_obj, pv, md, er, evs = fut.result()
+                all_events.extend(evs)
+                if p_obj is not None:
+                    parsed_slots[idx] = p_obj
+                    prov_slots[idx] = pv
+                    model_slots[idx] = md
+                    err_slots[idx] = ''
+                elif er:
+                    err_slots[idx] = er
+
+    for ev in all_events:
+        if ev.get('ok'):
+            record_key_success(ev['key_id'], tokens_used=ev.get('tokens', 0), headers=ev.get('headers'))
+        else:
+            record_key_error(ev['key_id'], ev.get('status_code'), ev.get('error', 'Unknown error'), ev.get('headers'))
+
+    c_mon, c_fx, c_fis, c_sec = parsed_slots
+    all_ai_sources: List[Dict[str, str]] = []
+
+    mon_count = 0
+    if c_mon:
+        s1 = _filter_allowlisted_sources(c_mon.get('sources'))
+        all_ai_sources.extend(s1)
+        dt1 = str(c_mon.get('as_of_date') or today_str)[:16]
+        org1, url1, tier1 = _pick_primary_source(s1, 'Central Bank of Sri Lanka', 'https://www.cbsl.gov.lk')
+        q1 = c_mon.get('quotes') if isinstance(c_mon.get('quotes'), dict) else {}
+        is_fb1 = prov_slots[0] not in (None, 'gemini')
+        for key, lbl, raw_num, txt_v, unit in [
+            ('cbsl_opr_pct', 'CBSL OPR', c_mon.get('cbsl_opr_pct'), None, '%'),
+            ('cbsl_policy_stance', 'CBSL Policy Stance', None, c_mon.get('cbsl_policy_stance'), ''),
+            ('cbsl_srr_pct', 'CBSL SRR', c_mon.get('cbsl_srr_pct'), None, '%'),
+            ('cbsl_awpr_pct', 'CBSL AWPR', c_mon.get('cbsl_awpr_pct'), None, '%'),
+            ('ccpi_yoy_pct', 'Monthly CCPI YoY', c_mon.get('ccpi_yoy_pct'), None, '%'),
+        ]:
+            if key in direct_live_keys:
+                continue
+            num_v = _safe_float(raw_num, key)
+            if is_fb1:
+                if num_v is not None and not _verify_against_evidence(num_v, q1.get(key), ev_texts.get(0, ''), is_numeric=True):
+                    continue
+                if txt_v is not None and str(txt_v).strip() and not _verify_against_evidence(txt_v, q1.get(key), ev_texts.get(0, ''), is_numeric=False):
+                    continue
+            if num_v is not None or (txt_v is not None and str(txt_v).strip()):
+                mon_count += 1
+                indicators[key] = save_official_indicator(
+                    conn,
+                    key=key,
+                    label=lbl,
+                    value=num_v,
+                    text_value=str(txt_v) if txt_v is not None else None,
+                    unit=unit,
+                    as_of_date=dt1,
+                    source_org=org1,
+                    source_tier=tier1,
+                    source_url=url1,
+                )
+
+    fx_count = 0
+    if c_fx:
+        s2 = _filter_allowlisted_sources(c_fx.get('sources'))
+        all_ai_sources.extend(s2)
+        dt2 = str(c_fx.get('as_of_date') or today_str)[:16]
+        org2, url2, tier2 = _pick_primary_source(s2, 'Central Bank of Sri Lanka', 'https://www.cbsl.gov.lk')
+        q2 = c_fx.get('quotes') if isinstance(c_fx.get('quotes'), dict) else {}
+        is_fb2 = prov_slots[1] not in (None, 'gemini')
+        for key, lbl, raw_num, unit in [
+            ('usd_lkr_spot', 'USD/LKR Spot', c_fx.get('usd_lkr_spot'), 'LKR'),
+            ('gross_reserves_usd_bn', 'Gross Official Reserves', c_fx.get('gross_reserves_usd_bn'), 'USD Bn'),
+            ('remittances_yoy_pct', 'Worker Remittances YoY', c_fx.get('remittances_yoy_pct'), '%'),
+            ('fuel_import_shock', 'Fuel/Energy Shock Score', c_fx.get('fuel_import_shock'), 'score'),
+        ]:
+            if key in direct_live_keys:
+                continue
+            num_v = _safe_float(raw_num, key)
+            if num_v is not None and is_fb2 and not _verify_against_evidence(num_v, q2.get(key), ev_texts.get(1, ''), is_numeric=True):
+                continue
+            if num_v is not None:
+                fx_count += 1
+                indicators[key] = save_official_indicator(
+                    conn,
+                    key=key,
+                    label=lbl,
+                    value=num_v,
+                    unit=unit,
+                    as_of_date=dt2,
+                    source_org=org2,
+                    source_tier=tier2,
+                    source_url=url2,
+                )
+
+    fis_count = 0
+    if c_fis:
+        s3 = _filter_allowlisted_sources(c_fis.get('sources'))
+        all_ai_sources.extend(s3)
+        org3, url3, tier3 = _pick_primary_source(s3, 'IMF', 'https://www.imf.org')
+        q3 = c_fis.get('quotes') if isinstance(c_fis.get('quotes'), dict) else {}
+        is_fb3 = prov_slots[2] not in (None, 'gemini')
+        for key, lbl in [
+            ('imf_eff_review', 'IMF EFF Review'),
+            ('sovereign_rating', 'Sovereign Rating'),
+        ]:
+            val_txt = c_fis.get(key)
+            if val_txt and str(val_txt).strip():
+                if is_fb3 and not _verify_against_evidence(val_txt, q3.get(key), ev_texts.get(2, ''), is_numeric=False):
+                    continue
+                fis_count += 1
+                indicators[key] = save_official_indicator(
+                    conn,
+                    key=key,
+                    label=lbl,
+                    text_value=str(val_txt),
+                    as_of_date=today_str,
+                    source_org=org3,
+                    source_tier=tier3,
+                    source_url=url3,
+                )
+
+    sec_count = 0
+    if c_sec:
+        s4 = _filter_allowlisted_sources(c_sec.get('sources'))
+        all_ai_sources.extend(s4)
+        org4, url4, tier4 = _pick_primary_source(s4, 'SLTDA / Tier-1', 'https://www.sltda.gov.lk')
+        q4 = c_sec.get('quotes') if isinstance(c_sec.get('quotes'), dict) else {}
+        is_fb4 = prov_slots[3] not in (None, 'gemini')
+        for key, lbl, unit in [
+            ('tourism_revenue_yoy_pct', 'Tourism Revenue YoY', '%'),
+            ('private_credit_growth_pct', 'Private Credit Growth YoY', '%'),
+        ]:
+            v = _safe_float(c_sec.get(key), key)
+            if v is not None and is_fb4 and not _verify_against_evidence(v, q4.get(key), ev_texts.get(3, ''), is_numeric=True):
+                continue
+            if v is not None:
+                sec_count += 1
+                indicators[key] = save_official_indicator(
+                    conn,
+                    key=key,
+                    label=lbl,
+                    value=v,
+                    unit=unit,
+                    as_of_date=today_str,
+                    source_org=org4,
+                    source_tier=tier4,
+                    source_url=url4,
+                )
+
+    conn.commit()
+    det_factors = compute_deterministic_macro_factors(indicators)
+
+    blended_input: Dict[str, Dict[str, Any]] = {}
+    for k in ('interest_rates_cbsl', 'fx_lkr_stability', 'inflation_purchasing_power', 'external_tourism_commodities'):
+        det = det_factors[k]
+        blended_input[k] = {
+            'score': float(det['score']),
+            'confidence': det['confidence'],
+            'trend': det['trend'],
+            'rationale': det['rationale'],
+            'method': 'Official Math',
+        }
+
+    eff_rev_txt = str((indicators.get('imf_eff_review') or {}).get('text_value') or '').lower()
+    imf_completed = bool(eff_rev_txt) and any(
+        w in eff_rev_txt for w in ('complet', 'approv', 'board', 'staff-level', 'on track', 'review')
+    ) and not any(w in eff_rev_txt for w in ('stall', 'suspend', 'delay', 'fail', 'cancel'))
+
+    for k in ('fiscal_imf_tax_policy', 'political_stability'):
+        fb = next((x for x in DEFAULT_BASELINE_FACTORS if x['key'] == k), {})
+        ai_obj = c_fis.get(k) if (c_fis and isinstance(c_fis.get(k), dict)) else {}
+        if ai_obj and ai_obj.get('score') is not None:
+            rubric_sc = snap_rubric_tier(ai_obj.get('score'))
+            rat_txt = str(ai_obj.get('rationale') or fb.get('rationale', ''))[:260]
+            trend_txt = str(ai_obj.get('trend') or ('Supportive' if rubric_sc > 0 else 'Headwind' if rubric_sc < 0 else 'Neutral'))[:40]
+            if k == 'fiscal_imf_tax_policy' and rubric_sc < 0.0 and imf_completed:
+                low_r = rat_txt.lower()
+                if not any(w in low_r for w in ('stall', 'suspend', 'miss', 'delay', 'default')):
+                    rubric_sc = 0.0
+                    trend_txt = 'Mixed / IMF On Track'
+            blended_input[k] = {
+                'score': rubric_sc,
+                'confidence': clamp(float(ai_obj.get('confidence') or 0.85), 0.2, 1.0),
+                'trend': trend_txt,
+                'rationale': rat_txt,
+                'method': 'Grounded Rubric (Temp 0)',
+            }
+        else:
+            blended_input[k] = {
+                'score': 0.0,
+                'confidence': 0.45,
+                'trend': 'Neutral',
+                'rationale': 'Qualitative rubric unavailable; defaulted to neutral (0.00).',
+                'method': 'Baseline',
+            }
+
+    factors = _normalize_factors(blended_input)
+    overall, vol_mult, derived_label = _derive_regime_metrics(factors)
+
+    stance_val = str((indicators.get('cbsl_policy_stance') or {}).get('text_value') or '').lower()
+    rate_factor_sc = next((float(f['score']) for f in factors if f.get('key') == 'interest_rates_cbsl'), 0.0)
+    final_regime_label = str((c_sec or {}).get('regime_label') or derived_label)[:60]
+    if ('tight' in stance_val or rate_factor_sc < -0.15) and any(w in final_regime_label.lower() for w in ('easing', 'cut', 'accommodative')):
+        final_regime_label = derived_label
+        if any(w in final_regime_label.lower() for w in ('easing', 'cut', 'accommodative')):
+            final_regime_label = 'Tightening / Inflation Watch'
+
+    raw_tilts = (c_sec or {}).get('sector_tilts') if isinstance((c_sec or {}).get('sector_tilts'), dict) else {}
+    sector_tilts: Dict[str, float] = {}
+    for sk, sv in raw_tilts.items():
+        if sv is None:
+            continue
+        try:
+            sector_tilts[normalize_sector(str(sk))] = round(clamp(float(sv), -0.25, 0.25), 3)
+        except (TypeError, ValueError):
+            continue
+    raw_scats = (c_sec or {}).get('sector_catalysts') if isinstance((c_sec or {}).get('sector_catalysts'), dict) else {}
+    sector_catalysts = {normalize_sector(str(sk)): str(sv)[:160] for sk, sv in raw_scats.items() if sv is not None and str(sv).strip()}
+
+    forward_risks: List[str] = []
+    if c_mon and c_mon.get('forward_monetary_outlook'):
+        forward_risks.append(str(c_mon['forward_monetary_outlook'])[:180])
+    if c_fis and isinstance(c_fis.get('forward_fiscal_milestones'), list):
+        forward_risks.extend([str(x)[:180] for x in c_fis['forward_fiscal_milestones'][:2] if str(x).strip()])
+    if c_sec and isinstance(c_sec.get('forward_risks'), list):
+        forward_risks.extend([str(x)[:180] for x in c_sec['forward_risks'][:3] if str(x).strip()])
+
+    official_sources = build_source_badges(indicators)
+    seen_u = {s.get('url') for s in official_sources if s.get('url')}
+    merged_sources = official_sources + [s for s in all_ai_sources if s.get('url') and s.get('url') not in seen_u]
+
+    ai_ok = any(x is not None for x in parsed_slots)
+    calls_succeeded = sum(1 for x in parsed_slots if x is not None)
+    used_provs = sorted({p for p in prov_slots if p})
+    provider_used = '+'.join(used_provs) if used_provs else None
+    used_models = [m for m in model_slots if m]
+    used_model = used_models[0] if used_models else None
+    last_err = next((e for e in err_slots if e), 'No active AI key' if not all_keys else '')
+
+    snap = {
+        'as_of_date': today_str,
+        'source': 'official_grounded',
+        'regime_label': final_regime_label[:60],
+        'overall_macro_score': overall,
+        'volatility_multiplier': vol_mult,
+        'factors': factors,
+        'sector_tilts': sector_tilts,
+        'summary': str((c_sec or {}).get('summary') or '')[:500]
+        or f'Deterministic CBSL/IMF/World Bank macro assessment ({overall:+.1f}/100).',
+        'catalysts': forward_risks[:5],
+        'official_indicators': indicators,
+        'sources': merged_sources[:15],
+        'forward_risks': forward_risks[:6],
+        'sector_catalysts': sector_catalysts,
+        'created_at': now.isoformat(),
+    }
+    saved = _save_snapshot(conn, snap)
+    sync_scores_macro_impact(saved)
+
+    extracted_counts = [mon_count, fx_count, fis_count + (2 if c_fis else 0), sec_count + len(sector_tilts)]
+    diagnostics = {
+        'gemini_keys_active': len(gemini_keys),
+        'provider_used': provider_used,
+        'model_used': used_model,
+        'evidence_items_fetched': evidence_items_fetched,
+        'calls_succeeded': calls_succeeded,
+        'calls_total': 4,
+        'call_statuses': [
+            {
+                'name': call_names[i],
+                'status': 'ok' if parsed_slots[i] is not None else 'failed',
+                'extracted_count': extracted_counts[i],
+                'error': '' if parsed_slots[i] is not None else err_slots[i][:180],
+            }
+            for i in range(4)
+        ],
+    }
+    return {
+        'ai_available': ai_ok,
+        'refreshed': True,
+        'cached_today': False,
+        'provider_model': used_model,
+        'diagnostics': diagnostics,
+        'message': (
+            f'Refreshed Sri Lanka macro regime ({calls_succeeded}/4 OK via {used_model}{" + Live Official RSS" if evidence_items_fetched else ""}).'
+            if ai_ok
+            else f'Updated from World Bank/IMF/CSE deterministic data (AI unavailable{": " + last_err[:120] if last_err else ""}).'
+        ),
+        'snapshot': saved,
+    }

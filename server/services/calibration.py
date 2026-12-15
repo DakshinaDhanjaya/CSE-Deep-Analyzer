@@ -1,0 +1,383 @@
+import math
+from datetime import datetime, timezone
+from typing import Dict, List, Optional, Tuple
+from ..models import (
+    CalibrationBasis,
+    CalibrationCutoffs,
+    CalibrationRecord,
+    Rating,
+    ScoreRecord,
+)
+from .math_utils import to_fixed
+
+FIXED_RATING_CUTOFFS = CalibrationCutoffs(strong_buy=70.5, buy=60, hold=40, sell=25)
+RATING_ORDER: List[Rating] = ['Strong Sell', 'Sell', 'Hold', 'Buy', 'Strong Buy']
+
+
+def score_to_fixed_rating(score: float) -> Rating:
+    if score >= FIXED_RATING_CUTOFFS.strong_buy:
+        return 'Strong Buy'
+    if score >= FIXED_RATING_CUTOFFS.buy:
+        return 'Buy'
+    if score >= FIXED_RATING_CUTOFFS.hold:
+        return 'Hold'
+    if score >= FIXED_RATING_CUTOFFS.sell:
+        return 'Sell'
+    return 'Strong Sell'
+
+
+def cap_rating_at(rating: Rating, max_rating: Rating) -> Rating:
+    if rating not in RATING_ORDER or max_rating not in RATING_ORDER:
+        return rating
+    r_idx = RATING_ORDER.index(rating)
+    m_idx = RATING_ORDER.index(max_rating)
+    return max_rating if r_idx > m_idx else rating
+
+
+def percentile_value(sorted_asc: List[float], p: float) -> float:
+    if not sorted_asc:
+        return 0.0
+    if len(sorted_asc) == 1:
+        return sorted_asc[0]
+    idx = (len(sorted_asc) - 1) * p
+    lo = math.floor(idx)
+    hi = math.ceil(idx)
+    if lo == hi:
+        return sorted_asc[lo]
+    return sorted_asc[lo] + (sorted_asc[hi] - sorted_asc[lo]) * (idx - lo)
+
+
+def empty_distribution() -> Dict[str, int]:
+    return {
+        'Strong Buy': 0,
+        'Buy': 0,
+        'Hold': 0,
+        'Sell': 0,
+        'Strong Sell': 0,
+        'Insufficient data': 0,
+    }
+
+
+def apply_overrides_to_rating(
+    pre_override_rating: Rating,
+    flags: List[str],
+    confidence: Optional[str] = None,
+    scored_pillars: Optional[List[str]] = None,
+) -> Tuple[Rating, List[str]]:
+    if pre_override_rating == 'Insufficient data':
+        return 'Insufficient data', []
+
+    rating: Rating = pre_override_rating
+    overrides: List[str] = []
+
+    hold_reasons: List[str] = []
+    if 'Negative Equity' in flags:
+        hold_reasons.append('Negative shareholders equity')
+    if 'Altman Distress Zone' in flags:
+        hold_reasons.append("Altman Z'' in distress zone (< 1.1)")
+    if 'Weak Piotroski Score' in flags:
+        hold_reasons.append('Weak Piotroski F-Score (<= 2/9)')
+    if 'Going Concern / Audit Flag' in flags:
+        hold_reasons.append('Going concern / audit flag')
+    if 'Paper-Profit Trap' in flags:
+        hold_reasons.append('Fair value gains exceed 50% of PBT')
+    if 'Interest Coverage < 1.0x' in flags:
+        hold_reasons.append('Interest coverage below 1.0x')
+
+    if hold_reasons:
+        before = rating
+        rating = cap_rating_at(rating, 'Hold')
+        joined = '; '.join(hold_reasons)
+        if rating != before:
+            overrides.append(f'Rating capped because {joined} ({before} -> {rating})')
+        else:
+            overrides.append(f'Hold cap active because {joined}')
+
+    if 'Negative Equity' in flags or 'Going Concern / Audit Flag' in flags:
+        before = rating
+        rating = cap_rating_at(rating, 'Sell')
+        if rating != before:
+            overrides.append(f'Rating capped at Sell due to severe distress/audit flag ({before} -> {rating})')
+        else:
+            overrides.append('Sell cap active due to severe distress/audit flag')
+
+    stale_cap_flag = next(
+        (
+            f
+            for f in flags
+            if f in ('Stale Filing (>450d)', 'Stale Filing (>400d)', 'Stale Filing (>390d)', 'Stale Filing (>365d)')
+        ),
+        None,
+    )
+    stale_warn_flag = next(
+        (
+            f
+            for f in flags
+            if f.startswith('Stale Filing (>') and f != stale_cap_flag
+        ),
+        None,
+    )
+    if stale_cap_flag:
+        before = rating
+        rating = cap_rating_at(rating, 'Hold')
+        if rating != before:
+            overrides.append(f'Rating capped at Hold due to {stale_cap_flag.lower()} ({before} -> {rating})')
+    elif stale_warn_flag:
+        before = rating
+        rating = cap_rating_at(rating, 'Buy')
+        if rating != before:
+            overrides.append(f'Rating capped at Buy due to {stale_warn_flag.lower()} ({before} -> {rating})')
+
+    if 'Illiquid' in flags:
+        before = rating
+        rating = cap_rating_at(rating, 'Buy')
+        if rating != before:
+            overrides.append(f'Rating capped because stock is Illiquid ({before} -> {rating})')
+        else:
+            overrides.append('Illiquid cap active (max rating Buy)')
+
+    p2_reasons: List[str] = []
+    if 'Missing Quality Pillar' in flags or (scored_pillars is not None and 'quality' not in scored_pillars):
+        p2_reasons.append('Quality pillar unscored')
+    if 'Incomplete Pillars (<3)' in flags or (
+        scored_pillars is not None and (len(scored_pillars) < 3 or 'valuation' not in scored_pillars)
+    ):
+        p2_reasons.append('Fewer than 3 scored pillars (requires Valuation + Quality)')
+    if 'Low Data Confidence' in flags or confidence == 'Low':
+        p2_reasons.append('Low data confidence')
+
+    if p2_reasons:
+        before = rating
+        rating = cap_rating_at(rating, 'Hold')
+        joined_p2 = '; '.join(p2_reasons)
+        if rating != before:
+            overrides.append(f'Rating capped at Hold: {joined_p2} ({before} -> {rating})')
+        elif before == 'Hold':
+            overrides.append(f'Hold cap active: {joined_p2}')
+
+    return rating, overrides
+
+
+def apply_institutional_rating_gates(
+    *,
+    composite: Optional[float],
+    rating_eligible: bool,
+    data_source: str,
+    confidence: str,
+    safety_tier: Optional[str],
+    valuation_score: Optional[float],
+    quality_score: Optional[float],
+    momentum_score: Optional[float],
+    mos_pct: Optional[float],
+    macro_impact_score: Optional[float],
+    macro_stance: Optional[str],
+    flags: List[str],
+    red_flags: Optional[List[str]] = None,
+    scored_pillars: Optional[List[str]] = None,
+) -> Tuple[Rating, Optional[str]]:
+    if not rating_eligible or composite is None or not math.isfinite(composite):
+        return 'Insufficient data', None
+
+    comp = float(composite)
+    if comp < 25.0:
+        base_rating: Rating = 'Strong Sell'
+    elif comp < 40.0:
+        base_rating = 'Sell'
+    elif comp < 60.0:
+        base_rating = 'Hold'
+    elif comp < 70.5:
+        base_rating = 'Buy'
+    else:
+        base_rating = 'Strong Buy'
+
+    overridden, existing_notes = apply_overrides_to_rating(
+        base_rating,
+        flags,
+        confidence=confidence,
+        scored_pillars=scored_pillars,
+    )
+    rating: Rating = overridden
+    rating_note: Optional[str] = existing_notes[0] if existing_notes else None
+
+    if rating in ('Strong Sell', 'Sell', 'Hold'):
+        return rating, rating_note
+
+    all_red = set(red_flags or [])
+    caution_reds = {'Negative Profitability', 'Low Solvency', 'Accounting Caution'}
+    has_caution_red = bool(all_red & caution_reds)
+
+    if data_source != 'db':
+        if rating == 'Strong Buy':
+            rating = 'Buy'
+            rating_note = 'Capped at Buy: Unverified TV Estimate'
+
+    if (
+        safety_tier in ('Caution', 'High Risk')
+        or has_caution_red
+    ):
+        return 'Hold', 'Capped at Hold: Safety/Profitability Caution'
+
+    if (mos_pct is not None and float(mos_pct) < 5.0) or (
+        mos_pct is None and (valuation_score is None or float(valuation_score) < 52.0)
+    ):
+        return 'Hold', 'Capped at Hold: Insufficient Margin of Safety'
+
+    if momentum_score is None or float(momentum_score) < 38.0:
+        return 'Hold', 'Capped at Hold: Weak Momentum'
+
+    m_score = float(macro_impact_score) if macro_impact_score is not None else 0.0
+    if macro_stance == 'Headwind' or round(m_score) <= -12:
+        return 'Hold', 'Capped at Hold: Macro Headwind'
+
+    if confidence == 'Low':
+        return 'Hold', 'Capped at Hold: Low Data Confidence'
+
+    if rating == 'Strong Buy':
+        strong_buy_ok = (
+            data_source == 'db'
+            and confidence in ('High', 'Medium')
+            and comp >= 70.5
+            and safety_tier == 'Safe'
+            and valuation_score is not None
+            and float(valuation_score) >= 62.0
+            and mos_pct is not None
+            and float(mos_pct) >= 10.0
+            and quality_score is not None
+            and float(quality_score) >= 65.0
+            and momentum_score is not None
+            and float(momentum_score) >= 42.0
+            and m_score >= -15.0
+            and macro_stance != 'Headwind'
+            and not has_caution_red
+        )
+        if not strong_buy_ok:
+            rating = 'Buy'
+            if not rating_note:
+                rating_note = 'Capped at Buy: Strong Buy institutional threshold not met'
+
+    return rating, rating_note
+
+
+def _apply_percentile_guardrails(raw_rating: Rating, composite: float) -> Rating:
+    rating = raw_rating
+    if rating == 'Strong Buy' and composite < 60:
+        rating = 'Buy'
+    if rating == 'Buy' and composite < 50:
+        rating = 'Hold'
+    if rating == 'Strong Sell' and composite > 45:
+        rating = 'Sell'
+    if rating == 'Sell' and composite > 55:
+        rating = 'Hold'
+    return rating
+
+
+def is_score_rating_eligible(s: ScoreRecord) -> bool:
+    if s.composite is None or not math.isfinite(s.composite):
+        return False
+    if s.rating == 'Insufficient data':
+        return False
+    if s.drivers.rating_eligible is False:
+        return False
+    return True
+
+
+def calibrate_universe_ratings(
+    scores: List[ScoreRecord],
+    now_iso: Optional[str] = None,
+) -> Tuple[List[ScoreRecord], CalibrationRecord]:
+    computed_at = now_iso or datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+    rated = [s for s in scores if is_score_rating_eligible(s)]
+
+    fixed_dist = empty_distribution()
+    for s in rated:
+        r = score_to_fixed_rating(s.composite or 0.0)
+        fixed_dist[r] += 1
+
+    rated_count = len(rated)
+    use_percentile = False
+    if rated_count >= 5:
+        max_share = max(
+            fixed_dist['Strong Buy'],
+            fixed_dist['Buy'],
+            fixed_dist['Hold'],
+            fixed_dist['Sell'],
+            fixed_dist['Strong Sell'],
+        ) / rated_count
+        buy_sell_share = (fixed_dist['Buy'] + fixed_dist['Sell']) / rated_count
+        if max_share > 0.6 or buy_sell_share < 0.1:
+            use_percentile = True
+
+    basis: CalibrationBasis = 'percentile' if use_percentile else 'fixed'
+    sorted_composites = sorted(float(s.composite) for s in rated if s.composite is not None)
+
+    cutoffs = (
+        CalibrationCutoffs(
+            strong_buy=to_fixed(percentile_value(sorted_composites, 0.9), 2),
+            buy=to_fixed(percentile_value(sorted_composites, 0.7), 2),
+            hold=to_fixed(percentile_value(sorted_composites, 0.3), 2),
+            sell=to_fixed(percentile_value(sorted_composites, 0.1), 2),
+        )
+        if use_percentile
+        else FIXED_RATING_CUTOFFS.model_copy()
+    )
+
+    final_distribution = empty_distribution()
+    updated_scores: List[ScoreRecord] = []
+
+    for s in scores:
+        if not is_score_rating_eligible(s) or s.composite is None:
+            final_distribution['Insufficient data'] += 1
+            updated_drivers = s.drivers.model_copy(
+                update={
+                    'rating_eligible': False,
+                    'calibration_basis': basis,
+                    'pre_override_rating': 'Insufficient data',
+                }
+            )
+            updated_scores.append(
+                s.model_copy(
+                    update={
+                        'composite': None,
+                        'rating': 'Insufficient data',
+                        'drivers': updated_drivers,
+                    }
+                )
+            )
+            continue
+
+        comp = float(s.composite)
+        if not use_percentile:
+            calibrated_rating = score_to_fixed_rating(comp)
+        else:
+            if comp > cutoffs.strong_buy:
+                pct_rating: Rating = 'Strong Buy'
+            elif comp >= cutoffs.buy:
+                pct_rating = 'Buy'
+            elif comp >= cutoffs.hold:
+                pct_rating = 'Hold'
+            elif comp >= cutoffs.sell:
+                pct_rating = 'Sell'
+            else:
+                pct_rating = 'Strong Sell'
+            calibrated_rating = _apply_percentile_guardrails(pct_rating, comp)
+
+        final_rating, overrides = apply_overrides_to_rating(calibrated_rating, s.flags)
+        final_distribution[final_rating] += 1
+        updated_drivers = s.drivers.model_copy(
+            update={
+                'overrides': overrides,
+                'calibration_basis': basis,
+                'pre_override_rating': calibrated_rating,
+            }
+        )
+        updated_scores.append(
+            s.model_copy(update={'rating': final_rating, 'drivers': updated_drivers})
+        )
+
+    calibration = CalibrationRecord(
+        active_basis=basis,
+        cutoffs=cutoffs,
+        distribution=final_distribution,
+        computed_at=computed_at,
+    )
+    return updated_scores, calibration

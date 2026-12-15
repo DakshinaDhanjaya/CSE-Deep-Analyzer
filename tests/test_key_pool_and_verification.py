@@ -1,0 +1,524 @@
+from datetime import datetime, timedelta, timezone
+from unittest.mock import MagicMock, patch
+import pytest
+from server.db.connection import create_database, set_db_for_tests
+from server.extraction.key_pool import (
+    add_api_key,
+    bootstrap_keys_from_env,
+    fetch_live_models_for_key,
+    list_api_keys_masked,
+    record_key_error,
+    record_key_success,
+    save_ai_control_settings,
+    select_ordered_keys,
+    test_api_key as run_key_test,
+    update_api_key,
+)
+from server.extraction.tier3_ai import _extract_json_object
+from server.services.tier3_backfill import get_verification_summary
+
+
+@pytest.fixture()
+def memory_db():
+    db = create_database(':memory:')
+    set_db_for_tests(db)
+    try:
+        yield db
+    finally:
+        set_db_for_tests(None)
+        db.close()
+
+
+def test_multi_key_rotation_on_429_and_masked_serialization(memory_db):
+    save_ai_control_settings({
+        'provider_order': ['gemini', 'groq', 'openrouter'],
+        'rotation_mode': 'exhaust_first',
+        'smart_vision_routing': False,
+    })
+    k1 = add_api_key(provider='gemini', label='Gemini #1', api_key='AIzaSySecretKeyOne1111', priority=1)
+    k2 = add_api_key(provider='gemini', label='Gemini #2', api_key='AIzaSySecretKeyTwo2222', priority=2)
+    k3 = add_api_key(provider='groq', label='Groq #1', api_key='gsk_SecretGroqKey3333', priority=1)
+
+    masked = list_api_keys_masked()
+    assert len(masked) == 3
+    for item in masked:
+        assert 'api_key' not in item
+        assert '****' in item['masked_key']
+
+    ordered = select_ordered_keys(is_image_only=False)
+    assert [k['label'] for k in ordered] == ['Gemini #1', 'Gemini #2', 'Groq #1']
+
+    record_key_error(k1['id'], 429, '429 Too Many Requests')
+    ordered_after_1 = select_ordered_keys(is_image_only=False)
+    assert [k['label'] for k in ordered_after_1] == ['Gemini #2', 'Groq #1']
+
+    record_key_error(k2['id'], 429, 'RESOURCE_EXHAUSTED')
+    ordered_after_2 = select_ordered_keys(is_image_only=False)
+    assert [k['label'] for k in ordered_after_2] == ['Groq #1']
+
+    record_key_error(k3['id'], 401, 'Invalid API key')
+    assert select_ordered_keys(is_image_only=False) == []
+    after_invalid = {x['id']: x for x in list_api_keys_masked()}
+    assert after_invalid[k1['id']]['last_status'] == 'rate_limited'
+    assert after_invalid[k3['id']]['last_status'] == 'invalid_key'
+
+
+def test_groq_header_tracking_and_daily_counter_reset(memory_db):
+    g1 = add_api_key(provider='groq', label='Groq Header Test', api_key='gsk_HeaderTestKey9999', priority=1)
+    record_key_success(
+        g1['id'],
+        tokens_used=1250,
+        headers={
+            'x-ratelimit-remaining-requests': '980',
+            'x-ratelimit-remaining-tokens': '490000',
+            'x-ratelimit-limit-requests': '1000',
+            'x-ratelimit-limit-tokens': '500000',
+        },
+    )
+    row = next(x for x in list_api_keys_masked() if x['id'] == g1['id'])
+    assert row['requests_today'] == 1
+    assert row['tokens_today'] == 1250
+    assert row['remaining_requests_header'] == 980
+    assert row['limit_requests_header'] == 1000
+
+    yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime('%Y-%m-%d')
+    memory_db.execute(
+        "UPDATE api_key_pool SET usage_date = ?, last_status = 'rate_limited', cooldown_until = '2099-01-01T00:00:00Z' WHERE id = ?",
+        (yesterday, g1['id']),
+    )
+    memory_db.commit()
+
+    reset_row = next(x for x in list_api_keys_masked() if x['id'] == g1['id'])
+    assert reset_row['requests_today'] == 0
+    assert reset_row['tokens_today'] == 0
+    assert reset_row['remaining_requests_header'] is None
+    assert reset_row['last_status'] == 'ready'
+
+
+def test_verification_summary_three_tier_partition(memory_db):
+    memory_db.execute(
+        "INSERT INTO companies (symbol, name, sector) VALUES (?, ?, ?)",
+        ('TEST.N0000', 'Test PLC', 'Materials'),
+    )
+
+    now = '2026-12-14T00:00:00Z'
+    memory_db.execute(
+        """
+        INSERT INTO reports (
+            symbol, fiscal_year, period, level, pdf_path, extraction_status,
+            revenue, ebit, net_profit, eps, total_assets, total_equity, total_liabilities, operating_cash_flow, created_at
+        ) VALUES ('TEST.N0000', 2026, 'Annual', 'Group', 'p1.pdf', 'auto_verified', 100, 20, 15, 1.5, 500, 300, 200, 25, ?)
+        """,
+        (now,),
+    )
+    memory_db.execute(
+        """
+        INSERT INTO reports (
+            symbol, fiscal_year, period, level, pdf_path, extraction_status,
+            revenue, ebit, net_profit, eps, total_assets, total_equity, total_liabilities, operating_cash_flow, created_at
+        ) VALUES ('TEST.N0000', 2026, 'Q1', 'Group', 'p2.pdf', 'auto_verified', 30, NULL, NULL, 0.3, 500, NULL, NULL, NULL, ?)
+        """,
+        (now,),
+    )
+    memory_db.execute(
+        """
+        INSERT INTO reports (
+            symbol, fiscal_year, period, level, pdf_path, extraction_status,
+            revenue, ebit, net_profit, eps, total_assets, total_equity, total_liabilities, operating_cash_flow, created_at
+        ) VALUES ('TEST.N0000', 2025, 'Annual', 'Group', 'p3.pdf', 'needs_review', 90, 18, 12, 1.2, 480, 280, 200, 20, ?)
+        """,
+        (now,),
+    )
+    memory_db.execute(
+        """
+        INSERT INTO reports (
+            symbol, fiscal_year, period, level, pdf_path, extraction_status,
+            revenue, ebit, net_profit, eps, total_assets, total_equity, total_liabilities, operating_cash_flow, created_at
+        ) VALUES ('TEST.N0000', 2025, 'Q2', 'Group', 'p4.pdf', 'needs_review', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?)
+        """,
+        (now,),
+    )
+    memory_db.commit()
+
+    summary = get_verification_summary()
+    assert summary['total_reports'] == 4
+    assert summary['complete']['count'] == 2
+    assert summary['partial']['count'] == 1
+    assert summary['unverified']['count'] == 1
+    assert (
+        summary['complete']['count'] + summary['partial']['count'] + summary['unverified']['count']
+        == summary['total_reports']
+    )
+
+
+def test_gemini_aq_key_header_transient_error_and_placeholder_skip(memory_db):
+    with patch(
+        'server.extraction.key_pool._read_dotenv_env',
+        return_value={'GEMINI_API_KEY': 'your_gemini_key_here', 'GROQ_API_KEY': 'paste_groq_key'},
+    ):
+        assert bootstrap_keys_from_env() == 0
+
+    aq = add_api_key(provider='gemini', label='Gemini AQ', api_key='AQ.Ab8RN6TestKeyValue1234', priority=1)
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.headers = {}
+    mock_resp.json.return_value = {'usageMetadata': {'totalTokenCount': 7}}
+
+    with patch('server.extraction.key_pool.requests.post', return_value=mock_resp) as post_mock:
+        res = run_key_test(aq['id'])
+        assert res['ok'] is True
+        called_url = post_mock.call_args.args[0]
+        called_headers = post_mock.call_args.kwargs['headers']
+        assert '?key=' not in called_url
+        assert 'Authorization' not in called_headers
+        assert called_headers['x-goog-api-key'] == 'AQ.Ab8RN6TestKeyValue1234'
+
+    record_key_error(aq['id'], 503, 'HTTP 503: Service Unavailable')
+    past = (datetime.now(timezone.utc) - timedelta(seconds=30)).isoformat().replace('+00:00', 'Z')
+    memory_db.execute('UPDATE api_key_pool SET cooldown_until = ? WHERE id = ?', (past, aq['id']))
+    memory_db.commit()
+    eligible = select_ordered_keys(is_image_only=False)
+    assert [k['id'] for k in eligible] == [aq['id']]
+
+
+def test_deprecated_model_migration_live_models_and_thinking_json_strip(memory_db):
+    old_g = add_api_key(
+        provider='gemini',
+        label='Old Gemini',
+        api_key='AQ.Ab8RN6OldGeminiKey1234',
+        model='gemini-2.5-flash',
+    )
+    old_q = add_api_key(
+        provider='groq',
+        label='Old Groq',
+        api_key='gsk_OldGroqKey1234',
+        model='llama-3.3-70b-versatile',
+    )
+    record_key_error(old_g['id'], 404, 'Model not found')
+    record_key_error(old_q['id'], 400, 'Model decommissioned')
+
+    migrated = {x['id']: x for x in list_api_keys_masked()}
+    assert migrated[old_g['id']]['model'] == 'gemini-3.5-flash-lite'
+    assert migrated[old_g['id']]['last_status'] == 'ready'
+    assert migrated[old_g['id']]['last_error'] is None
+    assert migrated[old_q['id']]['model'] == 'openai/gpt-oss-120b'
+    assert migrated[old_q['id']]['last_status'] == 'ready'
+
+    updated = update_api_key(old_q['id'], {'model': 'openai/gpt-oss-20b'})
+    assert updated['model'] == 'openai/gpt-oss-20b'
+
+    mock_get = MagicMock()
+    mock_get.status_code = 200
+    mock_get.json.return_value = {
+        'models': [
+            {'name': 'models/gemini-3.5-flash-lite', 'supportedGenerationMethods': ['generateContent']},
+            {'name': 'models/embedding-001', 'supportedGenerationMethods': ['embedContent']},
+        ]
+    }
+    with patch('server.extraction.key_pool.requests.get', return_value=mock_get) as get_mock:
+        live = fetch_live_models_for_key(old_g['id'])
+        assert live['ok'] is True
+        assert live['models'] == ['gemini-3.5-flash-lite']
+        assert get_mock.call_args.kwargs['headers']['x-goog-api-key'] == 'AQ.Ab8RN6OldGeminiKey1234'
+
+    parsed = _extract_json_object('<think>reasoning tokens</think>\n```json\n{"reporting_level": "Group"}\n```')
+    assert parsed == {'reporting_level': 'Group'}
+
+
+def test_groq_proactive_tpm_pacing_and_gemini_503_cooldown(memory_db):
+    from server.extraction.key_pool import get_soonest_cooldown_info
+    from server.services.tier3_backfill import _wait_for_cooldown_if_recoverable
+
+    g1 = add_api_key(provider='groq', label='Groq Pacing', api_key='gsk_PacingKey1234', priority=1)
+    record_key_success(
+        g1['id'],
+        tokens_used=2500,
+        headers={
+            'x-ratelimit-remaining-requests': '990',
+            'x-ratelimit-remaining-tokens': '2100',
+            'x-ratelimit-reset-tokens': '18.5s',
+        },
+    )
+    row = next(x for x in list_api_keys_masked() if x['id'] == g1['id'])
+    assert row['last_status'] == 'rate_limited'
+    assert row['cooldown_until'] is not None
+    cd = get_soonest_cooldown_info()
+    assert cd is not None
+    assert cd['wait_seconds'] <= 25
+
+    gem = add_api_key(provider='gemini', label='Gemini 503', api_key='AQ.Ab8RN6Test503Key1234', priority=1)
+    record_key_error(gem['id'], 503, 'HTTP 503: UNAVAILABLE high demand')
+    gem_row = next(x for x in list_api_keys_masked() if x['id'] == gem['id'])
+    assert gem_row['last_status'] == 'rate_limited'
+
+    memory_db.execute("UPDATE api_key_pool SET cooldown_until = ? WHERE id = ?", (
+        (datetime.now(timezone.utc) + timedelta(seconds=1)).isoformat().replace('+00:00', 'Z'),
+        g1['id'],
+    ))
+    memory_db.execute("UPDATE api_key_pool SET cooldown_until = ? WHERE id = ?", (
+        (datetime.now(timezone.utc) + timedelta(seconds=1)).isoformat().replace('+00:00', 'Z'),
+        gem['id'],
+    ))
+    memory_db.commit()
+    with patch('server.services.tier3_backfill.time.sleep'):
+        assert _wait_for_cooldown_if_recoverable() is True
+
+
+def test_gemini_503_same_key_backup_model_fallback(memory_db):
+    from server.extraction.tier3_ai import extract_with_tier3_ai
+
+    add_api_key(
+        provider='gemini',
+        label='Gemini Failover',
+        api_key='AQ.Ab8RN6Failover1234',
+        model='gemini-3.5-flash-lite',
+        priority=1,
+    )
+    fake_ctx = {
+        'pages': [0],
+        'page_texts': {0: 'Revenue 100'},
+        'combined_text': 'Revenue 100',
+        'is_image_only': False,
+        'page_images': {},
+        'located': None,
+    }
+    calls = []
+
+    def fake_call_gemini(secret, model_name, prompt, page_images=None):
+        calls.append(model_name)
+        if model_name == 'gemini-3.5-flash-lite':
+            err = RuntimeError('HTTP 503: UNAVAILABLE')
+            setattr(err, 'status_code', 503)
+            raise err
+        from server.extraction.tier3_ai import Tier3ExtractionPayload
+        return Tier3ExtractionPayload(reporting_level='Group', unit_multiplier=1000, period_months=3, cf_months=3), 120, {}
+
+    with patch('server.extraction.tier3_ai.select_statement_pages', return_value=fake_ctx), \
+         patch('server.extraction.tier3_ai._call_gemini', side_effect=fake_call_gemini):
+        payload, meta = extract_with_tier3_ai('dummy.pdf', 'TEST.N0000', 2026, 'Q1')
+        assert payload is not None
+        assert calls == ['gemini-3.5-flash-lite', 'gemini-3.6-flash']
+        assert meta['provider'] == 'gemini:gemini-3.6-flash'
+
+
+def test_tier3_backfill_endpoint_transitions_state_and_explains_empty_queue(tmp_path, monkeypatch):
+    import time
+    from fastapi.testclient import TestClient
+    from server.app import create_app
+    from server.db.connection import close_db
+
+    set_db_for_tests(None)
+    monkeypatch.setenv('CSE_DB_PATH', str(tmp_path / 'tier3_ep.db'))
+    try:
+        add_api_key(provider='groq', label='Groq Live', api_key='gsk_LiveTest1234', priority=1)
+        client = TestClient(create_app())
+        resp = client.post('/api/extraction/tier3-backfill?limit=5&target=partial_first')
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body['started'] is True
+        assert body['status']['state'] in ('running', 'completed')
+
+        for _ in range(40):
+            st = client.get('/api/extraction/tier3-backfill/status').json()
+            if not st['running']:
+                break
+            time.sleep(0.05)
+
+        final_st = client.get('/api/extraction/tier3-backfill/status').json()
+        assert final_st['running'] is False
+        assert final_st['state'] == 'completed'
+        assert '0 eligible PDFs' in (final_st['last_error'] or '')
+    finally:
+        close_db()
+
+
+def test_read_timeout_short_cooldown_and_threadsafe_round_robin(memory_db):
+    save_ai_control_settings({'rotation_mode': 'round_robin', 'concurrency': 4})
+    assert save_ai_control_settings({})['concurrency'] == 4
+
+    k1 = add_api_key(provider='gemini', label='Gem RR #1', api_key='AQ.Ab8RN6RR1111', priority=1)
+    k2 = add_api_key(provider='gemini', label='Gem RR #2', api_key='AQ.Ab8RN6RR2222', priority=1)
+    k3 = add_api_key(provider='gemini', label='Gem RR #3', api_key='AQ.Ab8RN6RR3333', priority=1)
+
+    first_ids = [select_ordered_keys(is_image_only=False)[0]['id'] for _ in range(3)]
+    assert len(set(first_ids)) == 3
+    assert set(first_ids) == {k1['id'], k2['id'], k3['id']}
+
+    record_key_error(k1['id'], None, 'HTTPSConnectionPool: Read timed out. (read timeout=60)')
+    row = next(x for x in list_api_keys_masked() if x['id'] == k1['id'])
+    assert row['last_status'] == 'rate_limited'
+    assert row['cooldown_until'] is not None
+
+
+def test_parallel_backfill_executes_concurrently_and_recomputes_once(memory_db, tmp_path):
+    import threading
+    from server.extraction.tier3_ai import Tier3ExtractionPayload
+    from server.services.tier3_backfill import run_tier3_ai_backfill
+
+    save_ai_control_settings({'rotation_mode': 'round_robin', 'concurrency': 3})
+    add_api_key(provider='gemini', label='Gem P1', api_key='AQ.Ab8RN6P1111', priority=1)
+    add_api_key(provider='gemini', label='Gem P2', api_key='AQ.Ab8RN6P2222', priority=1)
+    add_api_key(provider='gemini', label='Gem P3', api_key='AQ.Ab8RN6P3333', priority=1)
+
+    memory_db.execute("INSERT INTO companies (symbol, name, sector) VALUES ('PAR1.N0000', 'Parallel PLC', 'Materials')")
+    now = '2026-12-14T00:00:00Z'
+    for idx, per in enumerate(('Q1', 'Q2', 'Q3'), 1):
+        pfile = tmp_path / f'par_{idx}.pdf'
+        pfile.write_bytes(b'%PDF-1.4\n')
+        memory_db.execute(
+            """
+            INSERT INTO reports (
+                id, symbol, fiscal_year, period, level, pdf_path, extraction_status, created_at
+            ) VALUES (?, 'PAR1.N0000', 2026, ?, 'Group', ?, 'needs_review', ?)
+            """,
+            (f'par-rep-{idx}', per, str(pfile), now),
+        )
+    memory_db.commit()
+
+    thread_ids = set()
+
+    def fake_extract(pdf_path, symbol, fiscal_year, period, **kwargs):
+        thread_ids.add(threading.get_ident())
+        return Tier3ExtractionPayload(reporting_level='Group', unit_multiplier=1000, period_months=3, cf_months=3), {
+            'provider': 'gemini:gemini-3.5-flash-lite',
+            'key_label': 'Gem P1',
+            'context': {'page_texts': {}, 'combined_text': '', 'is_image_only': False},
+        }
+
+    with patch('server.services.tier3_backfill.extract_with_tier3_ai', side_effect=fake_extract), \
+         patch('server.services.tier3_backfill.verify_and_persist_tier3', return_value=(True, 'auto_verified', 'id')), \
+         patch('server.services.tier3_backfill.recompute_all_scores') as recompute_mock:
+        st = run_tier3_ai_backfill(limit=3, target='all_needs_review', recompute=True)
+        assert st['processed'] == 3
+        assert st['upgraded'] == 3
+        assert st['state'] == 'completed'
+        assert st['completion_pct'] == 100.0
+        assert st['eta_seconds'] == 0
+        assert recompute_mock.call_count == 1
+
+
+def test_telemetry_completion_pct_eta_and_pause_exclusion(memory_db):
+    from server.services import tier3_backfill as tb
+
+    with tb._tier3_lock:
+        tb._reset_telemetry_locked('2026-12-14T00:00:00Z')
+        tb._started_mono = 100.0
+        tb._ended_mono = None
+        tb._paused_accum_sec = 0.0
+        tb._pause_started_mono = None
+        tb._completion_times = []
+        tb._tier3_status.update({'running': True, 'paused': False, 'processed': 0, 'total': 10, 'active_workers': 4})
+
+    with patch('server.services.tier3_backfill.time.monotonic', return_value=110.0):
+        st0 = tb.get_tier3_backfill_status()
+        assert st0['completion_pct'] == 0.0
+        assert st0['eta_seconds'] is None
+        assert st0['pdfs_per_min'] == 0.0
+        assert st0['active_workers'] == 4
+
+    with tb._tier3_lock:
+        tb._tier3_status['processed'] = 5
+        tb._paused_accum_sec = 30.0
+    with patch('server.services.tier3_backfill.time.monotonic', return_value=140.0):
+        st5 = tb.get_tier3_backfill_status()
+        assert st5['elapsed_seconds'] == 10
+        assert st5['completion_pct'] == 50.0
+        assert st5['pdfs_per_min'] == 30.0
+        assert st5['eta_seconds'] == 10
+
+    with tb._tier3_lock:
+        tb._tier3_status['running'] = False
+        tb._tier3_status['processed'] = 0
+
+
+def test_hard_quota_auto_disable_failover_and_reenable(memory_db):
+    from fastapi.testclient import TestClient
+    from server.app import create_app
+    from server.extraction.tier3_ai import Tier3ExtractionPayload, extract_with_tier3_ai
+
+    save_ai_control_settings({'provider_order': ['gemini', 'groq', 'openrouter'], 'smart_vision_routing': False})
+    k1 = add_api_key(provider='gemini', label='Gem Daily', api_key='AQ.Ab8RN6Daily1111', model='gemini-3.5-flash-lite', priority=1)
+    k2 = add_api_key(provider='gemini', label='Gem Backup', api_key='AQ.Ab8RN6Backup2222', model='gemini-3.5-flash-lite', priority=2)
+    k_tpm = add_api_key(provider='groq', label='Groq TPM', api_key='gsk_TpmOnly3333', priority=1)
+
+    record_key_error(k_tpm['id'], 429, 'Rate limit reached for tokens per minute (TPM). Please try again in 12s.')
+    tpm_row = next(x for x in list_api_keys_masked() if x['id'] == k_tpm['id'])
+    assert tpm_row['enabled'] is True
+    assert tpm_row['last_status'] == 'rate_limited'
+
+    fake_ctx = {'pages': [0], 'page_texts': {0: 'Revenue 100'}, 'combined_text': 'Revenue 100', 'is_image_only': False, 'page_images': {}, 'located': None}
+
+    def fake_gem(secret, model_name, prompt, page_images=None):
+        if secret == 'AQ.Ab8RN6Daily1111':
+            err = RuntimeError('HTTP 429: You exceeded your current quota, please check your plan and billing details.')
+            setattr(err, 'status_code', 429)
+            raise err
+        return Tier3ExtractionPayload(reporting_level='Group', unit_multiplier=1000, period_months=3, cf_months=3), 80, {}
+
+    with patch('server.extraction.tier3_ai.select_statement_pages', return_value=fake_ctx), \
+         patch('server.extraction.tier3_ai._call_gemini', side_effect=fake_gem):
+        payload, meta = extract_with_tier3_ai('dummy.pdf', 'FAIL.N0000', 2026, 'Q1')
+        assert payload is not None
+        assert meta['key_id'] == k2['id']
+
+    k1_row = next(x for x in list_api_keys_masked() if x['id'] == k1['id'])
+    assert k1_row['enabled'] is False
+    assert k1_row['last_status'] == 'quota_exhausted'
+
+    client = TestClient(create_app())
+    re_res = client.post('/api/ai/keys/reenable-exhausted')
+    assert re_res.status_code == 200
+    assert re_res.json()['reenabled'] == 1
+    k1_after = next(x for x in list_api_keys_masked() if x['id'] == k1['id'])
+    assert k1_after['enabled'] is True
+    assert k1_after['last_status'] == 'ready'
+
+
+def test_key_deletion_cleanup_and_persistent_error_logs(memory_db):
+    from fastapi.testclient import TestClient
+    from server.app import create_app
+    from server.services.error_logger import log_system_error, resolve_report_errors
+
+    k1 = add_api_key(provider='groq', label='Delete Me', api_key='gsk_Del1111', priority=1)
+    k2 = add_api_key(provider='groq', label='Disabled Me', api_key='gsk_Dis2222', priority=2)
+    update_api_key(k2['id'], {'enabled': False})
+
+    log_id = log_system_error(
+        source='tier3_backfill',
+        stage='gate_check',
+        ticker='ERR.N0000',
+        report_id='rep-err-1',
+        period_label='2026 Q1',
+        provider='groq',
+        key_label='Delete Me',
+        model='openai/gpt-oss-120b',
+        error_message='ai_gate_failed:missing_required(operating_cash_flow)',
+    )
+    assert log_id is not None
+
+    client = TestClient(create_app())
+    del_res = client.delete(f'/api/ai/keys/{k1["id"]}')
+    assert del_res.status_code == 200
+    assert del_res.json()['deleted'] is True
+
+    clean_res = client.delete('/api/ai/keys/cleanup-disabled')
+    assert clean_res.status_code == 200
+    assert clean_res.json()['deleted'] == 1
+
+    logs_res = client.get('/api/system/error-logs?unresolved_only=true&error_type=missing_required')
+    assert logs_res.status_code == 200
+    assert len(logs_res.json()['items']) == 1
+    assert logs_res.json()['summary_by_type']['missing_required'] == 1
+
+    exp_res = client.get('/api/system/error-logs/export?format=json')
+    assert exp_res.status_code == 200
+    assert 'missing_required' in exp_res.text
+
+    assert resolve_report_errors('rep-err-1', 'tier3_backfill') == 1
+    logs_after = client.get('/api/system/error-logs?unresolved_only=true').json()
+    assert logs_after['total_unresolved'] == 0
+
+    clr_res = client.delete('/api/system/error-logs/clear?resolved_only=true')
+    assert clr_res.status_code == 200
+    assert clr_res.json()['deleted'] >= 1
+

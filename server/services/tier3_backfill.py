@@ -1,0 +1,873 @@
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait as wait_futures
+import json
+import threading
+import time
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+from ..db.companies import list_companies
+from ..db.connection import get_db, transaction
+from ..extraction.key_pool import (
+    get_ai_control_settings,
+    get_soonest_cooldown_info,
+    list_api_keys_masked,
+    select_ordered_keys,
+)
+from ..extraction.tier3_ai import extract_with_tier3_ai
+from ..extraction.tier3_verifier import verify_and_persist_tier3
+from .error_logger import log_system_error, resolve_report_errors
+from .recompute import recompute_all_scores
+
+_tier3_status: Dict[str, Any] = {
+    'state': 'idle',
+    'running': False,
+    'paused': False,
+    'stop_requested': False,
+    'target': 'partial_first',
+    'processed': 0,
+    'total': 0,
+    'limit': 0,
+    'upgraded': 0,
+    'rejected': 0,
+    'gate_rejected': 0,
+    'errors': 0,
+    'rejection_reasons': {},
+    'active_provider': None,
+    'active_key_label': None,
+    'active_workers': 0,
+    'started_at': None,
+    'cooldown_message': None,
+    'last_provider': None,
+    'last_error': None,
+    'recent_events': [],
+    'updated_at': None,
+}
+_tier3_lock = threading.Lock()
+_cooldown_wait_lock = threading.Lock()
+_started_mono: Optional[float] = None
+_ended_mono: Optional[float] = None
+_paused_accum_sec: float = 0.0
+_pause_started_mono: Optional[float] = None
+_completion_times: List[float] = []
+
+
+def _reset_telemetry_locked(now_iso: str) -> None:
+    global _started_mono, _ended_mono, _paused_accum_sec, _pause_started_mono, _completion_times
+    _started_mono = time.monotonic()
+    _ended_mono = None
+    _paused_accum_sec = 0.0
+    _pause_started_mono = None
+    _completion_times = []
+    _tier3_status['started_at'] = now_iso
+    _tier3_status['active_workers'] = 0
+
+
+def _active_elapsed_locked(now_m: Optional[float] = None) -> float:
+    if _started_mono is None:
+        return 0.0
+    ref_m = now_m if now_m is not None else (
+        _ended_mono if (_ended_mono is not None and not _tier3_status['running']) else time.monotonic()
+    )
+    paused_now = (ref_m - _pause_started_mono) if (_pause_started_mono is not None and _tier3_status['paused']) else 0.0
+    return max(0.0, (ref_m - _started_mono) - _paused_accum_sec - paused_now)
+
+
+def _compute_telemetry_locked() -> Dict[str, Any]:
+    elapsed = _active_elapsed_locked()
+    processed = int(_tier3_status['processed'])
+    total = int(_tier3_status['total'])
+    completion_pct = round((processed / total) * 100.0, 1) if total > 0 else 0.0
+    rate_per_sec = 0.0
+    if processed > 0 and elapsed > 0.0:
+        overall_rate = processed / elapsed
+        if len(_completion_times) >= 4:
+            k = min(12, len(_completion_times))
+            dt_win = _completion_times[-1] - _completion_times[-k]
+            if dt_win >= 1.5:
+                rolling_rate = (k - 1) / dt_win
+                rate_per_sec = 0.7 * rolling_rate + 0.3 * overall_rate
+            else:
+                rate_per_sec = overall_rate
+        else:
+            rate_per_sec = overall_rate
+    pdfs_per_min = round(rate_per_sec * 60.0, 1) if rate_per_sec > 0 else 0.0
+    if not _tier3_status['running'] and total > 0 and processed >= total:
+        eta_seconds: Optional[int] = 0
+    elif processed <= 0 or total <= 0 or rate_per_sec <= 0:
+        eta_seconds = None
+    else:
+        eta_seconds = max(0, round((total - processed) / rate_per_sec))
+    return {
+        'elapsed_seconds': int(round(elapsed)),
+        'completion_pct': completion_pct,
+        'eta_seconds': eta_seconds,
+        'pdfs_per_min': pdfs_per_min,
+    }
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+
+
+def _push_event(ev: Dict[str, Any]) -> None:
+    with _tier3_lock:
+        events = list(_tier3_status['recent_events'])
+        events.insert(0, ev)
+        _tier3_status['recent_events'] = events[:30]
+
+
+def get_tier3_backfill_status() -> Dict[str, Any]:
+    keys = list_api_keys_masked()
+    ready_keys = [k for k in keys if k['enabled'] and k['last_status'] != 'invalid_key']
+    with _tier3_lock:
+        telemetry = _compute_telemetry_locked()
+        return {
+            **_tier3_status,
+            **telemetry,
+            'rejection_reasons': dict(_tier3_status['rejection_reasons']),
+            'recent_events': list(_tier3_status['recent_events']),
+            'providers': {
+                'gemini_configured': sum(1 for k in ready_keys if k['provider'] == 'gemini'),
+                'groq_configured': sum(1 for k in ready_keys if k['provider'] == 'groq'),
+                'openrouter_configured': sum(1 for k in ready_keys if k['provider'] == 'openrouter'),
+                'has_any': len(ready_keys) > 0,
+            },
+        }
+
+
+def pause_tier3_backfill() -> Dict[str, Any]:
+    global _pause_started_mono
+    with _tier3_lock:
+        if _tier3_status['running'] and not _tier3_status['paused']:
+            _tier3_status['paused'] = True
+            _tier3_status['state'] = 'paused'
+            _pause_started_mono = time.monotonic()
+    return get_tier3_backfill_status()
+
+
+def resume_tier3_backfill() -> Dict[str, Any]:
+    global _paused_accum_sec, _pause_started_mono
+    with _tier3_lock:
+        if _tier3_status['running']:
+            if _pause_started_mono is not None:
+                _paused_accum_sec += max(0.0, time.monotonic() - _pause_started_mono)
+                _pause_started_mono = None
+            _tier3_status['paused'] = False
+            _tier3_status['state'] = 'running'
+    return get_tier3_backfill_status()
+
+
+def stop_tier3_backfill() -> Dict[str, Any]:
+    global _paused_accum_sec, _pause_started_mono
+    with _tier3_lock:
+        if _tier3_status['running']:
+            if _pause_started_mono is not None:
+                _paused_accum_sec += max(0.0, time.monotonic() - _pause_started_mono)
+                _pause_started_mono = None
+            _tier3_status['stop_requested'] = True
+            _tier3_status['paused'] = False
+            _tier3_status['state'] = 'stopping'
+    return get_tier3_backfill_status()
+
+
+def _classify_report_row(r: Any) -> Dict[str, Any]:
+    top_line = r['revenue'] if r['revenue'] is not None else r['net_interest_income']
+    core_vals = (
+        top_line,
+        r['ebit'],
+        r['net_profit'],
+        r['eps'],
+        r['total_assets'],
+        r['total_equity'],
+        r['total_liabilities'],
+        r['operating_cash_flow'],
+    )
+    core_count = sum(1 for v in core_vals if v is not None)
+    checks_raw = r['extraction_checks_json'] or '[]'
+    try:
+        checks = json.loads(checks_raw)
+    except Exception:
+        checks = []
+
+    err_codes = [c.get('code') for c in checks if c.get('severity') == 'error' and c.get('code')]
+    gate_reason: Optional[str] = None
+    last_attempted_at: Optional[str] = None
+    method = 'Rule'
+    for c in checks:
+        code = c.get('code')
+        msg = str(c.get('message') or '')
+        if code == 'tier3_extraction_method' or 'ai_math_verified' in msg:
+            method = 'AI-Verified'
+        elif code == 'tier2_extraction_method' or 'extraction_method=pdfplumber' in msg:
+            if method != 'AI-Verified':
+                method = 'PDFPlumber'
+        elif code == 'tier3_gate_rejection':
+            parts = msg.split('|tier3_attempted:')
+            gate_reason = parts[0]
+            if len(parts) > 1:
+                last_attempted_at = parts[1]
+
+    if r['extraction_status'] == 'auto_verified':
+        bucket = 'complete'
+    elif (
+        core_count >= 4
+        and 'statement_not_found' not in err_codes
+        and 'scanned_pdf_unsupported' not in err_codes
+    ):
+        bucket = 'partial'
+    else:
+        bucket = 'unverified'
+
+    return {
+        'id': r['id'],
+        'symbol': r['symbol'],
+        'fiscal_year': r['fiscal_year'],
+        'period': r['period'],
+        'level': r['level'],
+        'pdf_path': r['pdf_path'],
+        'period_end_date': r['period_end_date'],
+        'fiscal_year_end_month': r['fiscal_year_end_month'],
+        'extraction_status': r['extraction_status'],
+        'bucket': bucket,
+        'core_fields_count': core_count,
+        'extraction_method': method,
+        'error_codes': err_codes,
+        'ai_gate_reason': gate_reason,
+        'last_attempted_at': last_attempted_at,
+        'has_fcf_and_debt': (r['free_cash_flow'] is not None and r['total_debt'] is not None),
+        'extraction_checks_json': checks_raw,
+    }
+
+
+def _load_deduplicated_classified_reports() -> List[Dict[str, Any]]:
+    db = get_db()
+    rows = db.execute(
+        """
+        SELECT id, symbol, fiscal_year, period, level, pdf_path, period_end_date,
+               fiscal_year_end_month, extraction_status, extraction_checks_json,
+               revenue, net_interest_income, ebit, net_profit, eps,
+               total_assets, total_equity, total_liabilities, operating_cash_flow,
+               free_cash_flow, total_debt
+        FROM reports
+        ORDER BY
+          CASE WHEN extraction_status = 'auto_verified' THEN 0 ELSE 1 END ASC,
+          CASE WHEN level = 'Group' THEN 0 ELSE 1 END ASC,
+          fiscal_year DESC
+        """
+    ).fetchall()
+    seen_keys: set[str] = set()
+    out: List[Dict[str, Any]] = []
+    for r in rows:
+        dedup_key = r['pdf_path'] if r['pdf_path'] else r['id']
+        if dedup_key in seen_keys:
+            continue
+        seen_keys.add(dedup_key)
+        out.append(_classify_report_row(r))
+    return out
+
+
+def get_verification_summary() -> Dict[str, Any]:
+    items = _load_deduplicated_classified_reports()
+    total = len(items)
+    comp = [x for x in items if x['bucket'] == 'complete']
+    part = [x for x in items if x['bucket'] == 'partial']
+    unv = [x for x in items if x['bucket'] == 'unverified']
+
+    comp_methods = {'Rule': 0, 'PDFPlumber': 0, 'AI-Verified': 0}
+    for x in comp:
+        m = x['extraction_method']
+        comp_methods[m] = comp_methods.get(m, 0) + 1
+
+    part_missing_1_2 = sum(1 for x in part if x['core_fields_count'] >= 6)
+    part_math_unit = sum(1 for x in part if 'alias_not_found' not in x['error_codes'])
+
+    unv_stmt = sum(1 for x in unv if 'statement_not_found' in x['error_codes'])
+    unv_scan = sum(1 for x in unv if 'scanned_pdf_unsupported' in x['error_codes'])
+    unv_gate = sum(1 for x in unv if x['ai_gate_reason'])
+    unv_other = max(0, len(unv) - unv_stmt - unv_scan)
+
+    target_80 = max(0, int(round(total * 0.80)) - len(comp))
+    return {
+        'total_reports': total,
+        'goal_80_remaining': target_80,
+        'complete': {
+            'count': len(comp),
+            'pct': round((len(comp) / total) * 100.0, 1) if total else 0.0,
+            'methods': comp_methods,
+            'has_fcf_and_debt': sum(1 for x in comp if x['has_fcf_and_debt']),
+        },
+        'partial': {
+            'count': len(part),
+            'pct': round((len(part) / total) * 100.0, 1) if total else 0.0,
+            'missing_1_2_fields': part_missing_1_2,
+            'math_or_unit_only': part_math_unit,
+        },
+        'unverified': {
+            'count': len(unv),
+            'pct': round((len(unv) / total) * 100.0, 1) if total else 0.0,
+            'statement_not_found': unv_stmt,
+            'scanned': unv_scan,
+            'ai_gate_failed': unv_gate,
+            'other': unv_other,
+        },
+    }
+
+
+def list_verification_reports(
+    *,
+    bucket: Optional[str] = None,
+    search: Optional[str] = None,
+    error_code: Optional[str] = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> Dict[str, Any]:
+    items = _load_deduplicated_classified_reports()
+    if bucket in ('complete', 'partial', 'unverified'):
+        items = [x for x in items if x['bucket'] == bucket]
+    if search and search.strip():
+        q = search.strip().lower()
+        items = [x for x in items if q in x['symbol'].lower() or q in str(x['fiscal_year'])]
+    if error_code and error_code.strip():
+        ec = error_code.strip()
+        items = [x for x in items if ec in x['error_codes']]
+
+    total = len(items)
+    sliced = items[offset : offset + limit]
+    for x in sliced:
+        x.pop('extraction_checks_json', None)
+    return {'total': total, 'items': sliced}
+
+
+def _record_gate_rejection(report_id: str, reason: str) -> None:
+    db = get_db()
+    row = db.execute(
+        'SELECT extraction_checks_json FROM reports WHERE id = ?',
+        (report_id,),
+    ).fetchone()
+    if row is None:
+        return
+    try:
+        checks = json.loads(row['extraction_checks_json'] or '[]')
+    except Exception:
+        checks = []
+    now_iso = _now_iso()
+    checks = [c for c in checks if c.get('code') != 'tier3_gate_rejection']
+    checks.append(
+        {
+            'code': 'tier3_gate_rejection',
+            'severity': 'warning',
+            'message': f'{reason}|tier3_attempted:{now_iso}',
+        }
+    )
+    with transaction(db):
+        db.execute(
+            'UPDATE reports SET extraction_checks_json = ? WHERE id = ?',
+            (json.dumps(checks), report_id),
+        )
+
+
+def retry_single_report_tier3(report_id: str) -> Dict[str, Any]:
+    db = get_db()
+    row = db.execute(
+        """
+        SELECT id, symbol, fiscal_year, period, level, pdf_path,
+               period_end_date, fiscal_year_end_month
+        FROM reports WHERE id = ?
+        """,
+        (report_id,),
+    ).fetchone()
+    if row is None or not row['pdf_path']:
+        return {'ok': False, 'error': 'Report or PDF path not found'}
+    comp_map = {c.symbol: c for c in list_companies()}
+    company = comp_map.get(row['symbol'])
+    if company is None:
+        return {'ok': False, 'error': f"Company {row['symbol']} not found"}
+
+    payload, meta = extract_with_tier3_ai(
+        pdf_path=row['pdf_path'],
+        symbol=row['symbol'],
+        fiscal_year=int(row['fiscal_year']),
+        period=str(row['period']),
+    )
+    if payload is None:
+        err_msg = str(meta.get('error') or 'provider_failed')
+        _record_gate_rejection(row['id'], f'ai_gate_failed:{err_msg[:120]}')
+        return {'ok': False, 'error': err_msg}
+
+    ok, msg, saved_id = verify_and_persist_tier3(
+        pdf_path=row['pdf_path'],
+        company=company,
+        fiscal_year=int(row['fiscal_year']),
+        period=str(row['period']),
+        payload=payload,
+        meta=meta,
+        existing_report_id=row['id'],
+        period_end_date=row['period_end_date'],
+        fiscal_year_end_month=row['fiscal_year_end_month'],
+    )
+    if not ok:
+        _record_gate_rejection(row['id'], msg)
+    return {'ok': ok, 'message': msg, 'provider': meta.get('provider'), 'report_id': saved_id}
+
+
+def select_priority_needs_review_candidates(
+    limit: int = 100,
+    retry_failed: bool = False,
+    target: str = 'partial_first',
+    symbol: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    items = _load_deduplicated_classified_reports()
+    nr = [x for x in items if x['extraction_status'] == 'needs_review' and x['pdf_path']]
+    if not retry_failed:
+        nr = [x for x in nr if 'tier3_attempted:' not in (x.get('extraction_checks_json') or '')]
+
+    if target == 'symbol' and symbol:
+        q = symbol.strip().upper()
+        nr = [x for x in nr if x['symbol'].upper() == q]
+    elif target == 'partial_first':
+        nr.sort(
+            key=lambda x: (
+                0 if x['bucket'] == 'partial' else 1,
+                -x['core_fields_count'],
+                -int(x['fiscal_year']),
+            )
+        )
+    elif target == 'unverified_only':
+        nr = [x for x in nr if x['bucket'] == 'unverified']
+        nr.sort(key=lambda x: (-int(x['fiscal_year']), -x['core_fields_count']))
+    else:
+        db = get_db()
+        fresh_syms = {
+            r[0]
+            for r in db.execute(
+                "SELECT DISTINCT symbol FROM reports WHERE extraction_status='auto_verified' AND period_end_date >= '2026-04-15'"
+            ).fetchall()
+        }
+        p_rank = {'Q4': 5, 'Annual': 4, 'Q3': 3, 'Q2': 2, 'Q1': 1}
+        nr.sort(
+            key=lambda x: (
+                1 if x['symbol'] in fresh_syms else 0,
+                -int(x['fiscal_year']),
+                -p_rank.get(str(x['period']), 0),
+                -x['core_fields_count'],
+            )
+        )
+
+    return nr[:limit]
+
+
+def _wait_for_cooldown_if_recoverable() -> bool:
+    cd = get_soonest_cooldown_info()
+    if not cd or cd['wait_seconds'] > 120:
+        return False
+    wait_total = int(cd['wait_seconds'])
+    label = cd['label']
+    for rem in range(wait_total, 0, -1):
+        while True:
+            with _tier3_lock:
+                if _tier3_status['stop_requested']:
+                    _tier3_status['cooldown_message'] = None
+                    return False
+                is_paused = _tier3_status['paused']
+                if not is_paused:
+                    _tier3_status['state'] = 'waiting_cooldown'
+                    _tier3_status['cooldown_message'] = f'Waiting {rem}s for {label} TPM reset...'
+                    _tier3_status['updated_at'] = _now_iso()
+                    break
+            time.sleep(0.5)
+        time.sleep(1.0)
+    with _tier3_lock:
+        if not _tier3_status['stop_requested'] and not _tier3_status['paused']:
+            _tier3_status['state'] = 'running'
+        _tier3_status['cooldown_message'] = None
+        _tier3_status['updated_at'] = _now_iso()
+    return True
+
+
+def run_tier3_ai_backfill(
+    limit: int = 50,
+    retry_failed: bool = False,
+    recompute: bool = True,
+    target: str = 'partial_first',
+    symbol: Optional[str] = None,
+) -> Dict[str, Any]:
+    now_iso = _now_iso()
+    with _tier3_lock:
+        _reset_telemetry_locked(now_iso)
+        _tier3_status.update(
+            {
+                'state': 'running',
+                'running': True,
+                'paused': False,
+                'stop_requested': False,
+                'target': target,
+                'processed': 0,
+                'total': 0,
+                'limit': limit,
+                'upgraded': 0,
+                'rejected': 0,
+                'gate_rejected': 0,
+                'errors': 0,
+                'rejection_reasons': {},
+                'last_error': None,
+                'cooldown_message': None,
+                'recent_events': [],
+                'updated_at': now_iso,
+            }
+        )
+
+    try:
+        keys = list_api_keys_masked()
+        if not any(k['enabled'] and k['last_status'] not in ('invalid_key', 'quota_exhausted') for k in keys):
+            err_msg = 'All API keys exhausted/disabled — batch paused cleanly'
+            with _tier3_lock:
+                _tier3_status['errors'] += 1
+                _tier3_status['last_error'] = err_msg
+            _push_event(
+                {
+                    'ts': _now_iso(),
+                    'symbol': '-',
+                    'period': '-',
+                    'provider': 'none',
+                    'key_label': '-',
+                    'outcome': 'error',
+                    'detail': err_msg,
+                }
+            )
+            return {
+                'status': 'skipped_no_api_keys',
+                'state': 'idle',
+                'processed': 0,
+                'upgraded': 0,
+                'rejected': 0,
+                'errors': 1,
+                'rejection_reasons': {},
+                'message': err_msg,
+            }
+
+        candidates = select_priority_needs_review_candidates(
+            limit=limit,
+            retry_failed=retry_failed,
+            target=target,
+            symbol=symbol,
+        )
+        comp_map = {c.symbol: c for c in list_companies()}
+
+        with _tier3_lock:
+            _tier3_status['total'] = len(candidates)
+            _tier3_status['limit'] = len(candidates)
+            _tier3_status['updated_at'] = _now_iso()
+
+        if not candidates:
+            empty_msg = "0 eligible PDFs left in this queue — enable 'Retry Failed' or pick another queue."
+            with _tier3_lock:
+                _tier3_status['last_error'] = empty_msg
+            _push_event(
+                {
+                    'ts': _now_iso(),
+                    'symbol': '-',
+                    'period': '-',
+                    'provider': 'none',
+                    'key_label': '-',
+                    'outcome': 'info',
+                    'detail': empty_msg,
+                }
+            )
+            return get_tier3_backfill_status()
+        if not select_ordered_keys(is_image_only=False):
+            if not _wait_for_cooldown_if_recoverable():
+                err_msg = 'All API keys exhausted/disabled — batch paused cleanly'
+                with _tier3_lock:
+                    _tier3_status['errors'] += 1
+                    _tier3_status['last_error'] = err_msg
+                    _tier3_status['updated_at'] = _now_iso()
+                _push_event(
+                    {
+                        'ts': _now_iso(),
+                        'symbol': '-',
+                        'period': '-',
+                        'provider': 'none',
+                        'key_label': '-',
+                        'outcome': 'paused',
+                        'detail': err_msg,
+                    }
+                )
+                return
+
+        ai_cfg = get_ai_control_settings()
+        req_conc = max(1, min(8, int(ai_cfg.get('concurrency') or 4)))
+        active_ready_count = sum(1 for k in keys if k['enabled'] and k['last_status'] != 'invalid_key')
+        effective_workers = max(1, min(req_conc, active_ready_count, len(candidates)))
+        with _tier3_lock:
+            _tier3_status['active_workers'] = effective_workers
+        abort_event = threading.Event()
+
+        def _process_candidate(cand: Dict[str, Any]) -> None:
+            sym = cand['symbol']
+            company = comp_map.get(sym)
+            if company is None:
+                with _tier3_lock:
+                    _tier3_status['processed'] += 1
+                    _completion_times.append(_active_elapsed_locked())
+                    if len(_completion_times) > 20:
+                        del _completion_times[:-20]
+                    _tier3_status['updated_at'] = _now_iso()
+                return
+
+            while not abort_event.is_set():
+                with _tier3_lock:
+                    if _tier3_status['stop_requested']:
+                        return
+                try:
+                    payload, meta = extract_with_tier3_ai(
+                        pdf_path=cand['pdf_path'],
+                        symbol=sym,
+                        fiscal_year=int(cand['fiscal_year']),
+                        period=str(cand['period']),
+                        report_id=str(cand['id']),
+                    )
+                    prov_str = meta.get('provider')
+                    klabel = meta.get('key_label')
+                    with _tier3_lock:
+                        _tier3_status['active_provider'] = prov_str
+                        _tier3_status['active_key_label'] = klabel
+                    if payload is None:
+                        err_msg = str(meta.get('error') or 'provider_failed')
+                        if err_msg == 'no_eligible_api_keys':
+                            with _cooldown_wait_lock:
+                                if not select_ordered_keys(is_image_only=False):
+                                    if _wait_for_cooldown_if_recoverable():
+                                        continue
+                                    stop_msg = 'All API keys exhausted/disabled — batch paused cleanly'
+                                    with _tier3_lock:
+                                        _tier3_status['last_error'] = stop_msg
+                                    _push_event(
+                                        {
+                                            'ts': _now_iso(),
+                                            'symbol': sym,
+                                            'period': f"{cand['fiscal_year']} {cand['period']}",
+                                            'provider': 'none',
+                                            'key_label': '-',
+                                            'outcome': 'paused',
+                                            'detail': stop_msg,
+                                        }
+                                    )
+                                    abort_event.set()
+                                    return
+                            continue
+                        _record_gate_rejection(cand['id'], f'ai_gate_failed:{err_msg[:120]}')
+                        if not meta.get('logged_in_key_pool'):
+                            prov_parts = str(prov_str or '').split(':', 1)
+                            log_system_error(
+                                source='tier3_backfill',
+                                stage='api_call',
+                                ticker=sym,
+                                report_id=str(cand['id']),
+                                period_label=f"{cand['fiscal_year']} {cand['period']}",
+                                provider=prov_parts[0] or None,
+                                key_label=klabel,
+                                model=prov_parts[1] if len(prov_parts) > 1 else None,
+                                error_message=err_msg,
+                            )
+                        with _tier3_lock:
+                            _tier3_status['errors'] += 1
+                            _tier3_status['last_error'] = err_msg[:160]
+                        _push_event(
+                            {
+                                'ts': _now_iso(),
+                                'symbol': sym,
+                                'period': f"{cand['fiscal_year']} {cand['period']}",
+                                'provider': prov_str or 'none',
+                                'key_label': klabel or '-',
+                                'outcome': 'error',
+                                'detail': err_msg[:100],
+                            }
+                        )
+                    else:
+                        ok, msg, _ = verify_and_persist_tier3(
+                            pdf_path=cand['pdf_path'],
+                            company=company,
+                            fiscal_year=int(cand['fiscal_year']),
+                            period=str(cand['period']),
+                            payload=payload,
+                            meta=meta,
+                            existing_report_id=cand['id'],
+                            period_end_date=cand['period_end_date'],
+                            fiscal_year_end_month=cand['fiscal_year_end_month'],
+                        )
+                        with _tier3_lock:
+                            _tier3_status['last_provider'] = prov_str
+                            if ok:
+                                _tier3_status['upgraded'] += 1
+                            else:
+                                _tier3_status['rejected'] += 1
+                                _tier3_status['gate_rejected'] += 1
+                                reason_key = msg.split('(', 1)[0]
+                                _tier3_status['rejection_reasons'][reason_key] = (
+                                    _tier3_status['rejection_reasons'].get(reason_key, 0) + 1
+                                )
+                        if not ok:
+                            _record_gate_rejection(cand['id'], msg)
+                            prov_parts = str(prov_str or '').split(':', 1)
+                            log_system_error(
+                                source='tier3_backfill',
+                                stage='gate_check',
+                                severity='warning',
+                                ticker=sym,
+                                report_id=str(cand['id']),
+                                period_label=f"{cand['fiscal_year']} {cand['period']}",
+                                provider=prov_parts[0] or None,
+                                key_label=klabel,
+                                model=prov_parts[1] if len(prov_parts) > 1 else None,
+                                error_message=msg,
+                            )
+                        else:
+                            resolve_report_errors(str(cand['id']), 'tier3_backfill')
+                        _push_event(
+                            {
+                                'ts': _now_iso(),
+                                'symbol': sym,
+                                'period': f"{cand['fiscal_year']} {cand['period']}",
+                                'provider': prov_str or 'ai',
+                                'key_label': klabel or '-',
+                                'outcome': 'auto_verified' if ok else 'gate_rejected',
+                                'detail': msg[:100],
+                            }
+                        )
+                except Exception as exc:
+                    with _tier3_lock:
+                        _tier3_status['errors'] += 1
+                        _tier3_status['last_error'] = str(exc)[:160]
+                with _tier3_lock:
+                    _tier3_status['processed'] += 1
+                    _completion_times.append(_active_elapsed_locked())
+                    if len(_completion_times) > 20:
+                        del _completion_times[:-20]
+                    _tier3_status['updated_at'] = _now_iso()
+                return
+
+        cand_idx = 0
+        in_flight: set[Future[None]] = set()
+        with ThreadPoolExecutor(max_workers=effective_workers) as executor:
+            while cand_idx < len(candidates) or in_flight:
+                while True:
+                    with _tier3_lock:
+                        stop_req = _tier3_status['stop_requested']
+                        is_paused = _tier3_status['paused']
+                    if stop_req or abort_event.is_set() or not is_paused:
+                        break
+                    time.sleep(0.5)
+
+                with _tier3_lock:
+                    stop_req = _tier3_status['stop_requested']
+                    is_paused = _tier3_status['paused']
+
+                while (
+                    cand_idx < len(candidates)
+                    and len(in_flight) < effective_workers
+                    and not stop_req
+                    and not is_paused
+                    and not abort_event.is_set()
+                ):
+                    in_flight.add(executor.submit(_process_candidate, candidates[cand_idx]))
+                    cand_idx += 1
+
+                if not in_flight:
+                    break
+                done, in_flight = wait_futures(in_flight, timeout=0.5, return_when=FIRST_COMPLETED)
+                for fut in done:
+                    try:
+                        fut.result()
+                    except Exception as exc:
+                        with _tier3_lock:
+                            _tier3_status['errors'] += 1
+                            _tier3_status['last_error'] = str(exc)[:160]
+                if (stop_req or abort_event.is_set()) and not in_flight:
+                    break
+
+        if recompute and _tier3_status['upgraded'] > 0:
+            recompute_all_scores()
+    except Exception as exc:
+        err_msg = f'Worker crashed: {str(exc)[:180]}'
+        with _tier3_lock:
+            _tier3_status['errors'] += 1
+            _tier3_status['last_error'] = err_msg
+        _push_event(
+            {
+                'ts': _now_iso(),
+                'symbol': '-',
+                'period': '-',
+                'provider': 'worker',
+                'key_label': '-',
+                'outcome': 'error',
+                'detail': err_msg,
+            }
+        )
+    finally:
+        global _ended_mono, _paused_accum_sec, _pause_started_mono
+        with _tier3_lock:
+            if _pause_started_mono is not None:
+                _paused_accum_sec += max(0.0, time.monotonic() - _pause_started_mono)
+                _pause_started_mono = None
+            _ended_mono = time.monotonic()
+            _tier3_status['running'] = False
+            _tier3_status['paused'] = False
+            _tier3_status['active_workers'] = 0
+            _tier3_status['cooldown_message'] = None
+            _tier3_status['state'] = (
+                'idle'
+                if _tier3_status['stop_requested']
+                else ('paused' if 'exhausted' in str(_tier3_status.get('last_error') or '').lower() else 'completed')
+            )
+            _tier3_status['stop_requested'] = False
+            _tier3_status['updated_at'] = _now_iso()
+
+    return get_tier3_backfill_status()
+
+
+def start_tier3_backfill_async(
+    *,
+    limit: int = 100,
+    retry_failed: bool = False,
+    target: str = 'partial_first',
+    symbol: Optional[str] = None,
+    recompute: bool = True,
+) -> bool:
+    now_iso = _now_iso()
+    with _tier3_lock:
+        if _tier3_status['running']:
+            return False
+        _reset_telemetry_locked(now_iso)
+        _tier3_status.update(
+            {
+                'state': 'running',
+                'running': True,
+                'paused': False,
+                'stop_requested': False,
+                'target': target,
+                'processed': 0,
+                'total': 0,
+                'limit': limit,
+                'upgraded': 0,
+                'rejected': 0,
+                'gate_rejected': 0,
+                'errors': 0,
+                'rejection_reasons': {},
+                'last_error': None,
+                'cooldown_message': None,
+                'recent_events': [],
+                'updated_at': _now_iso(),
+            }
+        )
+    t = threading.Thread(
+        target=run_tier3_ai_backfill,
+        kwargs={
+            'limit': limit,
+            'retry_failed': retry_failed,
+            'recompute': recompute,
+            'target': target,
+            'symbol': symbol,
+        },
+        daemon=True,
+    )
+    t.start()
+    return True

@@ -1,0 +1,53 @@
+{
+  "profile": "bank",
+  "extends": "general",
+  "required_fields": [
+    "total_assets",
+    "total_equity",
+    "total_liabilities",
+    "net_interest_income",
+    "profit_for_period",
+    "eps_basic",
+    "operating_cash_flow"
+  ],
+  "fields": {
+    "revenue": {
+      "statement": "comprehensive_income",
+      "aliases": ["total operating income", "gross income", "interest income", "revenue"]
+    },
+    "profit_for_period": {
+      "statement": "comprehensive_income",
+      "aliases": [
+        "profit for the period",
+        "profit/(loss) for the period",
+        "profit for the year",
+        "profit/(loss) for the year",
+        "net profit"
+      ]
+    },
+    "net_interest_income": {
+      "statement": "comprehensive_income",
+      "aliases": ["net interest income"]
+    },
+    "interest_expense": {
+      "statement": "comprehensive_income",
+      "aliases": ["interest expenses", "interest expense"]
+    },
+    "operating_profit": {
+      "statement": "comprehensive_income",
+      "aliases": [
+        "operating profit before taxes on financial services",
+        "operating profit after impairment",
+        "net operating income"
+      ]
+    },
+    "loans_and_advances": {
+      "statement": "financial_position",
+      "aliases": ["financial assets at amortised cost - loans and advances to customers", "loans and advances to customers"]
+    },
+    "customer_deposits": {
+      "statement": "financial_position",
+      "aliases": ["financial liabilities at amortised cost - due to depositors", "deposits from customers", "due to depositors"]
+    }
+  }
+}

@@ -1,0 +1,109 @@
+import os
+import sqlite3
+import threading
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator, Optional, Set
+from .migrations import apply_migrations
+
+
+def get_data_dir() -> Path:
+    env_dir = os.environ.get('CSE_DATA_DIR')
+    if env_dir:
+        return Path(env_dir)
+    return Path.cwd() / 'data'
+
+
+def get_default_db_path() -> str:
+    env_path = os.environ.get('CSE_DB_PATH')
+    if env_path:
+        return env_path
+    return str(get_data_dir() / 'cse-analyst.db')
+
+
+_thread_local = threading.local()
+_test_db_override: Optional[sqlite3.Connection] = None
+_init_lock = threading.Lock()
+_write_lock = threading.RLock()
+_migrated_paths: Set[str] = set()
+
+
+def _configure_connection(conn: sqlite3.Connection, init_wal: bool = False) -> None:
+    conn.row_factory = sqlite3.Row
+    conn.execute('PRAGMA busy_timeout = 30000;')
+    if init_wal:
+        conn.execute('PRAGMA journal_mode = WAL;')
+    conn.execute('PRAGMA foreign_keys = ON;')
+    conn.execute('PRAGMA synchronous = NORMAL;')
+
+
+def create_database(db_path: Optional[str] = None) -> sqlite3.Connection:
+    target = db_path or get_default_db_path()
+    if target != ':memory:':
+        Path(target).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(target, check_same_thread=False, isolation_level=None, timeout=30.0)
+    if target == ':memory:':
+        _configure_connection(conn, init_wal=True)
+        apply_migrations(conn)
+    else:
+        resolved = str(Path(target).resolve())
+        with _init_lock:
+            first_init = resolved not in _migrated_paths
+            _configure_connection(conn, init_wal=first_init)
+            if first_init:
+                apply_migrations(conn)
+                _migrated_paths.add(resolved)
+    return conn
+
+
+def get_db() -> sqlite3.Connection:
+    if _test_db_override is not None:
+        return _test_db_override
+    target = get_default_db_path()
+    conn: Optional[sqlite3.Connection] = getattr(_thread_local, 'conn', None)
+    conn_path: Optional[str] = getattr(_thread_local, 'db_path', None)
+    if conn is not None and conn_path == target:
+        return conn
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:
+            pass
+    new_conn = create_database(target)
+    _thread_local.conn = new_conn
+    _thread_local.db_path = target
+    return new_conn
+
+
+def set_db_for_tests(db: Optional[sqlite3.Connection]) -> None:
+    global _test_db_override
+    _test_db_override = db
+
+
+def close_db() -> None:
+    global _test_db_override
+    _test_db_override = None
+    conn: Optional[sqlite3.Connection] = getattr(_thread_local, 'conn', None)
+    if conn is not None:
+        try:
+            conn.close()
+        finally:
+            _thread_local.conn = None
+            _thread_local.db_path = None
+
+
+@contextmanager
+def transaction(conn: Optional[sqlite3.Connection] = None) -> Iterator[sqlite3.Connection]:
+    with _write_lock:
+        db = conn or get_db()
+        in_tx = db.in_transaction
+        if not in_tx:
+            db.execute('BEGIN')
+        try:
+            yield db
+            if not in_tx:
+                db.execute('COMMIT')
+        except Exception:
+            if not in_tx and db.in_transaction:
+                db.execute('ROLLBACK')
+            raise

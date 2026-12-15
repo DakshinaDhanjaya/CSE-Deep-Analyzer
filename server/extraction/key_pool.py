@@ -1,0 +1,814 @@
+import json
+import math
+import os
+import re
+import threading
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Dict, Iterator, List, Optional
+import requests
+from ..db.connection import get_db, transaction
+from ..services.error_logger import log_system_error
+
+PROVIDER_DEFAULTS: Dict[str, Dict[str, Any]] = {
+    'gemini': {'model': 'gemini-3.5-flash-lite', 'daily_request_limit': 250, 'rpm_limit': 10},
+    'groq': {'model': 'openai/gpt-oss-120b', 'daily_request_limit': 1000, 'rpm_limit': 30},
+    'openrouter': {'model': 'google/gemini-2.0-flash-exp:free', 'daily_request_limit': 200, 'rpm_limit': 20},
+}
+
+DEPRECATED_MODEL_MAP: Dict[str, str] = {
+    'gemini-2.5-flash': 'gemini-3.5-flash-lite',
+    'llama-3.3-70b-versatile': 'openai/gpt-oss-120b',
+}
+
+
+_pool_lock = threading.Lock()
+_rr_cursor = 0
+_key_locks: Dict[int, threading.Lock] = {}
+_key_locks_guard = threading.Lock()
+
+
+@contextmanager
+def acquire_key_slot(key_id: int, provider: str) -> Iterator[None]:
+    if provider != 'groq':
+        yield
+        return
+    with _key_locks_guard:
+        lock = _key_locks.get(key_id)
+        if lock is None:
+            lock = threading.Lock()
+            _key_locks[key_id] = lock
+    with lock:
+        yield
+
+
+def _utc_today() -> str:
+    return datetime.now(timezone.utc).strftime('%Y-%m-%d')
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+
+
+def mask_api_key(raw: str) -> str:
+    s = (raw or '').strip()
+    if len(s) <= 8:
+        return '****' + s[-2:] if len(s) >= 2 else '****'
+    return f'{s[:4]}****{s[-4:]}'
+
+
+def _read_dotenv_env() -> Dict[str, str]:
+    merged = dict(os.environ)
+    env_path = Path('.env')
+    if env_path.exists():
+        for raw in env_path.read_text(encoding='utf-8').splitlines():
+            line = raw.strip()
+            if not line or line.startswith('#') or '=' not in line:
+                continue
+            k, v = line.split('=', 1)
+            k = k.strip()
+            v = v.strip().strip('"').strip("'")
+            if k and k not in merged and v:
+                merged[k] = v
+    return merged
+
+
+def _is_placeholder_key(raw: str) -> bool:
+    low = (raw or '').strip().lower()
+    if not low:
+        return True
+    return low.startswith(('your_', 'your-', 'paste_', 'example_', '<your')) or low in ('placeholder', 'changeme', 'none')
+
+
+def _extract_http_error_message(resp: requests.Response) -> str:
+    try:
+        j = resp.json()
+        err = j.get('error')
+        if isinstance(err, dict) and err.get('message'):
+            return str(err['message'])[:180]
+        if isinstance(err, str):
+            return err[:180]
+    except Exception:
+        pass
+    return (resp.text or resp.reason or 'Request failed')[:180]
+
+
+def bootstrap_keys_from_env() -> int:
+    db = get_db()
+    cnt = db.execute('SELECT COUNT(*) FROM api_key_pool').fetchone()[0]
+    if cnt > 0:
+        return 0
+    env = _read_dotenv_env()
+    now_iso = _now_iso()
+    today = _utc_today()
+    seeded = 0
+    to_seed: List[tuple[str, str, str]] = []
+    if env.get('GEMINI_API_KEYS'):
+        for idx, k in enumerate([x.strip() for x in env['GEMINI_API_KEYS'].split(',') if not _is_placeholder_key(x)], 1):
+            to_seed.append(('gemini', f'Gemini Key #{idx}', k))
+    if env.get('GEMINI_API_KEY') and not _is_placeholder_key(env['GEMINI_API_KEY']):
+        gk = env['GEMINI_API_KEY'].strip()
+        if not any(x[2] == gk for x in to_seed):
+            to_seed.append(('gemini', f'Gemini Key #{len(to_seed) + 1}', gk))
+    if env.get('GROQ_API_KEY') and not _is_placeholder_key(env['GROQ_API_KEY']):
+        to_seed.append(('groq', 'Groq Key #1', env['GROQ_API_KEY'].strip()))
+    if env.get('OPENROUTER_API_KEY') and not _is_placeholder_key(env['OPENROUTER_API_KEY']):
+        to_seed.append(('openrouter', 'OpenRouter Key #1', env['OPENROUTER_API_KEY'].strip()))
+
+    if not to_seed:
+        return 0
+    with transaction(db):
+        for prio, (prov, label, secret) in enumerate(to_seed, 1):
+            defs = PROVIDER_DEFAULTS[prov]
+            db.execute(
+                """
+                INSERT INTO api_key_pool (
+                    provider, label, api_key, model, enabled, priority,
+                    daily_request_limit, rpm_limit, requests_today, tokens_today,
+                    last_status, usage_date, created_at
+                ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, 0, 0, 'ready', ?, ?)
+                """,
+                (prov, label, secret, defs['model'], prio, defs['daily_request_limit'], defs['rpm_limit'], today, now_iso),
+            )
+            seeded += 1
+    return seeded
+
+
+def _migrate_deprecated_models() -> None:
+    db = get_db()
+    for old_m, new_m in DEPRECATED_MODEL_MAP.items():
+        cnt = db.execute('SELECT COUNT(*) FROM api_key_pool WHERE model = ?', (old_m,)).fetchone()[0]
+        if cnt > 0:
+            with transaction(db):
+                db.execute(
+                    """
+                    UPDATE api_key_pool
+                    SET model = ?, last_status = 'ready', last_error = NULL, cooldown_until = NULL
+                    WHERE model = ?
+                    """,
+                    (new_m, old_m),
+                )
+
+
+def _reset_stale_daily_counters() -> None:
+    _migrate_deprecated_models()
+    db = get_db()
+    today = _utc_today()
+    rows = db.execute(
+        'SELECT id, usage_date, last_status, cooldown_until FROM api_key_pool'
+    ).fetchall()
+    now_iso = _now_iso()
+    to_reset: List[int] = []
+    to_uncooldown: List[int] = []
+    for r in rows:
+        if r['usage_date'] != today:
+            to_reset.append(r['id'])
+        elif r['last_status'] in ('rate_limited', 'error') and r['cooldown_until'] and r['cooldown_until'] <= now_iso:
+            to_uncooldown.append(r['id'])
+    if to_reset or to_uncooldown:
+        with transaction(db):
+            for kid in to_reset:
+                db.execute(
+                    """
+                    UPDATE api_key_pool
+                    SET requests_today = 0, tokens_today = 0,
+                        remaining_requests_header = NULL, remaining_tokens_header = NULL,
+                        cooldown_until = NULL,
+                        last_status = CASE WHEN last_status = 'invalid_key' THEN 'invalid_key' ELSE 'ready' END,
+                        usage_date = ?
+                    WHERE id = ?
+                    """,
+                    (today, kid),
+                )
+            for kid in to_uncooldown:
+                db.execute(
+                    "UPDATE api_key_pool SET last_status = 'ready', cooldown_until = NULL WHERE id = ?",
+                    (kid,),
+                )
+
+
+def _serialize_key_row(row: Any) -> Dict[str, Any]:
+    d = dict(row)
+    raw = d.pop('api_key', '')
+    d['masked_key'] = mask_api_key(raw)
+    d['enabled'] = bool(d.get('enabled', 1))
+    return d
+
+
+def list_api_keys_masked() -> List[Dict[str, Any]]:
+    bootstrap_keys_from_env()
+    _reset_stale_daily_counters()
+    db = get_db()
+    rows = db.execute(
+        'SELECT * FROM api_key_pool ORDER BY priority ASC, id ASC'
+    ).fetchall()
+    return [_serialize_key_row(r) for r in rows]
+
+
+def add_api_key(
+    *,
+    provider: str,
+    label: str,
+    api_key: str,
+    model: Optional[str] = None,
+    priority: int = 1,
+    daily_request_limit: Optional[int] = None,
+    rpm_limit: Optional[int] = None,
+) -> Dict[str, Any]:
+    prov = provider.strip().lower()
+    if prov not in PROVIDER_DEFAULTS:
+        raise ValueError(f'Unsupported provider: {provider}')
+    defs = PROVIDER_DEFAULTS[prov]
+    now_iso = _now_iso()
+    today = _utc_today()
+    db = get_db()
+    with transaction(db):
+        cur = db.execute(
+            """
+            INSERT INTO api_key_pool (
+                provider, label, api_key, model, enabled, priority,
+                daily_request_limit, rpm_limit, requests_today, tokens_today,
+                last_status, usage_date, created_at
+            ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, 0, 0, 'ready', ?, ?)
+            """,
+            (
+                prov,
+                label.strip() or f'{prov.title()} Key',
+                api_key.strip(),
+                (model or defs['model']).strip(),
+                int(priority),
+                int(daily_request_limit or defs['daily_request_limit']),
+                int(rpm_limit or defs['rpm_limit']),
+                today,
+                now_iso,
+            ),
+        )
+        new_id = cur.lastrowid
+    row = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (new_id,)).fetchone()
+    return _serialize_key_row(row)
+
+
+def update_api_key(key_id: int, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    db = get_db()
+    allowed = {'label', 'model', 'enabled', 'priority', 'daily_request_limit', 'rpm_limit'}
+    clean = {k: v for k, v in updates.items() if k in allowed and v is not None}
+    if 'enabled' in clean:
+        clean['enabled'] = 1 if clean['enabled'] else 0
+    if clean:
+        sets = ', '.join(f'{k} = ?' for k in clean)
+        vals = list(clean.values()) + [key_id]
+        with transaction(db):
+            db.execute(f'UPDATE api_key_pool SET {sets} WHERE id = ?', vals)
+            if clean.get('enabled') == 1:
+                db.execute(
+                    "UPDATE api_key_pool SET last_status = 'ready', cooldown_until = NULL WHERE id = ? AND last_status = 'quota_exhausted'",
+                    (key_id,),
+                )
+    row = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
+    return _serialize_key_row(row) if row else None
+
+
+def reenable_quota_exhausted_keys() -> int:
+    db = get_db()
+    with transaction(db):
+        cur = db.execute(
+            """
+            UPDATE api_key_pool
+            SET enabled = 1, last_status = 'ready', cooldown_until = NULL, last_error = NULL
+            WHERE last_status = 'quota_exhausted'
+            """
+        )
+        return int(cur.rowcount or 0)
+
+
+def delete_api_key(key_id: int) -> bool:
+    global _rr_cursor
+    db = get_db()
+    with _pool_lock:
+        with transaction(db):
+            cur = db.execute('DELETE FROM api_key_pool WHERE id = ?', (key_id,))
+        _rr_cursor = 0
+    return cur.rowcount > 0
+
+
+def cleanup_disabled_keys(include_quota_exhausted: bool = False) -> int:
+    global _rr_cursor
+    db = get_db()
+    with _pool_lock:
+        with transaction(db):
+            if include_quota_exhausted:
+                cur = db.execute('DELETE FROM api_key_pool WHERE enabled = 0')
+            else:
+                cur = db.execute("DELETE FROM api_key_pool WHERE enabled = 0 AND last_status != 'quota_exhausted'")
+        _rr_cursor = 0
+        return int(cur.rowcount or 0)
+
+
+def get_ai_control_settings() -> Dict[str, Any]:
+    db = get_db()
+    row = db.execute('SELECT * FROM ai_control_settings WHERE id = 1').fetchone()
+    if row is None:
+        return {
+            'rotation_mode': 'exhaust_first',
+            'provider_order': ['groq', 'gemini', 'openrouter'],
+            'smart_vision_routing': True,
+            'multimodal_enabled': True,
+            'max_pages': 6,
+            'request_delay_sec': 1.0,
+            'retry_failed_with_stronger_model': True,
+            'auto_recompute_after_batch': True,
+            'concurrency': 4,
+        }
+    try:
+        order = json.loads(row['provider_order_json'] or '["groq","gemini","openrouter"]')
+    except Exception:
+        order = ['groq', 'gemini', 'openrouter']
+    keys = set(row.keys())
+    conc = int(row['concurrency']) if 'concurrency' in keys and row['concurrency'] is not None else 4
+    return {
+        'rotation_mode': row['rotation_mode'],
+        'provider_order': order,
+        'smart_vision_routing': bool(row['smart_vision_routing']),
+        'multimodal_enabled': bool(row['multimodal_enabled']),
+        'max_pages': int(row['max_pages']),
+        'request_delay_sec': float(row['request_delay_sec']),
+        'retry_failed_with_stronger_model': bool(row['retry_failed_with_stronger_model']),
+        'auto_recompute_after_batch': bool(row['auto_recompute_after_batch']),
+        'concurrency': max(1, min(8, conc)),
+    }
+
+
+def save_ai_control_settings(payload: Dict[str, Any]) -> Dict[str, Any]:
+    cur = get_ai_control_settings()
+    merged = {**cur, **{k: v for k, v in payload.items() if v is not None}}
+    conc = max(1, min(8, int(merged.get('concurrency') or 4)))
+    now_iso = _now_iso()
+    db = get_db()
+    with transaction(db):
+        db.execute(
+            """
+            INSERT INTO ai_control_settings (
+                id, rotation_mode, provider_order_json, smart_vision_routing,
+                multimodal_enabled, max_pages, request_delay_sec,
+                retry_failed_with_stronger_model, auto_recompute_after_batch, concurrency, updated_at
+            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                rotation_mode = excluded.rotation_mode,
+                provider_order_json = excluded.provider_order_json,
+                smart_vision_routing = excluded.smart_vision_routing,
+                multimodal_enabled = excluded.multimodal_enabled,
+                max_pages = excluded.max_pages,
+                request_delay_sec = excluded.request_delay_sec,
+                retry_failed_with_stronger_model = excluded.retry_failed_with_stronger_model,
+                auto_recompute_after_batch = excluded.auto_recompute_after_batch,
+                concurrency = excluded.concurrency,
+                updated_at = excluded.updated_at
+            """,
+            (
+                str(merged['rotation_mode']),
+                json.dumps(merged['provider_order']),
+                1 if merged['smart_vision_routing'] else 0,
+                1 if merged['multimodal_enabled'] else 0,
+                int(merged['max_pages']),
+                float(merged['request_delay_sec']),
+                1 if merged['retry_failed_with_stronger_model'] else 0,
+                1 if merged['auto_recompute_after_batch'] else 0,
+                conc,
+                now_iso,
+            ),
+        )
+    return get_ai_control_settings()
+
+
+def select_ordered_keys(is_image_only: bool = False) -> List[Dict[str, Any]]:
+    global _rr_cursor
+    with _pool_lock:
+        bootstrap_keys_from_env()
+        _reset_stale_daily_counters()
+        cfg = get_ai_control_settings()
+        order = list(cfg['provider_order'])
+        if is_image_only or not cfg['smart_vision_routing']:
+            order = ['gemini'] + [p for p in order if p != 'gemini']
+        else:
+            order = [p for p in order if p in ('groq', 'gemini', 'openrouter')]
+
+        db = get_db()
+        now_iso = _now_iso()
+        rows = db.execute(
+            'SELECT * FROM api_key_pool WHERE enabled = 1'
+        ).fetchall()
+
+        eligible: List[Dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            if d['last_status'] == 'invalid_key':
+                continue
+            if d['cooldown_until'] and d['cooldown_until'] > now_iso:
+                continue
+            if d['daily_request_limit'] and d['requests_today'] >= d['daily_request_limit']:
+                continue
+            if d['remaining_requests_header'] is not None and d['remaining_requests_header'] <= 0:
+                continue
+            if is_image_only and d['provider'] != 'gemini':
+                continue
+            eligible.append(d)
+
+        prov_rank = {p: i for i, p in enumerate(order)}
+        if cfg['rotation_mode'] == 'round_robin':
+            eligible.sort(
+                key=lambda x: (
+                    prov_rank.get(x['provider'], 99),
+                    x['priority'],
+                    x['id'],
+                )
+            )
+            if len(eligible) > 1:
+                shift = _rr_cursor % len(eligible)
+                eligible = eligible[shift:] + eligible[:shift]
+                _rr_cursor = (_rr_cursor + 1) % len(eligible)
+        else:
+            eligible.sort(
+                key=lambda x: (
+                    prov_rank.get(x['provider'], 99),
+                    x['priority'],
+                    x['requests_today'],
+                    x['id'],
+                )
+            )
+        return eligible
+
+
+def _parse_int_header(headers: Dict[str, Any], key: str) -> Optional[int]:
+    for k, v in headers.items():
+        if k.lower() == key.lower():
+            try:
+                return int(str(v).strip())
+            except Exception:
+                return None
+    return None
+
+
+def _parse_reset_seconds(headers: Dict[str, Any], error_msg: str = '') -> int:
+    msg_low = (error_msg or '').lower()
+    m_msg = re.search(r'(?:try again in|retry in)\s+(\d+)m(\d+(?:\.\d+)?)s', msg_low)
+    if m_msg:
+        return int(m_msg.group(1)) * 60 + math.ceil(float(m_msg.group(2))) + 1
+    m_sec = re.search(r'(?:try again in|retry in)\s+(\d+(?:\.\d+)?)s', msg_low)
+    if m_sec:
+        return max(2, math.ceil(float(m_sec.group(1))) + 1)
+    for k, v in headers.items():
+        if k.lower() in ('retry-after', 'x-ratelimit-reset-requests', 'x-ratelimit-reset-tokens'):
+            txt = str(v).strip().lower()
+            m = re.match(r'^(\d+(?:\.\d+)?)s?$', txt)
+            if m:
+                return max(5, math.ceil(float(m.group(1))) + 1)
+            m2 = re.match(r'^(\d+)m(\d+(?:\.\d+)?)s$', txt)
+            if m2:
+                return int(m2.group(1)) * 60 + math.ceil(float(m2.group(2))) + 1
+    return 65
+
+
+def get_soonest_cooldown_info() -> Optional[Dict[str, Any]]:
+    db = get_db()
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat().replace('+00:00', 'Z')
+    rows = db.execute(
+        """
+        SELECT id, provider, label, cooldown_until, daily_request_limit, requests_today
+        FROM api_key_pool
+        WHERE enabled = 1 AND last_status != 'invalid_key' AND cooldown_until IS NOT NULL
+        """
+    ).fetchall()
+    best: Optional[Dict[str, Any]] = None
+    for r in rows:
+        if r['daily_request_limit'] and r['requests_today'] >= r['daily_request_limit']:
+            continue
+        cd_raw = str(r['cooldown_until'] or '').strip()
+        if not cd_raw or cd_raw <= now_iso:
+            continue
+        try:
+            dt = datetime.fromisoformat(cd_raw.replace('Z', '+00:00'))
+            wait_sec = max(1, int((dt - now).total_seconds()) + 1)
+        except Exception:
+            continue
+        if best is None or wait_sec < best['wait_seconds']:
+            best = {
+                'id': r['id'],
+                'provider': r['provider'],
+                'label': r['label'],
+                'wait_seconds': wait_sec,
+            }
+    return best
+
+
+def record_key_success(
+    key_id: int,
+    tokens_used: int = 0,
+    headers: Optional[Dict[str, Any]] = None,
+) -> None:
+    db = get_db()
+    now_iso = _now_iso()
+    today = _utc_today()
+    hdrs = headers or {}
+    rem_req = _parse_int_header(hdrs, 'x-ratelimit-remaining-requests')
+    rem_tok = _parse_int_header(hdrs, 'x-ratelimit-remaining-tokens')
+    lim_req = _parse_int_header(hdrs, 'x-ratelimit-limit-requests')
+    lim_tok = _parse_int_header(hdrs, 'x-ratelimit-limit-tokens')
+
+    new_status = 'ready'
+    new_err: Optional[str] = None
+    cooldown_until: Optional[str] = None
+    if rem_tok is not None and rem_tok < 3800:
+        tok_hdrs = {k: v for k, v in hdrs.items() if k.lower() == 'x-ratelimit-reset-tokens'}
+        wait_secs = min(120, max(5, _parse_reset_seconds(tok_hdrs) if tok_hdrs else 45))
+        new_status = 'rate_limited'
+        new_err = f'Proactive TPM pacing ({rem_tok} tok remaining)'
+        cooldown_until = (datetime.now(timezone.utc) + timedelta(seconds=wait_secs)).isoformat().replace('+00:00', 'Z')
+
+    with transaction(db):
+        db.execute(
+            """
+            UPDATE api_key_pool
+            SET requests_today = requests_today + 1,
+                tokens_today = tokens_today + ?,
+                remaining_requests_header = COALESCE(?, remaining_requests_header),
+                remaining_tokens_header = COALESCE(?, remaining_tokens_header),
+                limit_requests_header = COALESCE(?, limit_requests_header),
+                limit_tokens_header = COALESCE(?, limit_tokens_header),
+                last_status = ?,
+                last_error = ?,
+                cooldown_until = ?,
+                last_used_at = ?,
+                usage_date = ?
+            WHERE id = ?
+            """,
+            (
+                max(0, int(tokens_used)),
+                rem_req,
+                rem_tok,
+                lim_req,
+                lim_tok,
+                new_status,
+                new_err,
+                cooldown_until,
+                now_iso,
+                today,
+                key_id,
+            ),
+        )
+        row = db.execute(
+            'SELECT requests_today, daily_request_limit FROM api_key_pool WHERE id = ?',
+            (key_id,),
+        ).fetchone()
+        if row and row['daily_request_limit'] and row['requests_today'] >= row['daily_request_limit']:
+            db.execute(
+                """
+                UPDATE api_key_pool
+                SET enabled = 0,
+                    last_status = 'quota_exhausted',
+                    cooldown_until = NULL,
+                    last_error = ?
+                WHERE id = ?
+                """,
+                (f'Daily limit reached ({row["requests_today"]}/{row["daily_request_limit"]}) @ {now_iso}', key_id),
+            )
+
+
+def _is_hard_quota_exhausted(error_text: str, key_row: Optional[Any] = None) -> bool:
+    if key_row is not None:
+        d_lim = key_row['daily_request_limit']
+        r_today = key_row['requests_today']
+        if d_lim and r_today is not None and int(r_today) >= int(d_lim):
+            return True
+    low = (error_text or '').lower()
+    is_per_minute = any(
+        k in low for k in ('tokens per minute', 'tpm', 'rpm', 'requests per minute', 'try again in')
+    )
+    if any(
+        k in low
+        for k in (
+            'exceeded your current quota',
+            'check your plan and billing',
+            'per day',
+            'requests per day',
+            'tokens per day',
+            'rpd',
+            'tpd',
+            'daily limit',
+        )
+    ):
+        return True
+    if 'resource_exhausted' in low and not is_per_minute:
+        return True
+    return False
+
+
+def record_key_error(
+    key_id: int,
+    status_code: Optional[int],
+    error_msg: str,
+    headers: Optional[Dict[str, Any]] = None,
+    *,
+    ticker: Optional[str] = None,
+    report_id: Optional[str] = None,
+    period_label: Optional[str] = None,
+    log_error: bool = True,
+) -> None:
+    db = get_db()
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat().replace('+00:00', 'Z')
+    low = (error_msg or '').lower()
+    hdrs = headers or {}
+    key_row = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
+    enabled_val = int(key_row['enabled']) if key_row is not None else 1
+    stored_error = error_msg[:240]
+
+    if status_code in (401, 403) or 'api_key_invalid' in low or 'invalid api key' in low or 'unauthorized' in low:
+        new_status = 'invalid_key'
+        cooldown_until = None
+    elif _is_hard_quota_exhausted(error_msg, key_row):
+        new_status = 'quota_exhausted'
+        enabled_val = 0
+        cooldown_until = None
+        stored_error = f'[{now_iso}] {error_msg}'[:240]
+    elif status_code == 413 or '413' in low or 'too large' in low or 'payload too large' in low:
+        new_status = 'ready'
+        cooldown_until = None
+    elif (
+        status_code == 400
+        or 'json_validate_failed' in low
+        or 'failed_generation' in low
+        or 'non-json' in low
+        or 'validationerror' in low
+        or 'validation error' in low
+    ):
+        new_status = 'ready'
+        cooldown_until = None
+    elif status_code == 503 or '503' in low or 'unavailable' in low or 'high demand' in low:
+        new_status = 'rate_limited'
+        cooldown_until = (now + timedelta(seconds=20)).isoformat().replace('+00:00', 'Z')
+    elif (
+        'read timed out' in low
+        or 'timed out' in low
+        or 'timeout' in low
+        or 'connection reset' in low
+        or 'connection aborted' in low
+        or 'remote end closed' in low
+    ):
+        new_status = 'rate_limited'
+        cooldown_until = (now + timedelta(seconds=15)).isoformat().replace('+00:00', 'Z')
+    elif status_code == 429 or '429' in low or 'quota' in low or 'rate' in low or 'resource_exhausted' in low:
+        new_status = 'rate_limited'
+        secs = _parse_reset_seconds(hdrs, error_msg)
+        cooldown_until = (now + timedelta(seconds=secs)).isoformat().replace('+00:00', 'Z')
+    else:
+        new_status = 'error'
+        cooldown_until = (now + timedelta(seconds=15)).isoformat().replace('+00:00', 'Z')
+
+    with transaction(db):
+        db.execute(
+            """
+            UPDATE api_key_pool
+            SET enabled = ?,
+                last_status = ?,
+                last_error = ?,
+                cooldown_until = ?,
+                last_used_at = ?
+            WHERE id = ?
+            """,
+            (enabled_val, new_status, stored_error, cooldown_until, now_iso, key_id),
+        )
+    if log_error and new_status in ('invalid_key', 'quota_exhausted', 'rate_limited', 'error'):
+        log_system_error(
+            source='key_pool',
+            stage='api_call',
+            severity='warning' if new_status == 'rate_limited' else 'error',
+            ticker=ticker or 'key_pool',
+            report_id=report_id,
+            period_label=period_label,
+            provider=key_row['provider'] if key_row is not None else None,
+            key_label=key_row['label'] if key_row is not None else None,
+            model=key_row['model'] if key_row is not None else None,
+            error_type=new_status if new_status == 'quota_exhausted' else None,
+            error_message=error_msg,
+            status_code=status_code,
+        )
+
+
+def test_api_key(key_id: int) -> Dict[str, Any]:
+    db = get_db()
+    row = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
+    if row is None:
+        raise ValueError(f'Key {key_id} not found')
+    prov = row['provider']
+    secret = row['api_key']
+    model = row['model']
+
+    try:
+        if prov == 'gemini':
+            endpoint = f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent'
+            resp = requests.post(
+                endpoint,
+                headers={'x-goog-api-key': secret, 'Content-Type': 'application/json'},
+                json={
+                    'contents': [{'parts': [{'text': 'Reply with OK'}]}],
+                    'generationConfig': {'maxOutputTokens': 5, 'temperature': 0.0},
+                },
+                timeout=20,
+            )
+            if resp.status_code >= 400:
+                short_msg = _extract_http_error_message(resp)
+                last_err = f'HTTP {resp.status_code}: {short_msg}'[:240]
+                record_key_error(key_id, resp.status_code, last_err, dict(resp.headers))
+                updated = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
+                return {'ok': False, 'key': _serialize_key_row(updated), 'error': last_err, 'last_error': last_err}
+            j = resp.json()
+            toks = int((j.get('usageMetadata') or {}).get('totalTokenCount') or 5)
+            record_key_success(key_id, tokens_used=toks, headers=dict(resp.headers))
+        else:
+            endpoint = (
+                'https://api.groq.com/openai/v1/chat/completions'
+                if prov == 'groq'
+                else 'https://openrouter.ai/api/v1/chat/completions'
+            )
+            headers = {'Authorization': f'Bearer {secret}', 'Content-Type': 'application/json'}
+            resp = requests.post(
+                endpoint,
+                headers=headers,
+                json={
+                    'model': model,
+                    'max_tokens': 5,
+                    'temperature': 0.0,
+                    'messages': [{'role': 'user', 'content': 'Reply OK'}],
+                },
+                timeout=20,
+            )
+            if resp.status_code >= 400:
+                short_msg = _extract_http_error_message(resp)
+                last_err = f'HTTP {resp.status_code}: {short_msg}'[:240]
+                record_key_error(key_id, resp.status_code, last_err, dict(resp.headers))
+                updated = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
+                return {'ok': False, 'key': _serialize_key_row(updated), 'error': last_err, 'last_error': last_err}
+            toks = int((resp.json().get('usage') or {}).get('total_tokens') or 5)
+            record_key_success(key_id, tokens_used=toks, headers=dict(resp.headers))
+        updated = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
+        return {'ok': True, 'key': _serialize_key_row(updated), 'last_error': None}
+    except Exception as exc:
+        last_err = str(exc)[:240]
+        record_key_error(key_id, None, last_err)
+        updated = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
+        return {'ok': False, 'key': _serialize_key_row(updated), 'error': last_err, 'last_error': last_err}
+
+
+def fetch_live_models_for_key(key_id: int) -> Dict[str, Any]:
+    db = get_db()
+    row = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
+    if row is None:
+        raise ValueError(f'Key {key_id} not found')
+    prov = row['provider']
+    secret = row['api_key']
+
+    try:
+        if prov == 'gemini':
+            resp = requests.get(
+                'https://generativelanguage.googleapis.com/v1beta/models',
+                headers={'x-goog-api-key': secret},
+                timeout=20,
+            )
+            if resp.status_code >= 400:
+                err = f'HTTP {resp.status_code}: {_extract_http_error_message(resp)}'
+                return {'ok': False, 'provider': prov, 'models': [], 'error': err}
+            raw_models = resp.json().get('models') or []
+            models = [
+                str(m.get('name', '')).removeprefix('models/')
+                for m in raw_models
+                if 'generateContent' in (m.get('supportedGenerationMethods') or [])
+                and m.get('name')
+            ]
+            return {'ok': True, 'provider': prov, 'models': sorted(set(models))}
+
+        endpoint = (
+            'https://api.groq.com/openai/v1/models'
+            if prov == 'groq'
+            else 'https://openrouter.ai/api/v1/models'
+        )
+        resp = requests.get(
+            endpoint,
+            headers={'Authorization': f'Bearer {secret}'},
+            timeout=20,
+        )
+        if resp.status_code >= 400:
+            err = f'HTTP {resp.status_code}: {_extract_http_error_message(resp)}'
+            return {'ok': False, 'provider': prov, 'models': [], 'error': err}
+        raw_data = resp.json().get('data') or []
+        ids = [str(m['id']) for m in raw_data if m.get('id')]
+        if prov == 'openrouter':
+            free_ids = sorted([m for m in ids if ':free' in m])
+            other_ids = sorted([m for m in ids if ':free' not in m])
+            ids = free_ids + other_ids
+        else:
+            ids = sorted(set(ids))
+        return {'ok': True, 'provider': prov, 'models': ids}
+    except Exception as exc:
+        return {'ok': False, 'provider': prov, 'models': [], 'error': str(exc)[:240]}

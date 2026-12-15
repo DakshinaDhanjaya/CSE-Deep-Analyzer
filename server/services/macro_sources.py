@@ -1,0 +1,856 @@
+from concurrent.futures import ThreadPoolExecutor
+import html as html_lib
+import re
+import sqlite3
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import quote_plus
+import xml.etree.ElementTree as ET
+import requests
+from ..db.connection import get_db
+from .math_utils import clamp
+
+TIER1_OFFICIAL = ('cbsl.gov.lk', 'treasury.gov.lk', 'statistics.gov.lk', 'cse.lk', 'sltda.gov.lk', 'open.er-api.com', 'currency-api')
+TIER2_MULTILATERAL = ('imf.org', 'worldbank.org', 'fitchratings.com', 'moodys.com', 'spglobal.com', 'adb.org')
+TIER3_VERIFIED_FINANCE = ('economynext.com', 'tradingeconomics.com', 'reuters.com', 'bloomberg.com', 'kpmg.com')
+OFFICIAL_SOURCES_ALLOWLIST = TIER1_OFFICIAL + TIER2_MULTILATERAL + TIER3_VERIFIED_FINANCE
+
+_BROWSER_HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+}
+_RSS_HEADERS = {
+    'User-Agent': _BROWSER_HEADERS['User-Agent'],
+    'Accept': 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
+}
+
+
+def classify_source_tier(url: str, org: str = '') -> Optional[str]:
+    low = f'{url} {org}'.lower()
+    if any(d in low for d in TIER1_OFFICIAL):
+        return 'Tier 1'
+    if any(d in low for d in TIER2_MULTILATERAL):
+        return 'Tier 2'
+    if any(d in low for d in TIER3_VERIFIED_FINANCE):
+        return 'Tier 3'
+    if 'central bank of sri lanka' in low or 'cbsl' in low or 'colombo stock exchange' in low:
+        return 'Tier 1'
+    if 'world bank' in low or 'international monetary fund' in low or 'imf' in low:
+        return 'Tier 2'
+    return None
+
+
+def ensure_official_indicators_table(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        '''
+        CREATE TABLE IF NOT EXISTS macro_official_indicators (
+            indicator_key TEXT PRIMARY KEY,
+            label TEXT NOT NULL,
+            value REAL,
+            text_value TEXT,
+            unit TEXT NOT NULL,
+            as_of_date TEXT NOT NULL,
+            source_org TEXT NOT NULL,
+            source_tier TEXT NOT NULL DEFAULT 'Tier 2',
+            source_url TEXT NOT NULL,
+            fetched_at TEXT NOT NULL
+        )
+        '''
+    )
+    cols = {r['name'] for r in conn.execute('PRAGMA table_info(macro_official_indicators)').fetchall()}
+    if 'text_value' not in cols:
+        conn.execute('ALTER TABLE macro_official_indicators ADD COLUMN text_value TEXT')
+    if 'source_tier' not in cols:
+        conn.execute("ALTER TABLE macro_official_indicators ADD COLUMN source_tier TEXT NOT NULL DEFAULT 'Tier 2'")
+
+
+def save_official_indicator(
+    conn: sqlite3.Connection,
+    *,
+    key: str,
+    label: str,
+    value: Optional[float] = None,
+    text_value: Optional[str] = None,
+    unit: str = '',
+    as_of_date: str = '',
+    source_org: str = '',
+    source_url: str = '',
+    source_tier: Optional[str] = None,
+) -> Dict[str, Any]:
+    ensure_official_indicators_table(conn)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    tier = source_tier or classify_source_tier(source_url, source_org) or 'Tier 3'
+    if value is not None or (text_value is not None and str(text_value).strip() != ''):
+        conn.execute(
+            '''
+            INSERT INTO macro_official_indicators (
+                indicator_key, label, value, text_value, unit, as_of_date, source_org, source_tier, source_url, fetched_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(indicator_key) DO UPDATE SET
+                label = excluded.label,
+                value = excluded.value,
+                text_value = excluded.text_value,
+                unit = excluded.unit,
+                as_of_date = excluded.as_of_date,
+                source_org = excluded.source_org,
+                source_tier = excluded.source_tier,
+                source_url = excluded.source_url,
+                fetched_at = excluded.fetched_at
+            ''',
+            (
+                key,
+                label,
+                float(value) if value is not None else None,
+                str(text_value).strip() if text_value is not None else None,
+                unit,
+                as_of_date,
+                source_org,
+                tier,
+                source_url,
+                now_iso,
+            ),
+        )
+    return {
+        'key': key,
+        'label': label,
+        'value': round(float(value), 4) if value is not None else None,
+        'text_value': str(text_value).strip() if text_value is not None else None,
+        'unit': unit,
+        'as_of_date': as_of_date,
+        'source_org': source_org,
+        'source_tier': tier,
+        'source_url': source_url,
+        'fetched_at': now_iso,
+    }
+
+
+def load_cached_official_indicators(conn: Optional[sqlite3.Connection] = None) -> Dict[str, Dict[str, Any]]:
+    db = conn or get_db()
+    ensure_official_indicators_table(db)
+    rows = db.execute('SELECT * FROM macro_official_indicators').fetchall()
+    out: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        keys = r.keys() if hasattr(r, 'keys') else ()
+        out[str(r['indicator_key'])] = {
+            'key': str(r['indicator_key']),
+            'label': str(r['label']),
+            'value': float(r['value']) if r['value'] is not None else None,
+            'text_value': str(r['text_value']) if ('text_value' in keys and r['text_value'] is not None) else None,
+            'unit': str(r['unit']),
+            'as_of_date': str(r['as_of_date']),
+            'source_org': str(r['source_org']),
+            'source_tier': str(r['source_tier']) if 'source_tier' in keys and r['source_tier'] else 'Tier 2',
+            'source_url': str(r['source_url']),
+            'fetched_at': str(r['fetched_at']),
+        }
+    return out
+
+
+def _strip_html(raw: str) -> str:
+    txt = re.sub(r'<[^>]+>', ' ', html_lib.unescape(raw or ''))
+    return re.sub(r'\s+', ' ', txt).strip()
+
+
+def _parse_rss_feed(url: str, default_org: str = '') -> List[Dict[str, str]]:
+    items: List[Dict[str, str]] = []
+    try:
+        resp = requests.get(
+            url,
+            headers=_RSS_HEADERS,
+            timeout=7,
+        )
+        if resp.status_code != 200 or not resp.text.strip():
+            return items
+        root = ET.fromstring(resp.text)
+        for node in root.findall('.//item')[:30]:
+            title = _strip_html(node.findtext('title') or '')
+            link = (node.findtext('link') or '').strip()
+            pub_date = (node.findtext('pubDate') or '').strip()[:32]
+            desc = _strip_html(node.findtext('description') or '')[:220]
+            src_el = node.find('source')
+            src_url = (src_el.attrib.get('url') if src_el is not None else '') or link
+            src_name = (src_el.text if src_el is not None and src_el.text else default_org) or ''
+            if not src_name and link:
+                m_dom = re.search(r'https?://(?:www\.)?([^/]+)', link)
+                src_name = m_dom.group(1) if m_dom else 'Official Feed'
+            tier = classify_source_tier(src_url or link, src_name)
+            if tier is None:
+                continue
+            if not title:
+                continue
+            items.append(
+                {
+                    'title': title[:160],
+                    'snippet': desc,
+                    'url': link[:280],
+                    'published_date': pub_date,
+                    'source_name': src_name[:60],
+                    'source_tier': tier,
+                }
+            )
+    except Exception:
+        pass
+    return items
+
+
+def _fetch_live_usd_lkr_spot() -> Optional[Tuple[float, str, str, str]]:
+    today_iso = datetime.now(timezone.utc).date().isoformat()
+    try:
+        r = requests.get('https://open.er-api.com/v6/latest/USD', headers=_BROWSER_HEADERS, timeout=7)
+        if r.status_code == 200:
+            data = r.json()
+            lkr = (data.get('rates') or {}).get('LKR')
+            if lkr is not None and 150.0 <= float(lkr) <= 600.0:
+                dt = today_iso
+                raw_dt = str(data.get('time_last_update_utc') or '')
+                if raw_dt:
+                    try:
+                        dt = datetime.strptime(raw_dt[:25].strip(), '%a, %d %b %Y %H:%M:%S').date().isoformat()
+                    except Exception:
+                        dt = today_iso
+                return round(float(lkr), 2), dt, 'ExchangeRate-API', 'https://open.er-api.com/v6/latest/USD'
+    except Exception:
+        pass
+    try:
+        fb_url = 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json'
+        r2 = requests.get(fb_url, headers=_BROWSER_HEADERS, timeout=7)
+        if r2.status_code == 200:
+            data2 = r2.json()
+            lkr2 = (data2.get('usd') or {}).get('lkr')
+            if lkr2 is not None and 150.0 <= float(lkr2) <= 600.0:
+                dt2 = str(data2.get('date') or today_iso)[:16]
+                return round(float(lkr2), 2), dt2, 'Currency-API', fb_url
+    except Exception:
+        pass
+    return None
+
+
+def _fetch_cbsl_direct_indicators() -> Tuple[Dict[str, Dict[str, Any]], List[Dict[str, str]]]:
+    parsed: Dict[str, Dict[str, Any]] = {}
+    news_items: List[Dict[str, str]] = []
+    today_iso = datetime.now(timezone.utc).date().isoformat()
+
+    try:
+        r_rates = requests.get(
+            'https://www.cbsl.gov.lk/en/rates-and-indicators/policy-rates',
+            headers=_BROWSER_HEADERS,
+            timeout=8,
+        )
+        if r_rates.status_code == 200:
+            txt_rates = _strip_html(r_rates.text)
+            m_opr = re.search(r'(?:Overnight Policy Rate|OPR)\s*(?:\(OPR\))?\s*[:\-]?\s*(\d{1,2}\.\d{1,2})\s*%?', txt_rates, re.I)
+            if m_opr:
+                val = float(m_opr.group(1))
+                if 3.0 <= val <= 25.0:
+                    parsed['cbsl_opr_pct'] = {
+                        'label': 'CBSL OPR',
+                        'value': val,
+                        'unit': '%',
+                        'as_of_date': today_iso,
+                        'source_org': 'Central Bank of Sri Lanka',
+                        'source_tier': 'Tier 1',
+                        'source_url': 'https://www.cbsl.gov.lk/en/rates-and-indicators/policy-rates',
+                    }
+            m_srr = re.search(r'Statutory Reserve Ratio\s*(?:\(SRR\))?\s*[:\-]?\s*(\d{1,2}\.\d{1,2})\s*%?', txt_rates, re.I)
+            if m_srr:
+                val_srr = float(m_srr.group(1))
+                if 0.5 <= val_srr <= 15.0:
+                    parsed['cbsl_srr_pct'] = {
+                        'label': 'CBSL SRR',
+                        'value': val_srr,
+                        'unit': '%',
+                        'as_of_date': today_iso,
+                        'source_org': 'Central Bank of Sri Lanka',
+                        'source_tier': 'Tier 1',
+                        'source_url': 'https://www.cbsl.gov.lk/en/rates-and-indicators/policy-rates',
+                    }
+    except Exception:
+        pass
+
+    try:
+        r_news = requests.get('https://www.cbsl.gov.lk/en/news', headers=_BROWSER_HEADERS, timeout=8)
+        if r_news.status_code == 200:
+            links = re.findall(r'href="(/en/news/[^"]+)"[^>]*>([^<]+)<', r_news.text)
+            seen_hrefs: set[str] = set()
+            mpr_url = ''
+            ccpi_url = ''
+            for href, raw_title in links:
+                if href in seen_hrefs:
+                    continue
+                seen_hrefs.add(href)
+                title = _strip_html(raw_title)
+                full_url = f'https://www.cbsl.gov.lk{href}'
+                if title:
+                    news_items.append(
+                        {
+                            'title': title[:160],
+                            'snippet': 'Official CBSL press release.',
+                            'url': full_url[:280],
+                            'published_date': today_iso,
+                            'source_name': 'Central Bank of Sri Lanka',
+                            'source_tier': 'Tier 1',
+                        }
+                    )
+                low_href = href.lower()
+                if not mpr_url and ('monetary-policy-review' in low_href or 'policy rate' in title.lower()):
+                    mpr_url = full_url
+                if not ccpi_url and 'ccpi-inflation' in low_href:
+                    ccpi_url = full_url
+
+            if mpr_url:
+                try:
+                    rm = requests.get(mpr_url, headers=_BROWSER_HEADERS, timeout=8)
+                    if rm.status_code == 200:
+                        tm = _strip_html(rm.text)
+                        m_opr2 = re.search(
+                            r'(?:Overnight Policy Rate|OPR)[^.]{0,120}?(?:to|at)\s+(\d{1,2}\.\d{1,2})\s*(?:%|per\s*cent)',
+                            tm,
+                            re.I,
+                        )
+                        if m_opr2:
+                            val2 = float(m_opr2.group(1))
+                            if 3.0 <= val2 <= 25.0:
+                                parsed['cbsl_opr_pct'] = {
+                                    'label': 'CBSL OPR',
+                                    'value': val2,
+                                    'unit': '%',
+                                    'as_of_date': today_iso,
+                                    'source_org': 'Central Bank of Sri Lanka',
+                                    'source_tier': 'Tier 1',
+                                    'source_url': mpr_url,
+                                }
+                        m_st = re.search(r'decided to (increase|raise|hike|maintain|hold|reduce|cut|lower)', tm, re.I)
+                        if m_st:
+                            verb = m_st.group(1).lower()
+                            stance = 'tightening' if verb in ('increase', 'raise', 'hike') else 'easing' if verb in ('reduce', 'cut', 'lower') else 'neutral'
+                            parsed['cbsl_policy_stance'] = {
+                                'label': 'CBSL Policy Stance',
+                                'text_value': stance,
+                                'unit': '',
+                                'as_of_date': today_iso,
+                                'source_org': 'Central Bank of Sri Lanka',
+                                'source_tier': 'Tier 1',
+                                'source_url': mpr_url,
+                            }
+                        m_srr2 = re.search(
+                            r'Statutory Reserve Ratio[^.]{0,100}?(?:to|at)\s+(\d{1,2}\.\d{1,2})\s*(?:%|per\s*cent)',
+                            tm,
+                            re.I,
+                        )
+                        if m_srr2:
+                            val_s2 = float(m_srr2.group(1))
+                            if 0.5 <= val_s2 <= 15.0:
+                                parsed['cbsl_srr_pct'] = {
+                                    'label': 'CBSL SRR',
+                                    'value': val_s2,
+                                    'unit': '%',
+                                    'as_of_date': today_iso,
+                                    'source_org': 'Central Bank of Sri Lanka',
+                                    'source_tier': 'Tier 1',
+                                    'source_url': mpr_url,
+                                }
+                        for ni in news_items:
+                            if ni['url'] == mpr_url:
+                                m_dec = re.search(r'(The Monetary Policy Board.{0,220})', tm)
+                                if m_dec:
+                                    ni['snippet'] = m_dec.group(1)[:220]
+                                break
+                except Exception:
+                    pass
+
+            if ccpi_url:
+                try:
+                    rc = requests.get(ccpi_url, headers=_BROWSER_HEADERS, timeout=8)
+                    if rc.status_code == 200:
+                        tc = _strip_html(rc.text)
+                        m_ccpi = re.search(
+                            r'(?:headline inflation|CCPI)[^.]{0,140}?(?:increased|accelerated|decelerated|eased|remained|stood|at|to)\s+(\-?\d{1,2}\.\d{1,2})\s*%',
+                            tc,
+                            re.I,
+                        )
+                        if m_ccpi:
+                            val_c = float(m_ccpi.group(1))
+                            if -10.0 <= val_c <= 80.0:
+                                parsed['ccpi_yoy_pct'] = {
+                                    'label': 'Monthly CCPI YoY',
+                                    'value': val_c,
+                                    'unit': '%',
+                                    'as_of_date': today_iso,
+                                    'source_org': 'Central Bank of Sri Lanka',
+                                    'source_tier': 'Tier 1',
+                                    'source_url': ccpi_url,
+                                }
+                        for ni in news_items:
+                            if ni['url'] == ccpi_url:
+                                m_cs = re.search(r'(CCPI[^.]{0,200}\.)', tc)
+                                if m_cs:
+                                    ni['snippet'] = m_cs.group(1)[:220]
+                                break
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+    return parsed, news_items
+
+
+def _fetch_cbsl_rss_or_indicators() -> List[Dict[str, str]]:
+    _, news_items = _fetch_cbsl_direct_indicators()
+    items = list(news_items)
+    for url in (
+        'https://www.cbsl.gov.lk/en/rss-feeds',
+        'https://www.cbsl.gov.lk/en/statistics/economic-indicators/daily-indicators',
+    ):
+        try:
+            resp = requests.get(
+                url,
+                headers=_BROWSER_HEADERS,
+                timeout=6,
+            )
+            if resp.status_code != 200:
+                continue
+            body = resp.text.strip()
+            if body.startswith('<?xml') or '<rss' in body[:400]:
+                items.extend(_parse_rss_feed(url, default_org='Central Bank of Sri Lanka'))
+            else:
+                text = _strip_html(body)
+                if len(text) > 120:
+                    snippet = text[:260]
+                    items.append(
+                        {
+                            'title': 'CBSL Official Daily Economic Indicators & Releases',
+                            'snippet': snippet,
+                            'url': url,
+                            'published_date': datetime.now(timezone.utc).date().isoformat(),
+                            'source_name': 'Central Bank of Sri Lanka',
+                            'source_tier': 'Tier 1',
+                        }
+                    )
+        except Exception:
+            pass
+    return items
+
+
+def fetch_live_sl_official_evidence() -> Dict[str, Any]:
+    gnews_base = 'https://news.google.com/rss/search?hl=en-US&gl=LK&ceid=LK:en&q='
+    queries = {
+        'monetary_inflation': 'site:cbsl.gov.lk OR site:economynext.com ("policy rate" OR OPR OR inflation OR CCPI OR SRR OR AWPR) "Sri Lanka" when:45d',
+        'fx_reserves': 'site:cbsl.gov.lk OR site:economynext.com (reserves OR remittances OR rupee OR "USD/LKR" OR fuel) "Sri Lanka" when:45d',
+        'fiscal_political': 'site:imf.org OR site:treasury.gov.lk OR site:fitchratings.com OR site:economynext.com (IMF OR budget OR parliament OR Fitch OR Moody OR debt) "Sri Lanka" when:60d',
+        'sectors_external': 'site:economynext.com OR site:sltda.gov.lk OR site:cse.lk (tourism OR "credit growth" OR exports OR CSE OR stocks) "Sri Lanka" when:45d',
+    }
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        fut_econ = pool.submit(_parse_rss_feed, 'https://economynext.com/feed/', 'EconomyNext')
+        fut_cbsl = pool.submit(_fetch_cbsl_rss_or_indicators)
+        fut_q = {k: pool.submit(_parse_rss_feed, gnews_base + quote_plus(q)) for k, q in queries.items()}
+        econ_items = fut_econ.result()
+        cbsl_items = fut_cbsl.result()
+        q_items = {k: f.result() for k, f in fut_q.items()}
+
+    kw_map = {
+        'monetary_inflation': ('policy rate', 'opr', 'inflation', 'ccpi', 'ncpi', 'srr', 'awpr', 'monetary', 't-bill'),
+        'fx_reserves': ('reserve', 'remittance', 'rupee', 'usd/lkr', 'forex', 'fx', 'exchange rate', 'fuel', 'oil'),
+        'fiscal_political': ('imf', 'budget', 'parliament', 'fitch', 'moody', 's&p', 'debt', 'tax', 'fiscal', 'cabinet'),
+        'sectors_external': ('tourism', 'tourist', 'credit', 'export', 'tea', 'cse', 'aspi', 'bank', 'stock', 'gdp'),
+    }
+
+    buckets: Dict[str, List[Dict[str, str]]] = {}
+    all_urls: set[str] = set()
+    for bucket, kws in kw_map.items():
+        combined = list(q_items.get(bucket) or [])
+        for item in cbsl_items + econ_items:
+            hay = f"{item['title']} {item['snippet']}".lower()
+            if any(kw in hay for kw in kws):
+                combined.append(item)
+        dedup: List[Dict[str, str]] = []
+        seen_t: set[str] = set()
+        seen_u: set[str] = set()
+        for it in combined:
+            t_key = it['title'].lower()[:70]
+            u_key = it['url']
+            if t_key in seen_t or (u_key and u_key in seen_u):
+                continue
+            seen_t.add(t_key)
+            if u_key:
+                seen_u.add(u_key)
+                all_urls.add(u_key)
+            dedup.append(it)
+            if len(dedup) >= 10:
+                break
+        buckets[bucket] = dedup
+
+    total_items = sum(len(v) for v in buckets.values())
+    return {
+        'buckets': buckets,
+        'total_items': total_items,
+        'unique_urls': len(all_urls),
+    }
+
+
+def _fetch_world_bank_indicator(indicator_id: str) -> Optional[Tuple[float, str, str]]:
+    url = f'https://api.worldbank.org/v2/country/LKA/indicator/{indicator_id}?format=json&mrv=3'
+    resp = requests.get(url, timeout=7)
+    if resp.status_code != 200:
+        return None
+    payload = resp.json()
+    if not isinstance(payload, list) or len(payload) < 2 or not isinstance(payload[1], list):
+        return None
+    for row in payload[1]:
+        if isinstance(row, dict) and row.get('value') is not None:
+            return float(row['value']), str(row.get('date') or ''), url
+    return None
+
+
+def _fetch_imf_indicator(indicator_id: str) -> Optional[Tuple[float, str, str]]:
+    url = f'https://www.imf.org/external/datamapper/api/v1/{indicator_id}/LKA'
+    resp = requests.get(url, timeout=7)
+    if resp.status_code != 200:
+        return None
+    data = resp.json()
+    series = (((data or {}).get('values') or {}).get(indicator_id) or {}).get('LKA')
+    if not isinstance(series, dict) or not series:
+        return None
+    cur_year = datetime.now(timezone.utc).year
+    years = sorted((int(y) for y in series.keys() if str(y).isdigit() and series[y] is not None))
+    if not years:
+        return None
+    target_y = next((y for y in reversed(years) if y <= cur_year), years[-1])
+    return float(series[str(target_y)]), str(target_y), url
+
+
+def _fetch_local_cse_context(conn: sqlite3.Connection) -> Dict[str, Tuple[float, str, str]]:
+    out: Dict[str, Tuple[float, str, str]] = {}
+    try:
+        rows = conn.execute(
+            "SELECT date, close FROM prices WHERE symbol = 'ASPI' ORDER BY date DESC LIMIT 25"
+        ).fetchall()
+        if len(rows) >= 2:
+            latest_c = float(rows[0]['close'])
+            oldest_c = float(rows[-1]['close'])
+            if oldest_c > 0:
+                ret_pct = ((latest_c / oldest_c) - 1.0) * 100.0
+                out['cse_aspi_30d_pct'] = (round(ret_pct, 2), str(rows[0]['date']), 'https://www.cse.lk')
+    except Exception:
+        pass
+    return out
+
+
+def fetch_all_official_indicators(force_live: bool = True) -> Tuple[Dict[str, Dict[str, Any]], List[Dict[str, str]]]:
+    conn = get_db()
+    ensure_official_indicators_table(conn)
+    cached = load_cached_official_indicators(conn)
+    if not force_live and cached:
+        return cached, build_source_badges(cached)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fut_fx = pool.submit(_fetch_live_usd_lkr_spot)
+        fut_cbsl = pool.submit(_fetch_cbsl_direct_indicators)
+        fx_res = fut_fx.result()
+        cbsl_direct, _ = fut_cbsl.result()
+
+    if fx_res is not None:
+        fx_val, fx_dt, fx_org, fx_url = fx_res
+        cached['usd_lkr_spot'] = save_official_indicator(
+            conn,
+            key='usd_lkr_spot',
+            label='USD/LKR Spot',
+            value=fx_val,
+            unit='LKR',
+            as_of_date=fx_dt,
+            source_org=fx_org,
+            source_tier='Tier 1',
+            source_url=fx_url,
+        )
+
+    for c_key, c_obj in cbsl_direct.items():
+        cached[c_key] = save_official_indicator(
+            conn,
+            key=c_key,
+            label=str(c_obj.get('label') or c_key),
+            value=c_obj.get('value'),
+            text_value=c_obj.get('text_value'),
+            unit=str(c_obj.get('unit') or ''),
+            as_of_date=str(c_obj.get('as_of_date') or ''),
+            source_org=str(c_obj.get('source_org') or 'Central Bank of Sri Lanka'),
+            source_tier='Tier 1',
+            source_url=str(c_obj.get('source_url') or 'https://www.cbsl.gov.lk'),
+        )
+
+    wb_specs = [
+        ('wb_gdp_growth_pct', 'World Bank Real GDP Growth', 'NY.GDP.MKTP.KD.ZG', '%'),
+        ('wb_cpi_yoy_pct', 'World Bank CPI Inflation', 'FP.CPI.TOTL.ZG', '%'),
+        ('wb_fx_reserves_usd', 'World Bank Gross FX Reserves', 'FI.RES.TOTL.CD', 'USD'),
+        ('wb_current_account_pct', 'World Bank Current Account (% GDP)', 'BN.CAB.XOKA.GD.ZS', '% GDP'),
+    ]
+    for key, label, code, unit in wb_specs:
+        try:
+            res = _fetch_world_bank_indicator(code)
+            if res is not None:
+                val, dt, url = res
+                cached[key] = save_official_indicator(
+                    conn,
+                    key=key,
+                    label=label,
+                    value=val,
+                    unit=unit,
+                    as_of_date=dt,
+                    source_org='World Bank',
+                    source_tier='Tier 2',
+                    source_url=url,
+                )
+        except Exception:
+            pass
+
+    imf_specs = [
+        ('imf_gdp_growth_pct', 'IMF Projected Real GDP Growth', 'NGDP_RPCH', '%'),
+        ('imf_cpi_yoy_pct', 'IMF Projected CPI Inflation', 'PCPIPCH', '%'),
+        ('imf_gross_debt_gdp_pct', 'IMF General Govt Gross Debt (% GDP)', 'GGXWDG_NGDP', '% GDP'),
+        ('imf_fiscal_balance_gdp_pct', 'IMF Fiscal Net Lending (% GDP)', 'GGXCNL_NGDP', '% GDP'),
+    ]
+    for key, label, code, unit in imf_specs:
+        try:
+            res = _fetch_imf_indicator(code)
+            if res is not None:
+                val, dt, url = res
+                cached[key] = save_official_indicator(
+                    conn,
+                    key=key,
+                    label=label,
+                    value=val,
+                    unit=unit,
+                    as_of_date=dt,
+                    source_org='IMF DataMapper',
+                    source_tier='Tier 2',
+                    source_url=url,
+                )
+        except Exception:
+            pass
+
+    cse_data = _fetch_local_cse_context(conn)
+    for key, (val, dt, url) in cse_data.items():
+        cached[key] = save_official_indicator(
+            conn,
+            key=key,
+            label='CSE ASPI 25-Session Return',
+            value=val,
+            unit='%',
+            as_of_date=dt,
+            source_org='Colombo Stock Exchange',
+            source_tier='Tier 1',
+            source_url=url,
+        )
+
+    conn.commit()
+    return cached, build_source_badges(cached)
+
+
+def build_source_badges(indicators: Dict[str, Dict[str, Any]]) -> List[Dict[str, str]]:
+    seen: Dict[str, Dict[str, str]] = {}
+    for item in indicators.values():
+        org = str(item.get('source_org') or '')
+        if org and org not in seen:
+            seen[org] = {
+                'organization': org,
+                'tier': str(item.get('source_tier') or 'Tier 2'),
+                'title': f'{org} Sri Lanka Data',
+                'url': str(item.get('source_url') or ''),
+                'date': str(item.get('as_of_date') or ''),
+            }
+    return list(seen.values())
+
+
+def _piecewise_linear(val: float, points: List[Tuple[float, float]]) -> float:
+    if val <= points[0][0]:
+        return points[0][1]
+    if val >= points[-1][0]:
+        return points[-1][1]
+    for i in range(1, len(points)):
+        x0, y0 = points[i - 1]
+        x1, y1 = points[i]
+        if x0 <= val <= x1:
+            t = (val - x0) / max(1e-9, x1 - x0)
+            return y0 + t * (y1 - y0)
+    return 0.0
+
+
+def compute_deterministic_macro_factors(
+    indicators: Dict[str, Dict[str, Any]],
+) -> Dict[str, Dict[str, Any]]:
+    def _val(k: str) -> Optional[float]:
+        obj = indicators.get(k)
+        return float(obj['value']) if obj and obj.get('value') is not None else None
+
+    def _txt(k: str) -> str:
+        obj = indicators.get(k)
+        return str(obj.get('text_value') or '').strip().lower() if obj else ''
+
+    opr = _val('cbsl_opr_pct')
+    srr = _val('cbsl_srr_pct')
+    awpr = _val('cbsl_awpr_pct')
+    tbill = _val('cbsl_tbill_364d_pct')
+    stance = _txt('cbsl_policy_stance')
+
+    rate_parts: List[float] = []
+    rate_notes: List[str] = []
+    if opr is not None:
+        s_opr = _piecewise_linear(opr, [(6.5, 0.75), (7.75, 0.45), (8.5, 0.05), (9.0, -0.20), (11.0, -0.55), (15.0, -0.90)])
+        rate_parts.append(s_opr)
+        rate_notes.append(f'OPR {opr:.2f}%')
+    if 'tight' in stance or 'hik' in stance:
+        rate_parts.append(-0.60)
+        rate_notes.append(f'Stance: {stance.title()}')
+    elif 'eas' in stance or 'cut' in stance:
+        rate_parts.append(0.55)
+        rate_notes.append(f'Stance: {stance.title()}')
+    elif stance:
+        rate_parts.append(0.0)
+        rate_notes.append(f'Stance: {stance.title()}')
+    if srr is not None:
+        s_srr = _piecewise_linear(srr, [(2.0, 0.15), (3.0, -0.35), (4.5, -0.75)])
+        rate_parts.append(s_srr)
+        rate_notes.append(f'SRR {srr:.2f}%')
+    if awpr is not None:
+        s_aw = _piecewise_linear(awpr, [(8.5, 0.65), (10.5, 0.25), (12.5, -0.15), (16.0, -0.55), (22.0, -0.90)])
+        rate_parts.append(s_aw)
+        rate_notes.append(f'AWPR {awpr:.2f}%')
+    if tbill is not None:
+        s_tb = _piecewise_linear(tbill, [(7.5, 0.65), (9.5, 0.25), (11.5, -0.15), (14.5, -0.55), (20.0, -0.90)])
+        rate_parts.append(s_tb)
+        rate_notes.append(f'364D T-Bill {tbill:.2f}%')
+
+    if rate_parts:
+        rate_score = round(clamp(sum(rate_parts) / len(rate_parts), -1.0, 1.0), 3)
+        rate_conf = 0.90
+        rate_rat = f"CBSL {', '.join(rate_notes)}."
+    else:
+        rate_score = 0.0
+        rate_conf = 0.45
+        rate_rat = 'Missing live CBSL rate data; defaulted to neutral (0.00).'
+
+    res_bn = _val('gross_reserves_usd_bn')
+    if res_bn is None:
+        wb_res = _val('wb_fx_reserves_usd')
+        res_bn = (wb_res / 1e9) if wb_res is not None else None
+    usd_lkr = _val('usd_lkr_spot') if _val('usd_lkr_spot') is not None else _val('cbsl_usd_lkr')
+    remit_yoy = _val('remittances_yoy_pct')
+    fuel_shock = _val('fuel_import_shock')
+
+    fx_parts: List[float] = []
+    fx_notes: List[str] = []
+    if res_bn is not None:
+        s_res = _piecewise_linear(res_bn, [(1.5, -0.85), (3.0, -0.25), (5.0, 0.25), (6.5, 0.55), (9.0, 0.85)])
+        fx_parts.append(s_res)
+        fx_notes.append(f'Reserves ${res_bn:.2f}B')
+    if remit_yoy is not None:
+        s_rem = _piecewise_linear(remit_yoy, [(-15.0, -0.60), (0.0, 0.0), (12.0, 0.40), (25.0, 0.70)])
+        fx_parts.append(s_rem)
+        fx_notes.append(f'Remittances {remit_yoy:+.1f}% YoY')
+    if usd_lkr is not None:
+        s_fx = _piecewise_linear(usd_lkr, [(285.0, 0.40), (305.0, 0.20), (320.0, -0.10), (340.0, -0.50), (370.0, -0.85)])
+        fx_parts.append(s_fx)
+        fx_notes.append(f'USD/LKR {usd_lkr:.2f}')
+    if fuel_shock is not None:
+        fx_parts.append(clamp(fuel_shock, -1.0, 1.0))
+        fx_notes.append(f'Fuel Shock {fuel_shock:+.2f}')
+
+    if fx_parts:
+        fx_score = round(clamp(sum(fx_parts) / len(fx_parts), -1.0, 1.0), 3)
+        fx_conf = 0.88 if len(fx_parts) >= 2 else 0.70
+        fx_rat = f"{', '.join(fx_notes)}."
+    else:
+        fx_score = 0.0
+        fx_conf = 0.45
+        fx_rat = 'Missing live FX/reserves data; defaulted to neutral (0.00).'
+
+    ccpi = _val('ccpi_yoy_pct') if _val('ccpi_yoy_pct') is not None else _val('cbsl_ccpi_yoy_pct')
+    imf_cpi = _val('imf_cpi_yoy_pct')
+    wb_cpi = _val('wb_cpi_yoy_pct')
+    eff_cpi = ccpi if ccpi is not None else (imf_cpi if imf_cpi is not None else wb_cpi)
+    cpi_src = 'Monthly CCPI' if ccpi is not None else ('IMF Annual CPI' if imf_cpi is not None else 'World Bank CPI')
+    if eff_cpi is not None:
+        infl_score = round(
+            clamp(
+                _piecewise_linear(
+                    eff_cpi,
+                    [(-3.0, 0.10), (1.5, 0.40), (4.8, 0.55), (6.0, 0.10), (7.5, -0.35), (10.0, -0.65), (15.0, -0.90), (25.0, -1.0)],
+                ),
+                -1.0,
+                1.0,
+            ),
+            3,
+        )
+        infl_conf = 0.92 if ccpi is not None else 0.72
+        infl_rat = f'{cpi_src} YoY at {eff_cpi:.2f}% vs 5.0% CBSL target.'
+    else:
+        infl_score = 0.0
+        infl_conf = 0.45
+        infl_rat = 'Missing live CPI/CCPI data; defaulted to neutral (0.00).'
+
+    imf_gdp = _val('imf_gdp_growth_pct')
+    wb_gdp = _val('wb_gdp_growth_pct')
+    cab = _val('wb_current_account_pct')
+    tourism_yoy = _val('tourism_revenue_yoy_pct')
+    aspi_30d = _val('cse_aspi_30d_pct')
+    ext_parts: List[float] = []
+    ext_notes: List[str] = []
+    eff_gdp = imf_gdp if imf_gdp is not None else wb_gdp
+    if eff_gdp is not None:
+        s_gdp = _piecewise_linear(eff_gdp, [(-5.0, -0.90), (0.0, -0.20), (3.0, 0.35), (5.0, 0.65), (7.0, 0.85)])
+        ext_parts.append(s_gdp)
+        ext_notes.append(f'Real GDP {eff_gdp:.1f}%')
+    if tourism_yoy is not None:
+        s_tour = _piecewise_linear(tourism_yoy, [(-25.0, -0.75), (-5.0, -0.25), (5.0, 0.20), (20.0, 0.60), (40.0, 0.85)])
+        ext_parts.append(s_tour)
+        ext_notes.append(f'Tourism {tourism_yoy:+.1f}% YoY')
+    if fuel_shock is not None:
+        ext_parts.append(clamp(fuel_shock, -1.0, 1.0))
+        ext_notes.append(f'Energy Shock {fuel_shock:+.2f}')
+    if cab is not None:
+        s_cab = _piecewise_linear(cab, [(-6.0, -0.65), (-2.0, -0.10), (0.0, 0.20), (2.5, 0.55)])
+        ext_parts.append(s_cab)
+        ext_notes.append(f'CurrAcct {cab:.1f}% GDP')
+    if aspi_30d is not None:
+        s_aspi = _piecewise_linear(aspi_30d, [(-12.0, -0.50), (0.0, 0.0), (6.0, 0.35), (15.0, 0.65)])
+        ext_parts.append(s_aspi)
+        ext_notes.append(f'ASPI 25d {aspi_30d:+.1f}%')
+
+    if ext_parts:
+        ext_score = round(clamp(sum(ext_parts) / len(ext_parts), -1.0, 1.0), 3)
+        ext_conf = 0.85
+        ext_rat = f"{', '.join(ext_notes)}."
+    else:
+        ext_score = 0.0
+        ext_conf = 0.45
+        ext_rat = 'Missing external/tourism/GDP data; defaulted to neutral (0.00).'
+
+    return {
+        'interest_rates_cbsl': {
+            'score': rate_score,
+            'confidence': rate_conf,
+            'trend': 'Tightening' if rate_score <= -0.20 else 'Easing' if rate_score >= 0.25 else 'Neutral',
+            'rationale': rate_rat,
+            'method': 'Official Math',
+        },
+        'fx_lkr_stability': {
+            'score': fx_score,
+            'confidence': fx_conf,
+            'trend': 'Stable' if fx_score >= 0.15 else 'Pressure' if fx_score <= -0.20 else 'Mixed',
+            'rationale': fx_rat,
+            'method': 'Official Math',
+        },
+        'inflation_purchasing_power': {
+            'score': infl_score,
+            'confidence': infl_conf,
+            'trend': 'Benign' if infl_score >= 0.20 else 'Elevated' if infl_score <= -0.20 else 'Moderate',
+            'rationale': infl_rat,
+            'method': 'Official Math',
+        },
+        'external_tourism_commodities': {
+            'score': ext_score,
+            'confidence': ext_conf,
+            'trend': 'Improving' if ext_score >= 0.20 else 'Headwind' if ext_score <= -0.20 else 'Mixed',
+            'rationale': ext_rat,
+            'method': 'Official Math',
+        },
+    }

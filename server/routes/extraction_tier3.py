@@ -1,0 +1,219 @@
+from typing import List, Optional
+from fastapi import APIRouter, Query
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict
+from ..extraction.key_pool import (
+    add_api_key,
+    cleanup_disabled_keys,
+    delete_api_key,
+    fetch_live_models_for_key,
+    get_ai_control_settings,
+    list_api_keys_masked,
+    reenable_quota_exhausted_keys,
+    save_ai_control_settings,
+    test_api_key,
+    update_api_key,
+)
+from ..services.tier3_backfill import (
+    get_tier3_backfill_status,
+    get_verification_summary,
+    list_verification_reports,
+    pause_tier3_backfill,
+    resume_tier3_backfill,
+    retry_single_report_tier3,
+    start_tier3_backfill_async,
+    stop_tier3_backfill,
+)
+
+router = APIRouter(prefix='/api/extraction')
+ai_keys_router = APIRouter(prefix='/api/ai')
+
+
+class AddApiKeyBody(BaseModel):
+    model_config = ConfigDict(extra='ignore')
+    provider: str
+    label: str = ''
+    api_key: str
+    model: Optional[str] = None
+    priority: int = 1
+    daily_request_limit: Optional[int] = None
+    rpm_limit: Optional[int] = None
+
+
+class UpdateApiKeyBody(BaseModel):
+    model_config = ConfigDict(extra='ignore')
+    label: Optional[str] = None
+    model: Optional[str] = None
+    enabled: Optional[bool] = None
+    priority: Optional[int] = None
+    daily_request_limit: Optional[int] = None
+    rpm_limit: Optional[int] = None
+
+
+class AiSettingsBody(BaseModel):
+    model_config = ConfigDict(extra='ignore')
+    rotation_mode: Optional[str] = None
+    provider_order: Optional[List[str]] = None
+    smart_vision_routing: Optional[bool] = None
+    multimodal_enabled: Optional[bool] = None
+    max_pages: Optional[int] = None
+    request_delay_sec: Optional[float] = None
+    retry_failed_with_stronger_model: Optional[bool] = None
+    auto_recompute_after_batch: Optional[bool] = None
+    concurrency: Optional[int] = None
+
+
+@router.get('/ai-keys')
+async def get_ai_keys():
+    return {'items': list_api_keys_masked()}
+
+
+@router.post('/ai-keys')
+async def create_ai_key(body: AddApiKeyBody):
+    try:
+        created = add_api_key(
+            provider=body.provider,
+            label=body.label,
+            api_key=body.api_key,
+            model=body.model,
+            priority=body.priority,
+            daily_request_limit=body.daily_request_limit,
+            rpm_limit=body.rpm_limit,
+        )
+        return {'item': created}
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={'error': str(exc)})
+
+
+@router.patch('/ai-keys/{key_id}')
+@router.patch('/keys/{key_id}')
+async def patch_ai_key(key_id: int, body: UpdateApiKeyBody):
+    updated = update_api_key(key_id, body.model_dump(exclude_none=True))
+    if updated is None:
+        return JSONResponse(status_code=404, content={'error': 'Key not found'})
+    return {'item': updated}
+
+
+@router.post('/ai-keys/reenable-exhausted')
+@ai_keys_router.post('/keys/reenable-exhausted')
+async def reenable_exhausted():
+    count = reenable_quota_exhausted_keys()
+    return {'reenabled': count, 'items': list_api_keys_masked()}
+
+
+@router.get('/ai-keys/{key_id}/models')
+@router.get('/keys/{key_id}/models')
+async def list_key_live_models(key_id: int):
+    try:
+        return fetch_live_models_for_key(key_id)
+    except ValueError as exc:
+        return JSONResponse(status_code=404, content={'error': str(exc)})
+
+
+@router.delete('/ai-keys/cleanup-disabled')
+@ai_keys_router.delete('/keys/cleanup-disabled')
+async def cleanup_keys(include_quota_exhausted: bool = Query(default=False)):
+    removed = cleanup_disabled_keys(include_quota_exhausted=include_quota_exhausted)
+    return {'deleted': removed, 'items': list_api_keys_masked()}
+
+
+@router.delete('/ai-keys/{key_id}')
+@ai_keys_router.delete('/keys/{key_id}')
+async def remove_ai_key(key_id: int):
+    ok = delete_api_key(key_id)
+    if not ok:
+        return JSONResponse(status_code=404, content={'error': 'Key not found'})
+    return {'deleted': True}
+
+
+@router.post('/ai-keys/{key_id}/test')
+async def ping_ai_key(key_id: int):
+    try:
+        return test_api_key(key_id)
+    except ValueError as exc:
+        return JSONResponse(status_code=404, content={'error': str(exc)})
+
+
+@router.get('/ai-settings')
+async def read_ai_settings():
+    return get_ai_control_settings()
+
+
+@router.put('/ai-settings')
+async def write_ai_settings(body: AiSettingsBody):
+    return save_ai_control_settings(body.model_dump(exclude_none=True))
+
+
+@router.get('/verification-summary')
+async def verification_summary():
+    return get_verification_summary()
+
+
+@router.get('/verification-reports')
+async def verification_reports(
+    bucket: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None),
+    error_code: Optional[str] = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+):
+    return list_verification_reports(
+        bucket=bucket,
+        search=search,
+        error_code=error_code,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post('/tier3-retry-single/{report_id}')
+async def retry_single(report_id: str):
+    return retry_single_report_tier3(report_id)
+
+
+@router.get('/tier3-backfill/status')
+async def tier3_backfill_status():
+    return get_tier3_backfill_status()
+
+
+@router.post('/tier3-backfill')
+async def trigger_tier3_backfill(
+    limit: int = Query(default=100, ge=1, le=2000),
+    retry_failed: bool = Query(default=False),
+    target: str = Query(default='partial_first'),
+    symbol: Optional[str] = Query(default=None),
+    auto_recompute: bool = Query(default=True),
+):
+    keys = list_api_keys_masked()
+    if not any(k['enabled'] and k['last_status'] != 'invalid_key' for k in keys):
+        return {
+            'started': False,
+            'error': 'No active API keys configured in API Key Pool. Add a Gemini, Groq, or OpenRouter key below.',
+            'status': get_tier3_backfill_status(),
+        }
+    started = start_tier3_backfill_async(
+        limit=limit,
+        retry_failed=retry_failed,
+        target=target,
+        symbol=symbol,
+        recompute=auto_recompute,
+    )
+    return {
+        'started': started,
+        'status': get_tier3_backfill_status(),
+    }
+
+
+@router.post('/tier3-backfill/pause')
+async def pause_tier3():
+    return {'status': pause_tier3_backfill()}
+
+
+@router.post('/tier3-backfill/resume')
+async def resume_tier3():
+    return {'status': resume_tier3_backfill()}
+
+
+@router.post('/tier3-backfill/stop')
+async def stop_tier3():
+    return {'status': stop_tier3_backfill()}

@@ -1,0 +1,1833 @@
+import { Fragment, useEffect, useState } from 'react';
+import { Activity, AlertTriangle, Award, ChevronDown, ChevronRight, Download, ExternalLink, Info, RefreshCw, Search, ShieldAlert, Sparkles } from 'lucide-react';
+import type { ScreenerRow } from '../types.js';
+import DisclaimerBanner from './DisclaimerBanner.js';
+import { getBadgeClass, useThemeTokens } from '../theme.js';
+import {
+  getMacroBadgeVariant,
+  getRatingBadgeVariant,
+  getSafetyBadgeVariant,
+  getTechBadgeVariant,
+  KpiCard,
+  PageHeader,
+  PageShell,
+  StatusBadge,
+} from './ui/PagePrimitives.js';
+
+interface RecommendationsPageProps {
+  onSelectSymbol: (
+    symbol: string,
+    tab?: 'overview' | 'signal' | 'technical' | 'financials' | 'ingest' | 'valuation'
+  ) => void;
+}
+
+export default function RecommendationsPage({ onSelectSymbol }: RecommendationsPageProps) {
+  const t = useThemeTokens();
+  const isDark = t.isDark;
+  const [items, setItems] = useState<ScreenerRow[]>([]);
+  const [sectors, setSectors] = useState<string[]>([]);
+  const [macroContext, setMacroContext] = useState<{
+    regime_label?: string;
+    overall_macro_score?: number;
+    as_of_date?: string;
+    source?: string;
+  } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [syncingTv, setSyncingTv] = useState(false);
+  const [qualStatus, setQualStatus] = useState<any>(null);
+  const [scanningQual, setScanningQual] = useState(false);
+  const [staleActionBySymbol, setStaleActionBySymbol] = useState<
+    Record<string, { status: 'running' | 'done' | 'warning' | 'error'; message: string }>
+  >({});
+  const [error, setError] = useState<string | null>(null);
+
+  const [rating, setRating] = useState('ALL');
+  const [sector, setSector] = useState('ALL');
+  const [safetyFilter, setSafetyFilter] = useState<'ALL' | 'Safe' | 'SafeModerate' | 'HideHighRisk'>('ALL');
+  const [minScore, setMinScore] = useState('');
+  const [hideIlliquid, setHideIlliquid] = useState(false);
+  const [hideLowConfidence, setHideLowConfidence] = useState(false);
+  const [search, setSearch] = useState('');
+  const [sortBy, setSortBy] = useState('actionable');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [viewMode, setViewMode] = useState<'screener' | 'fundamentals' | 'gemini'>('screener');
+  const [screenerTableMode, setScreenerTableMode] = useState<'overview' | 'fundamentals' | 'trader'>(() => {
+    try {
+      const saved = localStorage.getItem('cse_screener_view_mode');
+      if (saved === 'fundamentals' || saved === 'trader') return saved;
+      return 'overview';
+    } catch {
+      return 'overview';
+    }
+  });
+  const [activePreset, setActivePreset] = useState<
+    'all' | 'safe_buys' | 'undervalued_safe' | 'high_quality_moats' | 'banks_finance' | 'red_flagged'
+  >('all');
+  const [activePlaybook, setActivePlaybook] = useState<
+    'ALL' | 'BUY_NOW' | 'Buffett Moat' | 'Minervini Leader' | 'Lynch GARP' | 'Dividend Fortress' | 'SMART_ACCUM'
+  >('ALL');
+  const [expandedSymbol, setExpandedSymbol] = useState<string | null>(null);
+  const [showDisclaimer, setShowDisclaimer] = useState(false);
+
+  const setTableViewMode = (mode: 'overview' | 'fundamentals' | 'trader') => {
+    setScreenerTableMode(mode);
+    try {
+      localStorage.setItem('cse_screener_view_mode', mode);
+    } catch {
+    }
+  };
+  const [fundamentals, setFundamentals] = useState<any[]>([]);
+  const [geminiRows, setGeminiRows] = useState<any[]>([]);
+  const [reconciliation, setReconciliation] = useState<any>(null);
+  const [pipelineLoading, setPipelineLoading] = useState(false);
+
+  const fetchScreener = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams();
+      if (rating !== 'ALL') params.set('rating', rating);
+      if (sector !== 'ALL') params.set('sector', sector);
+      if (minScore.trim() !== '') params.set('minScore', minScore.trim());
+      if (hideIlliquid) params.set('hideIlliquid', 'true');
+      if (hideLowConfidence) params.set('hideLowConfidence', 'true');
+      if (search.trim()) params.set('search', search.trim());
+      params.set('sortBy', sortBy);
+      params.set('sortDir', sortDir);
+
+      const res = await fetch(`/api/screener?${params.toString()}`);
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || 'Failed to load screener');
+      setItems(Array.isArray(data.items) ? data.items : []);
+      setSectors(Array.isArray(data.sectors) ? data.sectors : []);
+      if (data.macro_context) setMacroContext(data.macro_context);
+    } catch (err: any) {
+      setError(err.message || 'Failed to load recommendations');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchScreener();
+    fetch('/api/pipelines/reconciliation')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setReconciliation(d))
+      .catch(() => null);
+  }, [rating, sector, minScore, hideIlliquid, hideLowConfidence, sortBy, sortDir]);
+
+  useEffect(() => {
+    if (viewMode === 'screener') return;
+    setPipelineLoading(true);
+    const url =
+      viewMode === 'fundamentals'
+        ? `/api/pipelines/fundamentals${search.trim() ? `?search=${encodeURIComponent(search.trim())}` : ''}`
+        : `/api/pipelines/gemini-extractions${search.trim() ? `?symbol=${encodeURIComponent(search.trim())}` : ''}`;
+    fetch(url)
+      .then((r) => r.json())
+      .then((d) => {
+        if (viewMode === 'fundamentals') setFundamentals(Array.isArray(d.items) ? d.items : []);
+        else setGeminiRows(Array.isArray(d.items) ? d.items : []);
+      })
+      .catch(() => null)
+      .finally(() => setPipelineLoading(false));
+  }, [viewMode]);
+
+  useEffect(() => {
+    fetch('/api/qualitative/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setQualStatus(d))
+      .catch(() => null);
+  }, []);
+
+  useEffect(() => {
+    if (!qualStatus?.running) return;
+    const t = setInterval(async () => {
+      try {
+        const res = await fetch('/api/qualitative/status');
+        if (res.ok) {
+          const d = await res.json();
+          setQualStatus(d);
+          if (!d.running) fetchScreener();
+        }
+      } catch {
+      }
+    }, 2500);
+    return () => clearInterval(t);
+  }, [qualStatus?.running]);
+
+  const handleSyncAndRecompute = async () => {
+    setSyncing(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/screener/sync', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || 'Sync failed');
+      await fetchScreener();
+      fetch('/api/pipelines/reconciliation')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => setReconciliation(d))
+        .catch(() => null);
+    } catch (err: any) {
+      setError(err.message || 'Failed to sync universe');
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleSyncTv = async () => {
+    setSyncingTv(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/pipelines/sync-tradingview', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || 'TradingView sync failed');
+      await fetchScreener();
+      fetch('/api/pipelines/reconciliation')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => setReconciliation(d))
+        .catch(() => null);
+      fetch(`/api/pipelines/fundamentals${search.trim() ? `?search=${encodeURIComponent(search.trim())}` : ''}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d && Array.isArray(d.items)) setFundamentals(d.items);
+        })
+        .catch(() => null);
+    } catch (err: any) {
+      setError(err.message || 'Failed to sync TradingView ratios');
+    } finally {
+      setSyncingTv(false);
+    }
+  };
+
+  const handleFetchExtractSymbol = async (symbol: string) => {
+    setStaleActionBySymbol((prev) => ({
+      ...prev,
+      [symbol]: { status: 'running', message: 'Downloading & extracting...' },
+    }));
+    try {
+      const res = await fetch('/api/downloader/fetch-extract-symbol', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ symbol }),
+      });
+      const data = await res.json();
+      if (!res.ok || data?.ok === false || data?.error) {
+        throw new Error(data?.detail || data?.error || 'Failed to update filing');
+      }
+      await fetchScreener();
+      const verifiedCount = Number(data?.verified_count ?? data?.auto_verified ?? 0);
+      const reviewCount = Number(data?.review_count ?? data?.needs_review ?? 0);
+      const isVerifiedComplete =
+        Boolean(data?.extraction_complete) || (verifiedCount > 0 && reviewCount === 0);
+      setStaleActionBySymbol((prev) => ({
+        ...prev,
+        [symbol]: {
+          status: isVerifiedComplete ? 'done' : 'warning',
+          message: data?.message || (isVerifiedComplete ? 'Verified & updated' : 'Needs manual review'),
+        },
+      }));
+      fetch('/api/pipelines/reconciliation')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => setReconciliation(d))
+        .catch(() => null);
+    } catch (err: any) {
+      setStaleActionBySymbol((prev) => ({
+        ...prev,
+        [symbol]: { status: 'error', message: err?.message || 'Update failed' },
+      }));
+    }
+  };
+
+  const toggleSort = (col: string) => {
+    if (sortBy === col) {
+      setSortDir((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortBy(col);
+      setSortDir('desc');
+    }
+  };
+
+  const exportCsv = () => {
+    const headers = [
+      'Symbol',
+      'Name',
+      'Sector',
+      'DataSource',
+      'Price',
+      'Rating',
+      'RatingNote',
+      'Confidence',
+      'Safety',
+      'Composite',
+      'Valuation',
+      'Quality',
+      'Growth',
+      'Momentum',
+      'Liquidity',
+      'LiquidityPenalty',
+      'TechSignal',
+      'MacroImpact',
+      'MacroStance',
+      'FairValue',
+      'MOS_Pct',
+      'P/E',
+      'P/B',
+      'DividendYieldPct',
+      'ROE_Pct',
+      'DebtToEquity',
+      'FCFYieldPct',
+      'Illiquid',
+      'ActionStatus',
+      'Playbooks',
+      'RSRating',
+      'RSvsASPI63d',
+      'RVOL20d',
+      'AccumRatio10d',
+      'SmartMoneySignal',
+      'MarketStage',
+      'PctFrom52WHigh',
+      'StopLoss',
+      'TargetPrice',
+      'NetRRRatio',
+    ];
+    const rows = items.map((r) => [
+      r.symbol,
+      `"${(r.name || '').replace(/"/g, '""')}"`,
+      `"${(r.sector || '').replace(/"/g, '""')}"`,
+      r.data_source ?? (r.rating_eligible ? 'db' : 'none'),
+      r.price ?? '',
+      r.rating,
+      `"${((r.rating_note ?? r.rating_cap_reason) || '').replace(/"/g, '""')}"`,
+      r.confidence,
+      r.safety_grade ?? '',
+      r.composite ?? '',
+      r.pillars?.valuation?.score ?? '',
+      r.pillars?.quality?.score ?? '',
+      r.pillars?.growth?.score ?? '',
+      r.pillars?.momentum?.score ?? '',
+      r.pillars?.liquidity?.score ?? '',
+      r.liquidity_penalty ?? 0,
+      r.tech_signal ?? '',
+      r.macro_impact_score ?? '',
+      r.macro_stance ?? '',
+      r.fair_value ?? '',
+      r.margin_of_safety_pct ?? '',
+      r.pe ?? '',
+      r.pb ?? '',
+      r.dividend_yield ?? '',
+      r.roe ?? '',
+      r.debt_equity ?? '',
+      r.fcf_yield ?? '',
+      r.illiquid ? 'Yes' : 'No',
+      `"${(r.action_status ?? '').replace(/"/g, '""')}"`,
+      `"${(r.playbooks ?? []).join('; ').replace(/"/g, '""')}"`,
+      r.rs_rating ?? '',
+      r.rs_vs_aspi_63d_pct ?? '',
+      r.rvol_20d ?? '',
+      r.accum_ratio_10d ?? '',
+      r.smart_money_signal ?? '',
+      `"${(r.market_stage ?? '').replace(/"/g, '""')}"`,
+      r.pct_from_52w_high ?? '',
+      r.stop_loss ?? '',
+      r.target_price ?? '',
+      r.net_rr_ratio ?? '',
+    ]);
+    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `cse-recommendations-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const techTagClass = (tag: string) => {
+    if (tag === 'GC' || tag === 'OS' || tag === 'BB_BREAK') return getBadgeClass('emerald', t.isDark);
+    if (tag === 'OB') return getBadgeClass('red', t.isDark);
+    return getBadgeClass('amber', t.isDark);
+  };
+
+  const formatTechTooltip = (r: ScreenerRow) => {
+    const tb = r.tech_breakdown;
+    if (!tb) return r.momentum_label ? `Momentum: ${r.momentum_label}` : 'No technical data';
+    return [
+      `Tech Score: ${r.tech_score != null ? (r.tech_score > 0 ? `+${r.tech_score}` : r.tech_score) : '-'} (${r.tech_signal || '-'})`,
+      `Trend: ${tb.trend.status} (${tb.trend.score ?? '-'}) | Mom: ${tb.momentum.status} (${tb.momentum.score ?? '-'})`,
+      `Volat: ${tb.volatility.status} (${tb.volatility.score ?? '-'}) | Vol: ${tb.volume.status} (${tb.volume.score ?? '-'})`,
+      `RSI(14): ${tb.rsi_14 ?? '-'} | MACD Hist: ${tb.macd_hist ?? '-'}`,
+      `EMA 50/200: ${tb.ema_50 ?? '-'} / ${tb.ema_200 ?? '-'} | ATR%: ${tb.atr_pct != null ? `${tb.atr_pct}%` : '-'}`,
+      tb.as_of_date ? `As of ${tb.as_of_date}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  };
+
+  return (
+    <PageShell>
+      <PageHeader
+        icon={<Award size={18} className="text-blue-500" />}
+        title="Recommendations Screener"
+        subtitle="5-Pillar Quantitative CSE Screener, Safety Calibration & Sri Lanka Macro Overlay"
+        actions={
+          <>
+            {macroContext?.regime_label && (
+              <StatusBadge
+                variant={
+                  (macroContext.overall_macro_score ?? 0) >= 10
+                    ? 'emerald'
+                    : (macroContext.overall_macro_score ?? 0) <= -10
+                      ? 'rose'
+                      : 'amber'
+                }
+                title={`Active SL Macro Regime (${macroContext.as_of_date || ''} | ${macroContext.source || ''})`}
+              >
+                SL Macro: {macroContext.regime_label} ({(macroContext.overall_macro_score ?? 0) >= 0 ? '+' : ''}
+                {macroContext.overall_macro_score ?? 0})
+              </StatusBadge>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowDisclaimer((v) => !v)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-mono border rounded-lg transition-colors ${getBadgeClass('amber', isDark)}`}
+              title="View research disclaimer & model notes"
+            >
+              <Info size={12} />
+              <span>Model Notes {showDisclaimer ? '▲' : '▼'}</span>
+            </button>
+            <button
+              onClick={async () => {
+                setScanningQual(true);
+                setError(null);
+                try {
+                  const res = await fetch('/api/qualitative/scan-top?limit=25', { method: 'POST' });
+                  const d = await res.json();
+                  if (!res.ok || d.error) throw new Error(d.error || 'Failed to start qualitative scan');
+                  if (d.status) setQualStatus(d.status);
+                } catch (err: any) {
+                  setError(err.message || 'Failed to start qualitative scan');
+                } finally {
+                  setScanningQual(false);
+                }
+              }}
+              disabled={scanningQual || qualStatus?.running}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] uppercase tracking-wider disabled:opacity-50 ${t.aiBtn}`}
+            >
+              <Sparkles size={13} className={qualStatus?.running ? 'animate-pulse' : ''} />
+              {qualStatus?.running
+                ? `Scanning ${qualStatus.processed}/${qualStatus.total || 25}${qualStatus.current_ticker ? ` (${qualStatus.current_ticker})` : ''}...`
+                : 'Scan Top 25 (AI)'}
+            </button>
+            <button
+              onClick={exportCsv}
+              disabled={items.length === 0}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] uppercase tracking-wider disabled:opacity-50 ${t.secondaryBtn}`}
+            >
+              <Download size={13} />
+              Export CSV
+            </button>
+            <button
+              onClick={handleSyncTv}
+              disabled={syncingTv || syncing}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] uppercase tracking-wider disabled:opacity-50 ${t.secondaryBtn}`}
+            >
+              <RefreshCw size={13} className={syncingTv ? 'animate-spin' : ''} />
+              {syncingTv ? 'Syncing TV...' : 'Sync TV Ratios'}
+            </button>
+            <button
+              onClick={handleSyncAndRecompute}
+              disabled={syncing || syncingTv}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] uppercase tracking-wider disabled:opacity-50 ${t.primaryBtn}`}
+            >
+              <RefreshCw size={13} className={syncing ? 'animate-spin' : ''} />
+              {syncing ? 'Syncing Prices...' : 'Sync & Recompute'}
+            </button>
+          </>
+        }
+      />
+
+      {showDisclaimer && <DisclaimerBanner />}
+
+      {error && (
+        <div className={`p-3 border rounded-xl text-xs font-mono ${getBadgeClass('rose', isDark)}`}>
+          {error}
+        </div>
+      )}
+
+      {reconciliation && (
+        <div className={`${t.card} px-4 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-[11px] font-mono ${t.muted}`}>
+          <span>Prices: <strong className={t.heading}>{reconciliation.companies_with_prices}/{reconciliation.companies_total}</strong> ({reconciliation.companies_missing_prices} missing, latest {reconciliation.latest_price_date || '-'})</span>
+          <span>Reports: <strong className={t.heading}>{reconciliation.reports_auto_verified}</strong> verified / <strong className={isDark ? 'text-amber-400' : 'text-amber-700'}>{reconciliation.reports_needs_review}</strong> needs_review</span>
+          <span>Signals: <strong className={t.heading}>{Number(reconciliation.technical_signals_count).toLocaleString()}</strong> (latest {reconciliation.latest_signal_date || '-'})</span>
+          <span>TV+CSE Merged: <strong className={t.heading}>{reconciliation.merged_fundamentals_count}</strong> ({reconciliation.price_discrepancies_count} &gt;2% price diffs)</span>
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            { id: 'screener', label: 'Quantitative Screener' },
+            { id: 'fundamentals', label: 'CSE + TradingView Ratios' },
+            { id: 'gemini', label: 'Gemini PDF Extractions' },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setViewMode(tab.id)}
+            className={`px-3.5 py-1.5 text-[11px] uppercase tracking-wider ${
+              viewMode === tab.id ? t.tabActive : t.tabInactive
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {viewMode === 'fundamentals' && (
+        <div className={`${t.card} overflow-x-auto`}>
+          <table className="w-full text-left border-collapse">
+            <thead className={`${t.tableHeader} text-[10px] font-bold uppercase`}>
+              <tr>
+                <th className="px-3 py-2.5">Symbol</th>
+                <th className="px-3 py-2.5">Name</th>
+                <th className="px-3 py-2.5 text-right">Market Cap</th>
+                <th className="px-3 py-2.5 text-right">Beta</th>
+                <th className="px-3 py-2.5 text-right">52W H / L</th>
+                <th className="px-3 py-2.5 text-right">DB Price</th>
+                <th className="px-3 py-2.5 text-right">TV Close</th>
+                <th className="px-3 py-2.5 text-right">Diff %</th>
+                <th className="px-3 py-2.5 text-right">TV P/E</th>
+                <th className="px-3 py-2.5 text-right">TV P/B</th>
+                <th className="px-3 py-2.5 text-right">TV ROE %</th>
+                <th className="px-3 py-2.5 text-right">TV D/E</th>
+                <th className="px-3 py-2.5 text-right">TV Div %</th>
+                <th className="px-3 py-2.5 text-center">DB Rating</th>
+              </tr>
+            </thead>
+            <tbody className={`divide-y ${t.divider} text-[11px] font-mono tabular-nums`}>
+              {pipelineLoading ? (
+                <tr><td colSpan={14} className={`px-4 py-8 text-center ${t.muted}`}>Loading merged fundamentals...</td></tr>
+              ) : fundamentals.length === 0 ? (
+                <tr><td colSpan={14} className={`px-4 py-8 text-center ${t.muted}`}>No merged rows saved yet.</td></tr>
+              ) : (
+                fundamentals.map((f) => (
+                  <tr key={f.std_symbol} className={`${t.tableRowHover} cursor-pointer`} onClick={() => onSelectSymbol(f.cse_symbol)}>
+                    <td className="px-3 py-2 font-bold text-blue-500">{f.cse_symbol}</td>
+                    <td className="px-3 py-2 max-w-[200px] truncate">{f.cse_name || f.tv_name || '-'}</td>
+                    <td className="px-3 py-2 text-right">{f.market_cap != null ? Number(f.market_cap).toLocaleString() : '-'}</td>
+                    <td className="px-3 py-2 text-right">{f.beta != null ? Number(f.beta).toFixed(2) : '-'}</td>
+                    <td className="px-3 py-2 text-right">{f.week_52_high != null && f.week_52_low != null ? `${f.week_52_high} / ${f.week_52_low}` : '-'}</td>
+                    <td className="px-3 py-2 text-right">{f.db_price != null ? Number(f.db_price).toFixed(2) : '-'}</td>
+                    <td className="px-3 py-2 text-right">{f.tv_close != null ? Number(f.tv_close).toFixed(2) : '-'}</td>
+                    <td className={`px-3 py-2 text-right ${f.price_diff_pct != null && Math.abs(f.price_diff_pct) > 2 ? (isDark ? 'text-amber-400 font-bold' : 'text-amber-700 font-bold') : ''}`}>
+                      {f.price_diff_pct != null ? `${f.price_diff_pct > 0 ? '+' : ''}${f.price_diff_pct}%` : '-'}
+                    </td>
+                    <td className="px-3 py-2 text-right">{f.price_earnings_ttm != null ? `${Number(f.price_earnings_ttm).toFixed(2)}x` : '-'}</td>
+                    <td className="px-3 py-2 text-right">{f.price_book_fq != null ? `${Number(f.price_book_fq).toFixed(2)}x` : '-'}</td>
+                    <td className="px-3 py-2 text-right">{f.return_on_equity != null ? `${Number(f.return_on_equity).toFixed(1)}%` : '-'}</td>
+                    <td className="px-3 py-2 text-right">{f.debt_to_equity != null ? Number(f.debt_to_equity).toFixed(2) : '-'}</td>
+                    <td className="px-3 py-2 text-right">{f.dividends_yield != null ? `${Number(f.dividends_yield).toFixed(2)}%` : '-'}</td>
+                    <td className="px-3 py-2 text-center text-[10px]">
+                      {f.db_rating ? <StatusBadge variant={getRatingBadgeVariant(f.db_rating)}>{f.db_rating}</StatusBadge> : '-'}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {viewMode === 'gemini' && (
+        <div className={`${t.card} overflow-x-auto`}>
+          <table className="w-full text-left border-collapse">
+            <thead className={`${t.tableHeader} text-[10px] font-bold uppercase`}>
+              <tr>
+                <th className="px-3 py-2.5">Symbol</th>
+                <th className="px-3 py-2.5">Period</th>
+                <th className="px-3 py-2.5">Units</th>
+                <th className="px-3 py-2.5 text-right">Revenue</th>
+                <th className="px-3 py-2.5 text-right">Net Profit</th>
+                <th className="px-3 py-2.5 text-right">Total Assets</th>
+                <th className="px-3 py-2.5 text-right">Total Equity</th>
+                <th className="px-3 py-2.5 text-right">Basic EPS</th>
+              </tr>
+            </thead>
+            <tbody className={`divide-y ${t.divider} text-[11px] font-mono tabular-nums`}>
+              {pipelineLoading ? (
+                <tr><td colSpan={8} className={`px-4 py-8 text-center ${t.muted}`}>Loading Gemini extractions...</td></tr>
+              ) : geminiRows.length === 0 ? (
+                <tr><td colSpan={8} className={`px-4 py-8 text-center ${t.muted}`}>No Gemini extractions saved yet.</td></tr>
+              ) : (
+                geminiRows.map((g) => (
+                  <tr key={g.id} className={t.tableRowHover}>
+                    <td className="px-3 py-2 font-bold text-blue-500">{g.symbol}</td>
+                    <td className="px-3 py-2">{g.report_period || '-'}</td>
+                    <td className="px-3 py-2">{g.units_scale || '-'}</td>
+                    <td className="px-3 py-2 text-right">{g.revenue != null ? Number(g.revenue).toLocaleString() : '-'}</td>
+                    <td className="px-3 py-2 text-right">{g.net_profit != null ? Number(g.net_profit).toLocaleString() : '-'}</td>
+                    <td className="px-3 py-2 text-right">{g.total_assets != null ? Number(g.total_assets).toLocaleString() : '-'}</td>
+                    <td className="px-3 py-2 text-right">{g.total_equity != null ? Number(g.total_equity).toLocaleString() : '-'}</td>
+                    <td className="px-3 py-2 text-right">{g.basic_eps != null ? Number(g.basic_eps).toFixed(2) : '-'}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {viewMode === 'screener' && (
+      <>
+
+      <div className={`${t.card} p-3.5 grid grid-cols-1 md:grid-cols-8 gap-2.5 items-end`}>
+        <div className="md:col-span-2">
+          <label className={`block mb-1 ${t.microLabel}`}>Search</label>
+          <div className={`flex items-center px-2.5 py-1.5 ${t.input}`}>
+            <Search size={14} className={`mr-2 ${t.muted}`} />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') fetchScreener();
+              }}
+              placeholder="Symbol, name, sector..."
+              className="w-full text-xs font-mono bg-transparent outline-none"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className={`block mb-1 ${t.microLabel}`}>Rating</label>
+          <select
+            value={rating}
+            onChange={(e) => setRating(e.target.value)}
+            className={`w-full px-2 py-1.5 text-xs font-mono ${t.input}`}
+          >
+            <option value="ALL">All Ratings</option>
+            <option value="Strong Buy">Strong Buy</option>
+            <option value="Buy">Buy</option>
+            <option value="Hold">Hold</option>
+            <option value="Sell">Sell</option>
+            <option value="Strong Sell">Strong Sell</option>
+            <option value="Technical only">Technical only (No Rating)</option>
+            <option value="Insufficient data">Insufficient data</option>
+          </select>
+        </div>
+
+        <div>
+          <label className={`block mb-1 ${t.microLabel}`}>Safety</label>
+          <select
+            value={safetyFilter}
+            onChange={(e) => setSafetyFilter(e.target.value as any)}
+            className={`w-full px-2 py-1.5 text-xs font-mono ${t.input}`}
+          >
+            <option value="ALL">All Safety</option>
+            <option value="Safe">Safe Only</option>
+            <option value="SafeModerate">Safe &amp; Moderate</option>
+            <option value="HideHighRisk">Hide High Risk</option>
+          </select>
+        </div>
+
+        <div>
+          <label className={`block mb-1 ${t.microLabel}`}>Sector</label>
+          <select
+            value={sector}
+            onChange={(e) => setSector(e.target.value)}
+            className={`w-full px-2 py-1.5 text-xs font-mono ${t.input}`}
+          >
+            <option value="ALL">All Sectors</option>
+            {sectors.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className={`block mb-1 ${t.microLabel}`}>Min Score</label>
+          <input
+            type="number"
+            min={0}
+            max={100}
+            value={minScore}
+            onChange={(e) => setMinScore(e.target.value)}
+            placeholder="0"
+            className={`w-full px-2.5 py-1.5 text-xs font-mono ${t.input}`}
+          />
+        </div>
+
+        <div className={`flex flex-col gap-1.5 text-[10px] font-bold uppercase ${t.muted}`}>
+          <label className="flex items-center gap-1.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={hideIlliquid}
+              onChange={(e) => setHideIlliquid(e.target.checked)}
+            />
+            Hide Illiquid
+          </label>
+          <label className="flex items-center gap-1.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={hideLowConfidence}
+              onChange={(e) => setHideLowConfidence(e.target.checked)}
+            />
+            Hide Low Confidence
+          </label>
+        </div>
+
+        <div>
+          <label className={`block mb-1 ${t.microLabel}`}>Rank Mode</label>
+          <div className="inline-flex w-full gap-1 text-[10px] font-bold uppercase mb-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSortBy('actionable');
+                setSortDir('desc');
+              }}
+              className={`flex-1 py-1 px-2 ${
+                sortBy === 'actionable' ? t.tabActive : t.tabInactive
+              }`}
+            >
+              Actionable First
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSortBy('composite');
+                setSortDir('desc');
+              }}
+              className={`flex-1 py-1 px-2 ${
+                sortBy === 'composite' ? t.tabActive : t.tabInactive
+              }`}
+            >
+              Score Only
+            </button>
+          </div>
+          <label className={`block mb-1 ${t.microLabel}`}>View</label>
+          <div className="inline-flex w-full gap-1 text-[10px] font-bold uppercase">
+            {(
+              [
+                { id: 'overview', label: 'Overview' },
+                { id: 'fundamentals', label: 'Fundamentals' },
+                { id: 'trader', label: 'Trader' },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setTableViewMode(m.id)}
+                className={`flex-1 py-1.5 px-1.5 ${
+                  screenerTableMode === m.id ? t.tabActive : t.tabInactive
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {(() => {
+        const displayedItems = items.filter((r) => {
+          if (safetyFilter === 'Safe' && r.safety_grade !== 'Safe') return false;
+          if (
+            safetyFilter === 'SafeModerate' &&
+            r.safety_grade !== 'Safe' &&
+            r.safety_grade !== 'Moderate'
+          ) {
+            return false;
+          }
+          if (safetyFilter === 'HideHighRisk' && r.safety_grade === 'High Risk') return false;
+          if (activePreset === 'safe_buys') {
+            return (r.rating === 'Strong Buy' || r.rating === 'Buy') && r.safety_grade === 'Safe';
+          }
+          if (activePreset === 'undervalued_safe') {
+            const safeOk = r.safety_grade === 'Safe' || r.safety_grade === 'Moderate';
+            const peEff = r.pe ?? r.tv_pe_ttm;
+            const pbEff = r.pb ?? r.tv_pb_fq;
+            const valOk =
+              (r.margin_of_safety_pct != null && r.margin_of_safety_pct > 0) ||
+              (peEff != null && peEff > 0 && peEff < 8) ||
+              (pbEff != null && pbEff > 0 && pbEff < 1);
+            return safeOk && valOk;
+          }
+          if (activePreset === 'high_quality_moats') {
+            const roeEff = r.roe ?? r.tv_roe;
+            return (
+              r.safety_grade === 'Safe' &&
+              ((r.roic != null && r.roic >= 15) || (roeEff != null && roeEff >= 15))
+            );
+          }
+          if (activePreset === 'banks_finance') {
+            const sec = (r.sector || '').toLowerCase();
+            return sec.includes('bank') || sec.includes('diversified financial');
+          }
+          if (activePreset === 'red_flagged') {
+            if (
+              !(
+                r.safety_grade === 'Caution' ||
+                r.safety_grade === 'High Risk' ||
+                (r.red_flags != null && r.red_flags.length > 0)
+              )
+            ) {
+              return false;
+            }
+          }
+          if (activePlaybook === 'BUY_NOW') {
+            return r.action_status === 'BUY NOW (Aligned)';
+          }
+          if (activePlaybook === 'SMART_ACCUM') {
+            return r.smart_money_signal === 'Accumulation';
+          }
+          if (activePlaybook !== 'ALL') {
+            return (r.playbooks ?? []).includes(activePlaybook);
+          }
+          return true;
+        });
+        const colSpanCount = 9;
+        const thCls = `text-[10px] font-semibold uppercase tracking-wider py-2.5 px-2.5 ${
+          isDark ? 'text-slate-400' : 'text-slate-500'
+        }`;
+        const tdCls = 'px-2.5 py-2.5 align-middle';
+        const pillCls = 'inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold leading-none rounded';
+        const colWidths =
+          screenerTableMode === 'fundamentals'
+            ? ['20%', '9%', '12%', '11%', '11%', '8%', '9%', '9%', '11%']
+            : screenerTableMode === 'trader'
+              ? ['19%', '8%', '13%', '13%', '9%', '11%', '9%', '10%', '8%']
+              : ['18%', '11%', '12%', '11%', '16%', '11%', '9%', '6%', '6%'];
+        const formatTimingShort = (st?: string | null) => {
+          if (!st) return { label: '-', variant: 'slate' as const };
+          if (st === 'BUY NOW (Aligned)') return { label: 'BUY NOW', variant: 'emerald' as const };
+          if (st === 'ACCUMULATE (Value Dip)') return { label: 'ACCUMULATE', variant: 'blue' as const };
+          if (st === 'WAIT FOR BREAKOUT') return { label: 'WAIT', variant: 'amber' as const };
+          if (st === 'TRADER MOMENTUM') return { label: 'MOMENTUM', variant: 'purple' as const };
+          if (st === 'AVOID / EXIT') return { label: 'AVOID', variant: 'rose' as const };
+          return { label: 'WATCH', variant: 'slate' as const };
+        };
+        const formatSafetyShort = (grade?: string | null) => {
+          if (grade === 'Safe') return 'Safe';
+          if (grade === 'Moderate') return 'Mod';
+          if (grade === 'Caution') return 'Caution';
+          if (grade === 'High Risk') return 'Risk';
+          return '-';
+        };
+        const formatPlaybookShort = (pb: string) => {
+          if (pb === 'Buffett Moat') return 'Buffett';
+          if (pb === 'Minervini Leader') return 'Minervini';
+          if (pb === 'Lynch GARP') return 'GARP';
+          if (pb === 'Dividend Fortress') return 'Div';
+          return pb;
+        };
+        const formatMacroShort = (stance?: string | null) => {
+          if (!stance) return 'Neut';
+          if (stance.includes('Tailwind')) return 'Tail';
+          if (stance.includes('Headwind')) return 'Head';
+          return 'Neut';
+        };
+        const renderCompanyCell = (r: ScreenerRow, isExpanded: boolean) => {
+          const confChar = r.confidence === 'High' ? 'H' : r.confidence === 'Medium' ? 'M' : 'L';
+          const confVariant = r.confidence === 'High' ? 'emerald' : r.confidence === 'Medium' ? 'blue' : 'slate';
+          return (
+            <td className={tdCls}>
+              <div className="flex items-center gap-1 min-w-0">
+                {isExpanded ? (
+                  <ChevronDown size={12} className="shrink-0 opacity-75" />
+                ) : (
+                  <ChevronRight size={12} className="shrink-0 opacity-50" />
+                )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectSymbol(r.symbol);
+                  }}
+                  className="font-bold text-blue-500 hover:underline truncate text-left"
+                  title={r.symbol}
+                >
+                  {r.symbol}
+                </button>
+                {r.data_source === 'tv_estimate' && (
+                  <span
+                    className={`${pillCls} ${getBadgeClass('amber', isDark)} shrink-0`}
+                    title="Estimated from TradingView fundamentals (verified PDF pending)"
+                  >
+                    TV
+                  </span>
+                )}
+                <span
+                  className={`${pillCls} ${getBadgeClass(confVariant, isDark)} shrink-0`}
+                  title={`Data Confidence: ${r.confidence}`}
+                >
+                  {confChar}
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectSymbol(r.symbol, 'technical');
+                  }}
+                  className={`shrink-0 p-0.5 rounded transition-colors ${isDark ? 'text-slate-400 hover:text-blue-400 hover:bg-slate-800' : 'text-slate-500 hover:text-blue-600 hover:bg-slate-100'}`}
+                  title="Open Technical Chart & Indicators"
+                  aria-label={`Open Technical Chart for ${r.symbol}`}
+                >
+                  <Activity size={12} />
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5 min-w-0 mt-0.5">
+                <span className={`text-[11px] truncate ${t.muted}`} title={`${r.name} · ${r.sector}`}>
+                  {r.name}
+                </span>
+                <span className={`text-[10px] truncate opacity-70 shrink-0 max-w-[42%] ${t.muted}`} title={r.sector}>
+                  · {r.sector}
+                </span>
+              </div>
+            </td>
+          );
+        };
+        const presetDefs: Array<{
+          id: 'all' | 'safe_buys' | 'undervalued_safe' | 'high_quality_moats' | 'banks_finance' | 'red_flagged';
+          label: string;
+        }> = [
+          { id: 'all', label: 'All Stocks' },
+          { id: 'safe_buys', label: 'Safe Buys' },
+          { id: 'undervalued_safe', label: 'Undervalued Safe' },
+          { id: 'high_quality_moats', label: 'High Quality Moats' },
+          { id: 'banks_finance', label: 'Banks & Finance' },
+          { id: 'red_flagged', label: 'Red-Flagged Traps' },
+        ];
+        const buyCount = displayedItems.filter((r) => r.rating === 'Strong Buy' || r.rating === 'Buy').length;
+        const mosVals = displayedItems
+          .map((r) => r.margin_of_safety_pct)
+          .filter((v): v is number => v != null && Number.isFinite(v))
+          .sort((a, b) => a - b);
+        const medianMos =
+          mosVals.length === 0
+            ? null
+            : mosVals.length % 2 === 1
+              ? mosVals[(mosVals.length - 1) / 2]
+              : (mosVals[mosVals.length / 2 - 1] + mosVals[mosVals.length / 2]) / 2;
+        const tailwindCount = displayedItems.filter((r) => r.macro_stance?.includes('Tailwind')).length;
+        return (
+      <>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <KpiCard label="Total Screened" value={displayedItems.length} subtext={`of ${items.length} listed equities`} />
+        <KpiCard label="Strong Buy / Buy" value={buyCount} tone="emerald" subtext="Fundamental buy-rated" />
+        <KpiCard
+          label="Median Margin of Safety"
+          value={medianMos != null ? `${medianMos >= 0 ? '+' : ''}${medianMos.toFixed(1)}%` : 'N/A'}
+          tone={medianMos != null && medianMos > 0 ? 'emerald' : 'amber'}
+          subtext={`${mosVals.length} valued stocks`}
+        />
+        <KpiCard label="Macro Tailwinds" value={tailwindCount} tone={tailwindCount > 0 ? 'emerald' : 'blue'} subtext="Favorable SL macro stance" />
+      </div>
+
+      <div className={`${t.card} flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5`}>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {presetDefs.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => setActivePreset(p.id)}
+              className={`px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-colors ${
+                activePreset === p.id
+                  ? p.id === 'red_flagged'
+                    ? 'bg-rose-600 text-white'
+                    : t.tabActive
+                  : t.tabInactive
+              }`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+        <span className={`text-[11px] font-mono ${t.muted}`}>
+          Showing <strong className={t.heading}>{displayedItems.length}</strong> of {items.length} stocks (click row to expand verdict)
+        </span>
+      </div>
+
+      <div className={`${t.card} flex flex-wrap items-center gap-1.5 px-3.5 py-2`}>
+        <span className={`text-[10px] font-bold uppercase tracking-wider mr-1 ${t.muted}`}>
+          Playbooks &amp; Radar:
+        </span>
+        {(
+          [
+            { id: 'ALL', label: 'All Radar' },
+            { id: 'BUY_NOW', label: '⚡ BUY NOW (Aligned)' },
+            { id: 'Buffett Moat', label: '🏛️ Buffett Moat' },
+            { id: 'Minervini Leader', label: '🚀 Minervini Leaders' },
+            { id: 'Lynch GARP', label: '📈 Lynch GARP' },
+            { id: 'Dividend Fortress', label: '💰 Dividend Fortress' },
+            { id: 'SMART_ACCUM', label: '🐋 Smart Money Accum' },
+          ] as const
+        ).map((pb) => {
+          const cnt =
+            pb.id === 'ALL'
+              ? items.length
+              : pb.id === 'BUY_NOW'
+                ? items.filter((r) => r.action_status === 'BUY NOW (Aligned)').length
+                : pb.id === 'SMART_ACCUM'
+                  ? items.filter((r) => r.smart_money_signal === 'Accumulation').length
+                  : items.filter((r) => (r.playbooks ?? []).includes(pb.id)).length;
+          return (
+            <button
+              key={pb.id}
+              type="button"
+              onClick={() => setActivePlaybook(pb.id)}
+              className={`px-2.5 py-1 text-[10px] font-bold tracking-wide rounded-lg transition-colors ${
+                activePlaybook === pb.id ? t.tabActive : t.tabInactive
+              }`}
+            >
+              {pb.label} <span className="opacity-75 font-mono">({cnt})</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className={`${t.card} overflow-x-auto lg:overflow-x-visible w-full`}>
+        <table className="table-fixed w-full min-w-[980px] lg:min-w-0 text-left border-collapse tabular-nums">
+          <colgroup>
+            {colWidths.map((w, idx) => (
+              <col key={idx} style={{ width: w }} />
+            ))}
+          </colgroup>
+          <thead className={`${t.tableHeader} whitespace-nowrap`}>
+            {screenerTableMode === 'overview' && (
+              <tr>
+                <th className={`${thCls} text-left cursor-pointer`} onClick={() => toggleSort('symbol')}>
+                  Company
+                </th>
+                <th className={`${thCls} text-right cursor-pointer`} onClick={() => toggleSort('margin_of_safety_pct')}>
+                  Price &amp; Value
+                </th>
+                <th className={`${thCls} text-left`} title="Official 5-pillar rating &amp; CSE sector safety grade">
+                  Rating &amp; Safety
+                </th>
+                <th className={`${thCls} text-left`} title="Entry Timing &amp; Weinstein Stage">
+                  Timing &amp; Stage
+                </th>
+                <th
+                  className={`${thCls} text-left cursor-pointer`}
+                  onClick={() => toggleSort('composite')}
+                  title="Composite 0-100 Score &amp; 5-Pillar Breakdown (V / Q / G / M / L)"
+                >
+                  Score &amp; 5 Pillars
+                </th>
+                <th
+                  className={`${thCls} text-left cursor-pointer`}
+                  onClick={() => toggleSort('rs_rating')}
+                  title="Technical Confluence, RS Rating vs ASPI &amp; 10D Smart Money"
+                >
+                  Smart $ &amp; Tech
+                </th>
+                <th
+                  className={`${thCls} text-right cursor-pointer`}
+                  onClick={() => toggleSort('net_rr_ratio')}
+                  title="Net Risk:Reward after 2.24% CSE round-trip fees"
+                >
+                  Net R:R
+                </th>
+                <th
+                  className={`${thCls} text-center cursor-pointer`}
+                  onClick={() => toggleSort('macro_impact_score')}
+                  title="Sri Lanka Macro &amp; Political Regime Impact"
+                >
+                  Macro
+                </th>
+                <th className={`${thCls} text-right cursor-pointer`} onClick={() => toggleSort('pe')}>
+                  Ratios
+                </th>
+              </tr>
+            )}
+            {screenerTableMode === 'fundamentals' && (
+              <tr>
+                <th className={`${thCls} text-left cursor-pointer`} onClick={() => toggleSort('symbol')}>
+                  Company
+                </th>
+                <th className={`${thCls} text-right cursor-pointer`} onClick={() => toggleSort('price')}>
+                  Price
+                </th>
+                <th className={`${thCls} text-right cursor-pointer`} onClick={() => toggleSort('fair_value')}>
+                  Fair Val &amp; MoS
+                </th>
+                <th className={`${thCls} text-left`}>Rating &amp; Safety</th>
+                <th className={`${thCls} text-right cursor-pointer`} onClick={() => toggleSort('pe')}>
+                  P/E &amp; P/B
+                </th>
+                <th className={`${thCls} text-right cursor-pointer`} onClick={() => toggleSort('dividend_yield')}>
+                  Div Yield
+                </th>
+                <th className={`${thCls} text-right`}>ROIC / ROE</th>
+                <th className={`${thCls} text-right`}>EV/EBIT</th>
+                <th className={`${thCls} text-right`}>FCF Yield &amp; Liq</th>
+              </tr>
+            )}
+            {screenerTableMode === 'trader' && (
+              <tr>
+                <th className={`${thCls} text-left cursor-pointer`} onClick={() => toggleSort('symbol')}>
+                  Company
+                </th>
+                <th className={`${thCls} text-right cursor-pointer`} onClick={() => toggleSort('price')}>
+                  Price
+                </th>
+                <th className={`${thCls} text-left`}>Timing &amp; Stage</th>
+                <th className={`${thCls} text-left`}>Playbooks</th>
+                <th className={`${thCls} text-right cursor-pointer`} onClick={() => toggleSort('rs_rating')}>
+                  RS vs ASPI
+                </th>
+                <th className={`${thCls} text-left`}>Smart $ (10D/RVOL)</th>
+                <th className={`${thCls} text-right`}>52W High &amp; VCP</th>
+                <th className={`${thCls} text-right`}>Stop &amp; Target</th>
+                <th className={`${thCls} text-right cursor-pointer`} onClick={() => toggleSort('net_rr_ratio')}>
+                  Net R:R
+                </th>
+              </tr>
+            )}
+          </thead>
+          <tbody className={`text-[11px] font-mono divide-y ${t.divider}`}>
+            {loading ? (
+              <tr>
+                <td colSpan={colSpanCount} className={`px-4 py-12 text-center ${t.muted}`}>
+                  LOADING SCREENER...
+                </td>
+              </tr>
+            ) : displayedItems.length === 0 ? (
+              <tr>
+                <td colSpan={colSpanCount} className={`px-4 py-12 text-center ${t.muted}`}>
+                  No matching companies. Sync Dashboard or ingest financial reports to populate scores.
+                </td>
+              </tr>
+            ) : (
+              displayedItems.map((r) => {
+                const isExpanded = expandedSymbol === r.symbol;
+                const isFin =
+                  r.sector_model === 'bank' ||
+                  r.sector_model === 'finance_lfc' ||
+                  r.sector_model === 'insurance' ||
+                  r.sector_model === 'bank_finance';
+                const modelLabelMap: Record<string, string> = {
+                  bank: 'CSE Bank (CBSL)',
+                  finance_lfc: 'CSE Finance / LFC (CBSL)',
+                  insurance: 'CSE Insurance (IRCSL)',
+                  telecom_utilities: 'CSE Telecom / Utilities',
+                  real_estate_hotels: 'CSE Real Estate / Hotels',
+                  plantations_fb: 'CSE F&B / Plantations',
+                  capital_goods_general: 'CSE Industrials / General',
+                };
+                const note = r.rating_note || r.rating_cap_reason;
+                const isGenuineCap =
+                  Boolean(note) &&
+                  (note!.startsWith('Capped at') || note!.startsWith('Rating capped')) &&
+                  (r.composite ?? 0) >= 60.0 &&
+                  r.rating === 'Hold';
+                const timing = formatTimingShort(r.action_status);
+                const stageShort = r.market_stage ? r.market_stage.split(' ')[0] + ' ' + (r.market_stage.split(' ')[1] || '') : null;
+                const playbooks = r.playbooks ?? [];
+                const peEff = r.pe ?? (!r.rating_eligible ? r.tv_pe_ttm : null);
+                const pbEff = r.pb ?? (!r.rating_eligible ? r.tv_pb_fq : null);
+                const divEff = r.dividend_yield ?? (!r.rating_eligible ? r.tv_div_yield : null);
+                const displaySignal = r.tech_signal || r.momentum_label;
+                const tags = Array.isArray(r.tech_tags) ? r.tech_tags.slice(0, 3) : [];
+                const pillarItems = [
+                  { k: 'V', v: r.pillars?.valuation?.score },
+                  { k: 'Q', v: r.pillars?.quality?.score },
+                  { k: 'G', v: r.pillars?.growth?.score },
+                  { k: 'M', v: r.pillars?.momentum?.score },
+                  { k: 'L', v: r.pillars?.liquidity?.score },
+                ];
+                return (
+                <Fragment key={r.symbol}>
+                <tr
+                  onClick={() => setExpandedSymbol(isExpanded ? null : r.symbol)}
+                  className={`cursor-pointer transition-colors ${
+                    isExpanded
+                      ? 'bg-blue-50/70 dark:bg-slate-800/75'
+                      : 'hover:bg-blue-50 dark:hover:bg-slate-800/75'
+                  }`}
+                >
+                  {renderCompanyCell(r, isExpanded)}
+
+                  {screenerTableMode === 'overview' && (
+                    <>
+                      <td
+                        className={`${tdCls} text-right`}
+                        title={r.valuation_guard_reason || `Fair Value: ${r.fair_value != null ? r.fair_value.toFixed(2) : '-'}`}
+                      >
+                        <div className={`font-bold ${t.heading}`}>
+                          {r.price != null ? r.price.toFixed(2) : '-'}
+                        </div>
+                        <div className="text-[10px] truncate mt-0.5">
+                          <span className={t.muted}>
+                            {r.fair_value != null ? `FV ${r.fair_value.toFixed(1)}` : 'FV -'}
+                          </span>
+                          {r.margin_of_safety_pct != null && (
+                            <span
+                              className={`ml-1 font-bold ${
+                                r.margin_of_safety_pct >= 0
+                                  ? isDark ? 'text-emerald-400' : 'text-emerald-700'
+                                  : isDark ? 'text-rose-400' : 'text-rose-700'
+                              }`}
+                            >
+                              {r.margin_of_safety_pct > 0 ? '+' : ''}
+                              {r.margin_of_safety_pct.toFixed(1)}%
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      <td className={tdCls} title={note || undefined}>
+                        <div className="flex items-center gap-1 min-w-0">
+                          <span className={`${pillCls} ${getBadgeClass(getRatingBadgeVariant(r.rating), isDark)}`}>
+                            {r.rating}
+                          </span>
+                          {isGenuineCap && (
+                            <span
+                              className={`${pillCls} ${getBadgeClass('amber', isDark)}`}
+                              title={note ?? undefined}
+                            >
+                              Cap
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 mt-1">
+                          {r.safety_grade ? (
+                            <span className={`${pillCls} ${getBadgeClass(getSafetyBadgeVariant(r.safety_grade), isDark)}`}>
+                              {formatSafetyShort(r.safety_grade)}
+                            </span>
+                          ) : (
+                            <span className={`text-[10px] ${t.muted}`}>-</span>
+                          )}
+                          {r.illiquid && (
+                            <span className={`${pillCls} ${getBadgeClass('rose', isDark)}`} title="Illiquid order book">
+                              Illiq
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      <td className={tdCls} title={r.action_reason || undefined}>
+                        <div className="flex items-center gap-1">
+                          <span className={`${pillCls} ${getBadgeClass(timing.variant, isDark)}`}>
+                            {timing.label}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1 mt-1 min-w-0">
+                          {stageShort && (
+                            <span className={`text-[10px] truncate ${t.muted}`} title={r.market_stage || undefined}>
+                              {stageShort}
+                            </span>
+                          )}
+                          {playbooks.length > 0 && (
+                            <span
+                              className={`${pillCls} ${getBadgeClass('blue', isDark)} truncate`}
+                              title={playbooks.join(', ')}
+                            >
+                              {formatPlaybookShort(playbooks[0])}
+                              {playbooks.length > 1 ? ` +${playbooks.length - 1}` : ''}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      <td
+                        className={tdCls}
+                        title={`Val: ${r.pillars?.valuation?.score ?? '-'} | Qual: ${r.pillars?.quality?.score ?? '-'} | Grw: ${r.pillars?.growth?.score ?? '-'} | Mom: ${r.pillars?.momentum?.score ?? '-'} | Liq: ${r.pillars?.liquidity?.score ?? '-'}`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`text-xs font-bold w-8 shrink-0 ${
+                              (r.composite ?? 0) >= 65
+                                ? isDark ? 'text-emerald-400' : 'text-emerald-700'
+                                : (r.composite ?? 0) >= 45
+                                  ? t.heading
+                                  : isDark ? 'text-rose-400' : 'text-rose-700'
+                            }`}
+                          >
+                            {r.composite != null ? r.composite.toFixed(1) : '-'}
+                          </span>
+                          <div className={`flex-1 h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-slate-800' : 'bg-slate-200'}`}>
+                            <div
+                              className={`h-full rounded-full ${
+                                (r.composite ?? 0) >= 65
+                                  ? 'bg-emerald-500'
+                                  : (r.composite ?? 0) >= 45
+                                    ? 'bg-blue-500'
+                                    : 'bg-rose-500'
+                              }`}
+                              style={{ width: `${Math.max(0, Math.min(100, r.composite ?? 0))}%` }}
+                            />
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 mt-1 text-[10px] font-mono">
+                          {pillarItems.map((p) => (
+                            <span
+                              key={p.k}
+                              className={
+                                p.v == null
+                                  ? t.muted
+                                  : p.v >= 70
+                                    ? isDark ? 'text-emerald-400' : 'text-emerald-700'
+                                    : p.v < 45
+                                      ? isDark ? 'text-rose-400' : 'text-rose-700'
+                                      : isDark ? 'text-slate-300' : 'text-slate-600'
+                              }
+                            >
+                              {p.k}{p.v != null ? Math.round(p.v) : '-'}
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+
+                      <td
+                        className={tdCls}
+                        title={`RS vs ASPI 63D: ${r.rs_vs_aspi_63d_pct != null ? `${r.rs_vs_aspi_63d_pct >= 0 ? '+' : ''}${r.rs_vs_aspi_63d_pct.toFixed(1)}%` : '-'} | 10D Accum: ${r.accum_ratio_10d ?? '-'} | ${formatTechTooltip(r)}`}
+                      >
+                        <div className="flex items-center gap-1">
+                          {displaySignal ? (
+                            <span className={`${pillCls} ${getBadgeClass(getTechBadgeVariant(displaySignal), isDark)}`}>
+                              {displaySignal === 'Strong Bullish' ? 'Bull+' : displaySignal === 'Strong Bearish' ? 'Bear+' : displaySignal}
+                            </span>
+                          ) : (
+                            <span className={`text-[10px] ${t.muted}`}>-</span>
+                          )}
+                          {r.rs_rating != null && (
+                            <span
+                              className={`${pillCls} ${getBadgeClass(
+                                r.rs_rating >= 80 ? 'emerald' : r.rs_rating >= 50 ? 'blue' : 'slate',
+                                isDark
+                              )}`}
+                            >
+                              RS {r.rs_rating}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 mt-1">
+                          <span
+                            className={`text-[10px] font-semibold ${
+                              r.smart_money_signal === 'Accumulation'
+                                ? isDark ? 'text-emerald-400' : 'text-emerald-700'
+                                : r.smart_money_signal === 'Distribution'
+                                  ? isDark ? 'text-rose-400' : 'text-rose-700'
+                                  : t.muted
+                            }`}
+                          >
+                            {r.smart_money_signal === 'Accumulation'
+                              ? 'Accum'
+                              : r.smart_money_signal === 'Distribution'
+                                ? 'Dist'
+                                : 'Neutral'}
+                          </span>
+                          {tags.map((tag) => (
+                            <span
+                              key={tag}
+                              className={`px-1 py-0 text-[9px] font-bold uppercase border rounded leading-tight ${techTagClass(tag)}`}
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+
+                      <td
+                        className={`${tdCls} text-right`}
+                        title={`Entry: ${r.entry_zone_low ?? '-'}-${r.entry_zone_high ?? '-'} | Stop: ${r.stop_loss ?? '-'} | Target: ${r.target_price ?? '-'} | 2.24% CSE fee-adjusted`}
+                      >
+                        <div
+                          className={`font-bold ${
+                            r.net_rr_ratio != null && r.net_rr_ratio >= 2.0
+                              ? isDark ? 'text-emerald-400' : 'text-emerald-700'
+                              : r.net_rr_ratio != null && r.net_rr_ratio >= 1.2
+                                ? isDark ? 'text-amber-400' : 'text-amber-700'
+                                : r.net_rr_ratio != null && r.net_rr_ratio > 0
+                                  ? isDark ? 'text-rose-400' : 'text-rose-700'
+                                  : t.muted
+                          }`}
+                        >
+                          {r.net_rr_ratio != null && r.net_rr_ratio > 0 ? `1 : ${r.net_rr_ratio.toFixed(1)}` : '-'}
+                        </div>
+                        <div className={`text-[10px] truncate mt-0.5 ${t.muted}`}>
+                          {r.stop_loss != null && r.target_price != null
+                            ? `SL ${Math.round(r.stop_loss)} · T ${Math.round(r.target_price)}`
+                            : '-'}
+                        </div>
+                      </td>
+
+                      <td className={`${tdCls} text-center`} title={r.macro_drivers || 'Sri Lanka Macro Impact'}>
+                        <div>
+                          <span className={`${pillCls} ${getBadgeClass(getMacroBadgeVariant(r.macro_stance), isDark)}`}>
+                            {formatMacroShort(r.macro_stance)}
+                          </span>
+                        </div>
+                        <div className={`text-[10px] mt-0.5 ${t.muted}`}>
+                          {r.macro_impact_score != null
+                            ? `${r.macro_impact_score >= 0 ? '+' : ''}${Math.round(r.macro_impact_score)}`
+                            : '-'}
+                        </div>
+                      </td>
+
+                      <td className={`${tdCls} text-right`}>
+                        <div className={`text-[11px] truncate ${t.heading}`}>
+                          {peEff != null ? `${Number(peEff).toFixed(1)}x` : '-'}
+                          <span className={`mx-0.5 ${t.muted}`}>/</span>
+                          {pbEff != null ? `${Number(pbEff).toFixed(1)}x` : '-'}
+                        </div>
+                        <div className={`text-[10px] mt-0.5 ${t.muted}`}>
+                          {divEff != null ? `Div ${Number(divEff).toFixed(1)}%` : 'Div -'}
+                        </div>
+                      </td>
+                    </>
+                  )}
+
+                  {screenerTableMode === 'fundamentals' && (
+                    <>
+                      <td className={`${tdCls} text-right font-bold ${t.heading}`}>
+                        {r.price != null ? r.price.toFixed(2) : '-'}
+                      </td>
+                      <td className={`${tdCls} text-right`}>
+                        <div className={`font-bold ${t.heading}`}>
+                          {r.fair_value != null ? r.fair_value.toFixed(2) : '-'}
+                        </div>
+                        <div
+                          className={`text-[10px] font-bold mt-0.5 ${
+                            r.margin_of_safety_pct == null
+                              ? t.muted
+                              : r.margin_of_safety_pct >= 0
+                                ? isDark ? 'text-emerald-400' : 'text-emerald-700'
+                                : isDark ? 'text-rose-400' : 'text-rose-700'
+                          }`}
+                        >
+                          {r.margin_of_safety_pct != null
+                            ? `${r.margin_of_safety_pct > 0 ? '+' : ''}${r.margin_of_safety_pct.toFixed(1)}%`
+                            : '-'}
+                        </div>
+                      </td>
+                      <td className={tdCls} title={note || undefined}>
+                        <div className="flex items-center gap-1">
+                          <span className={`${pillCls} ${getBadgeClass(getRatingBadgeVariant(r.rating), isDark)}`}>
+                            {r.rating}
+                          </span>
+                          {isGenuineCap && (
+                            <span className={`${pillCls} ${getBadgeClass('amber', isDark)}`}>Cap</span>
+                          )}
+                        </div>
+                        <div className="mt-1">
+                          {r.safety_grade ? (
+                            <span className={`${pillCls} ${getBadgeClass(getSafetyBadgeVariant(r.safety_grade), isDark)}`}>
+                              {formatSafetyShort(r.safety_grade)}
+                            </span>
+                          ) : (
+                            <span className={`text-[10px] ${t.muted}`}>-</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className={`${tdCls} text-right`}>
+                        <div className={t.heading}>{peEff != null ? `PE ${Number(peEff).toFixed(2)}x` : 'PE -'}</div>
+                        <div className={`text-[10px] mt-0.5 ${t.muted}`}>
+                          {pbEff != null ? `PB ${Number(pbEff).toFixed(2)}x` : 'PB -'}
+                        </div>
+                      </td>
+                      <td className={`${tdCls} text-right font-semibold ${t.heading}`}>
+                        {divEff != null ? `${Number(divEff).toFixed(2)}%` : '-'}
+                      </td>
+                      <td className={`${tdCls} text-right`}>
+                        <div className={t.heading}>{r.roic != null ? `${r.roic.toFixed(1)}%` : '-'}</div>
+                        <div className={`text-[10px] mt-0.5 ${t.muted}`}>
+                          {r.roe != null ? `ROE ${r.roe.toFixed(1)}%` : 'ROE -'}
+                        </div>
+                      </td>
+                      <td className={`${tdCls} text-right ${t.heading}`}>
+                        {r.ev_ebit != null ? `${r.ev_ebit.toFixed(2)}x` : '-'}
+                      </td>
+                      <td className={`${tdCls} text-right`}>
+                        <div className={t.heading}>{r.fcf_yield != null ? `${r.fcf_yield.toFixed(1)}%` : '-'}</div>
+                        <div className="mt-0.5">
+                          {r.illiquid ? (
+                            <span className={`${pillCls} ${getBadgeClass('rose', isDark)}`}>Illiquid</span>
+                          ) : (
+                            <span className={`text-[10px] ${t.muted}`}>Liquid OK</span>
+                          )}
+                        </div>
+                      </td>
+                    </>
+                  )}
+
+                  {screenerTableMode === 'trader' && (
+                    <>
+                      <td className={`${tdCls} text-right font-bold ${t.heading}`}>
+                        {r.price != null ? r.price.toFixed(2) : '-'}
+                      </td>
+                      <td className={tdCls} title={r.action_reason || undefined}>
+                        <div>
+                          <span className={`${pillCls} ${getBadgeClass(timing.variant, isDark)}`}>
+                            {timing.label}
+                          </span>
+                        </div>
+                        <div className={`text-[10px] truncate mt-0.5 ${t.muted}`}>
+                          {r.market_stage || '-'}
+                        </div>
+                      </td>
+                      <td className={tdCls}>
+                        <div className="flex flex-wrap gap-1">
+                          {playbooks.length > 0 ? (
+                            playbooks.slice(0, 2).map((pb) => (
+                              <span key={pb} className={`${pillCls} ${getBadgeClass('blue', isDark)}`}>
+                                {formatPlaybookShort(pb)}
+                              </span>
+                            ))
+                          ) : (
+                            <span className={`text-[10px] ${t.muted}`}>-</span>
+                          )}
+                          {playbooks.length > 2 && (
+                            <span className={`text-[10px] ${t.muted}`} title={playbooks.join(', ')}>
+                              +{playbooks.length - 2}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className={`${tdCls} text-right`}>
+                        <div>
+                          {r.rs_rating != null ? (
+                            <span
+                              className={`${pillCls} ${getBadgeClass(
+                                r.rs_rating >= 80 ? 'emerald' : r.rs_rating >= 50 ? 'blue' : 'slate',
+                                isDark
+                              )}`}
+                            >
+                              RS {r.rs_rating}
+                            </span>
+                          ) : (
+                            <span className={t.muted}>-</span>
+                          )}
+                        </div>
+                        <div className={`text-[10px] mt-0.5 ${t.muted}`}>
+                          {r.rs_vs_aspi_63d_pct != null
+                            ? `${r.rs_vs_aspi_63d_pct >= 0 ? '+' : ''}${r.rs_vs_aspi_63d_pct.toFixed(1)}%`
+                            : '-'}
+                        </div>
+                      </td>
+                      <td className={tdCls}>
+                        <div>
+                          <span
+                            className={`${pillCls} ${getBadgeClass(
+                              r.smart_money_signal === 'Accumulation'
+                                ? 'emerald'
+                                : r.smart_money_signal === 'Distribution'
+                                  ? 'rose'
+                                  : 'slate',
+                              isDark
+                            )}`}
+                          >
+                            {r.smart_money_signal || 'Neutral'}
+                          </span>
+                        </div>
+                        <div className={`text-[10px] mt-0.5 ${t.muted}`}>
+                          {r.accum_ratio_10d != null ? `${r.accum_ratio_10d.toFixed(2)}x` : '-'} · RVOL{' '}
+                          {r.rvol_20d != null ? `${r.rvol_20d.toFixed(1)}x` : '-'}
+                        </div>
+                      </td>
+                      <td className={`${tdCls} text-right`}>
+                        <div className={t.heading}>
+                          {r.pct_from_52w_high != null ? `${r.pct_from_52w_high.toFixed(1)}%` : '-'}
+                        </div>
+                        <div className={`text-[10px] mt-0.5 ${t.muted}`}>
+                          VCP {r.vcp_tightness != null ? r.vcp_tightness.toFixed(2) : '-'}
+                        </div>
+                      </td>
+                      <td className={`${tdCls} text-right`}>
+                        <div className={isDark ? 'text-rose-400 font-semibold' : 'text-rose-700 font-semibold'}>
+                          {r.stop_loss != null ? `SL ${r.stop_loss.toFixed(2)}` : 'SL -'}
+                        </div>
+                        <div className={isDark ? 'text-emerald-400 text-[10px] font-semibold mt-0.5' : 'text-emerald-700 text-[10px] font-semibold mt-0.5'}>
+                          {r.target_price != null ? `T ${r.target_price.toFixed(2)}` : 'T -'}
+                        </div>
+                      </td>
+                      <td className={`${tdCls} text-right`}>
+                        <div
+                          className={`font-bold ${
+                            r.net_rr_ratio != null && r.net_rr_ratio >= 2.0
+                              ? isDark ? 'text-emerald-400' : 'text-emerald-700'
+                              : r.net_rr_ratio != null && r.net_rr_ratio >= 1.2
+                                ? isDark ? 'text-amber-400' : 'text-amber-700'
+                                : r.net_rr_ratio != null && r.net_rr_ratio > 0
+                                  ? isDark ? 'text-rose-400' : 'text-rose-700'
+                                  : t.muted
+                          }`}
+                        >
+                          {r.net_rr_ratio != null && r.net_rr_ratio > 0 ? `1 : ${r.net_rr_ratio.toFixed(2)}` : '-'}
+                        </div>
+                      </td>
+                    </>
+                  )}
+                </tr>
+                {isExpanded && (
+                  <tr className={isDark ? 'bg-slate-950/70' : 'bg-slate-50'}>
+                    <td colSpan={colSpanCount} className={`px-4 py-3 border-t border-b ${t.border}`}>
+                      <div className="flex flex-wrap items-start justify-between gap-3 mb-2.5">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className={`font-bold ${t.heading}`}>{r.name} ({r.symbol})</span>
+                            <StatusBadge variant="blue">
+                              {modelLabelMap[r.sector_model || ''] || 'CSE Equity'}
+                            </StatusBadge>
+                            <StatusBadge variant={getRatingBadgeVariant(r.rating)}>
+                              {r.rating}
+                            </StatusBadge>
+                            {r.safety_grade && (
+                              <StatusBadge variant={getSafetyBadgeVariant(r.safety_grade)}>
+                                Safety: {r.safety_grade}
+                              </StatusBadge>
+                            )}
+                            {r.report_period_used && (
+                              <StatusBadge variant="slate">{r.report_period_used}</StatusBadge>
+                            )}
+                            {r.extraction_method && (
+                              <StatusBadge variant="slate">{r.extraction_method}</StatusBadge>
+                            )}
+                            {r.stale_filing_warning && (
+                              <>
+                                <StatusBadge variant="amber" title={r.stale_filing_warning}>
+                                  STALE
+                                </StatusBadge>
+                                {staleActionBySymbol[r.symbol]?.status !== 'done' && (
+                                  <button
+                                    type="button"
+                                    disabled={staleActionBySymbol[r.symbol]?.status === 'running'}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleFetchExtractSymbol(r.symbol);
+                                    }}
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 text-[9px] font-bold uppercase rounded disabled:opacity-60 ${t.secondaryBtn}`}
+                                  >
+                                    {staleActionBySymbol[r.symbol]?.status === 'running' ? (
+                                      <RefreshCw size={10} className="animate-spin" />
+                                    ) : (
+                                      <Download size={10} />
+                                    )}
+                                    {staleActionBySymbol[r.symbol]?.status === 'running'
+                                      ? 'Downloading & Extracting...'
+                                      : 'Update Filing'}
+                                  </button>
+                                )}
+                                {staleActionBySymbol[r.symbol] &&
+                                  staleActionBySymbol[r.symbol].status !== 'running' && (
+                                    <span
+                                      className={`text-[10px] font-mono ${
+                                        staleActionBySymbol[r.symbol].status === 'error'
+                                          ? isDark
+                                            ? 'text-rose-400'
+                                            : 'text-rose-700'
+                                          : staleActionBySymbol[r.symbol].status === 'warning'
+                                            ? isDark
+                                              ? 'text-amber-400'
+                                              : 'text-amber-800'
+                                            : isDark
+                                              ? 'text-emerald-400'
+                                              : 'text-emerald-700'
+                                      }`}
+                                    >
+                                      {staleActionBySymbol[r.symbol].message}
+                                    </span>
+                                  )}
+                              </>
+                            )}
+                          </div>
+                          {r.sector_benchmark_note && (
+                            <div className={`text-[11px] ${t.muted}`}>{r.sector_benchmark_note}</div>
+                          )}
+                          {(r.cross_check_warning || r.stale_filing_warning) && (
+                            <div className="flex flex-wrap gap-2 text-[10px]">
+                              {r.cross_check_warning && (
+                                <StatusBadge variant="amber">
+                                  <AlertTriangle size={10} /> {r.cross_check_warning}
+                                </StatusBadge>
+                              )}
+                              {r.stale_filing_warning && (
+                                <StatusBadge variant="amber">
+                                  <AlertTriangle size={10} /> {r.stale_filing_warning}
+                                </StatusBadge>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectSymbol(r.symbol, 'technical');
+                            }}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold uppercase ${t.secondaryBtn}`}
+                          >
+                            <span>Tech Chart</span>
+                            <ExternalLink size={11} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectSymbol(r.symbol, 'signal');
+                            }}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold uppercase ${t.primaryBtn}`}
+                          >
+                            <span>View Full Signal &amp; Charts</span>
+                            <ExternalLink size={11} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className={`${t.subCard} p-3 mb-2.5`}>
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className={`text-[10px] font-bold uppercase tracking-wider ${t.heading}`}>
+                              CSE Trader Execution Card
+                            </span>
+                            {r.action_status && (
+                              <StatusBadge
+                                variant={
+                                  r.action_status === 'BUY NOW (Aligned)'
+                                    ? 'emerald'
+                                    : r.action_status === 'ACCUMULATE (Value Dip)'
+                                      ? 'blue'
+                                      : r.action_status === 'WAIT FOR BREAKOUT'
+                                        ? 'amber'
+                                        : r.action_status === 'TRADER MOMENTUM'
+                                          ? 'purple'
+                                          : r.action_status === 'AVOID / EXIT'
+                                            ? 'rose'
+                                            : 'slate'
+                                }
+                              >
+                                {r.action_status}
+                              </StatusBadge>
+                            )}
+                            {r.market_stage && <StatusBadge variant="slate">{r.market_stage}</StatusBadge>}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {(r.playbooks ?? []).length > 0 ? (
+                              (r.playbooks ?? []).map((pb) => (
+                                <StatusBadge key={pb} variant="blue">
+                                  {pb}
+                                </StatusBadge>
+                              ))
+                            ) : (
+                              <span className={`text-[10px] ${t.muted}`}>No playbook match</span>
+                            )}
+                          </div>
+                        </div>
+                        {r.action_reason && (
+                          <div className={`text-[11px] mb-2 ${t.muted}`}>{r.action_reason}</div>
+                        )}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[11px] font-mono tabular-nums">
+                          <div>
+                            <div className={t.microLabel}>Entry Zone</div>
+                            <div className={`font-bold ${t.heading}`}>
+                              {r.entry_zone_low != null && r.entry_zone_high != null
+                                ? `${r.entry_zone_low.toFixed(2)} - ${r.entry_zone_high.toFixed(2)}`
+                                : '-'}
+                            </div>
+                          </div>
+                          <div>
+                            <div className={t.microLabel}>Stop-Loss (ATR/Swing)</div>
+                            <div className={isDark ? 'font-bold text-rose-400' : 'font-bold text-rose-700'}>
+                              {r.stop_loss != null ? `Rs. ${r.stop_loss.toFixed(2)}` : '-'}
+                            </div>
+                          </div>
+                          <div>
+                            <div className={t.microLabel}>Target Price</div>
+                            <div className={isDark ? 'font-bold text-emerald-400' : 'font-bold text-emerald-700'}>
+                              {r.target_price != null ? `Rs. ${r.target_price.toFixed(2)}` : '-'}
+                            </div>
+                          </div>
+                          <div>
+                            <div className={t.microLabel}>Net R:R (2.24% fees)</div>
+                            <div className={`font-bold ${t.heading}`}>
+                              {r.net_rr_ratio != null && r.net_rr_ratio > 0 ? `1 : ${r.net_rr_ratio.toFixed(2)}` : '-'}
+                            </div>
+                          </div>
+                          <div>
+                            <div className={t.microLabel}>RS vs ASPI (63D)</div>
+                            <div className={`font-bold ${t.heading}`}>
+                              {r.rs_rating != null ? `RS ${r.rs_rating}` : '-'}
+                              {r.rs_vs_aspi_63d_pct != null
+                                ? ` (${r.rs_vs_aspi_63d_pct >= 0 ? '+' : ''}${r.rs_vs_aspi_63d_pct.toFixed(1)}%)`
+                                : ''}
+                            </div>
+                          </div>
+                          <div>
+                            <div className={t.microLabel}>10D Accum Ratio</div>
+                            <div className={`font-bold ${t.heading}`}>
+                              {r.accum_ratio_10d != null ? `${r.accum_ratio_10d.toFixed(2)}x` : '-'}
+                            </div>
+                          </div>
+                          <div>
+                            <div className={t.microLabel}>52W High Prox</div>
+                            <div className={`font-bold ${t.heading}`}>
+                              {r.pct_from_52w_high != null ? `${r.pct_from_52w_high.toFixed(1)}%` : '-'}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className={`text-[10px] font-bold uppercase mr-1 ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>Green Flags:</span>
+                          {r.green_flags && r.green_flags.length > 0 ? (
+                            r.green_flags.map((gf) => (
+                              <StatusBadge key={gf} variant="emerald">+ {gf}</StatusBadge>
+                            ))
+                          ) : (
+                            <span className={`text-[10px] ${t.muted}`}>None</span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className={`text-[10px] font-bold uppercase mr-1 ${isDark ? 'text-rose-400' : 'text-rose-700'}`}>Red Flags:</span>
+                          {r.red_flags && r.red_flags.length > 0 ? (
+                            r.red_flags.map((rf) => (
+                              <StatusBadge key={rf} variant="rose">! {rf}</StatusBadge>
+                            ))
+                          ) : (
+                            <span className={`text-[10px] ${t.muted}`}>None</span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className={`grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-11 gap-2 text-[10px] pt-2 border-t ${t.border}`}>
+                        <div><span className={`block ${t.muted}`}>Parent P/B</span><strong>{(r.parent_pb ?? r.pb) != null ? `${(r.parent_pb ?? r.pb)!.toFixed(2)}x` : '-'}</strong></div>
+                        <div><span className={`block ${t.muted}`}>ROE</span><strong>{(r.roe ?? r.tv_roe) != null ? `${(r.roe ?? r.tv_roe)!.toFixed(1)}%` : '-'}</strong></div>
+                        <div><span className={`block ${t.muted}`}>Div %</span><strong>{(r.dividend_yield ?? r.tv_div_yield) != null ? `${(r.dividend_yield ?? r.tv_div_yield)!.toFixed(2)}%` : '-'}</strong></div>
+                        <div><span className={`block ${t.muted}`}>Cash Conv</span><strong>{r.cash_conversion != null ? `${r.cash_conversion.toFixed(2)}x` : '-'}</strong></div>
+                        {!isFin && (
+                          <>
+                            <div><span className={`block ${t.muted}`}>ROIC</span><strong>{r.roic != null ? `${r.roic.toFixed(1)}%` : '-'}</strong></div>
+                            <div><span className={`block ${t.muted}`}>ROCE</span><strong>{r.roce != null ? `${r.roce.toFixed(1)}%` : '-'}</strong></div>
+                            <div><span className={`block ${t.muted}`}>EV/EBIT</span><strong>{r.ev_ebit != null ? `${r.ev_ebit.toFixed(1)}x` : '-'}</strong></div>
+                            <div><span className={`block ${t.muted}`}>EV/EBITDA</span><strong>{r.ev_ebitda != null ? `${r.ev_ebitda.toFixed(1)}x` : '-'}</strong></div>
+                            <div><span className={`block ${t.muted}`}>FCF Yield</span><strong>{r.fcf_yield != null ? `${r.fcf_yield.toFixed(1)}%` : '-'}</strong></div>
+                            <div><span className={`block ${t.muted}`}>Int Cov</span><strong>{r.interest_coverage != null ? `${r.interest_coverage.toFixed(1)}x` : '-'}</strong></div>
+                            <div><span className={`block ${t.muted}`}>Z&apos;&apos; / F-Score</span><strong>{r.altman_z2 != null ? r.altman_z2.toFixed(2) : '-'} / {r.piotroski_f != null ? `${r.piotroski_f}/9` : '-'}</strong></div>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+      </>
+        );
+      })()}
+      </>
+      )}
+    </PageShell>
+  );
+}

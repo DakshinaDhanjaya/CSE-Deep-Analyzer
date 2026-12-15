@@ -1,0 +1,1128 @@
+export type UnitsSource = 'extracted' | 'auto' | 'manual' | 'legacy_unverified';
+export type UnitMultiplier = 1 | 1000 | 1000000;
+export type BenchmarkBasis = 'sector' | 'market' | 'absolute';
+export type CalibrationBasis = 'fixed' | 'percentile';
+
+export interface Company {
+  symbol: string;
+  name: string;
+  sector: string;
+  isin?: string | null;
+  last_synced_at?: string | null;
+}
+
+export interface FinancialData {
+  _id?: string;
+  company_symbol: string;
+  fiscal_year: number;
+  period_type: string;
+  reporting_level: string;
+  units?: string;
+  units_multiplier?: number;
+  units_source?: UnitsSource;
+  unit_check_json?: string | null;
+  needs_unit_confirmation?: boolean;
+  period_end_date?: string | null;
+  months_covered?: number | null;
+  fiscal_year_end_month?: number | null;
+  is_future_period?: boolean;
+  validation_issues?: string[];
+  total_revenue?: number;
+  cost_of_sales?: number;
+  gross_profit?: number;
+  results_from_operating_activities?: number;
+  ebit?: number;
+  interest_expense?: number;
+  profit_before_tax?: number;
+  net_profit?: number;
+  profit_attributable_to_parent?: number;
+  eps_basic?: number;
+  eps_diluted?: number;
+  dps?: number;
+  dividends_per_share?: number;
+  shares_outstanding?: number;
+  total_assets?: number;
+  total_current_assets?: number;
+  total_equity?: number;
+  retained_earnings?: number;
+  total_current_liabilities?: number;
+  total_non_current_liabilities?: number;
+  long_term_debt?: number;
+  total_liabilities?: number;
+  operating_cash_flow?: number;
+  investing_cash_flow?: number;
+  financing_cash_flow?: number;
+  capex?: number;
+  free_cash_flow?: number;
+  cash_at_end?: number;
+  net_asset_value_per_share?: number;
+  net_interest_income?: number;
+  npl_ratio?: number;
+  capital_adequacy_ratio?: number;
+  raw_text_used?: string;
+  extraction_status?: string | null;
+  needs_review: boolean;
+}
+
+export type PerformanceProfile = 'eco' | 'balanced' | 'max';
+
+export interface SystemHardwareInfo {
+  cpu_logical: number;
+  cpu_physical: number;
+  total_ram_gb: number;
+  free_ram_gb: number;
+  free_ram_pct: number;
+  has_gpu: boolean;
+  gpu_name?: string | null;
+  vram_total_mb?: number | null;
+}
+
+export interface SystemProfileOption {
+  profile: PerformanceProfile;
+  label: string;
+  parse_workers: number;
+  min_free_ram_pct: number;
+  low_priority: boolean;
+  description: string;
+}
+
+export interface SystemStorageInfo {
+  data_dir: string;
+  db_path: string;
+  db_size_bytes: number;
+  db_size_mb: number;
+  pdfs_dir: string;
+  pdfs_count: number;
+  pdfs_size_bytes: number;
+  pdfs_size_mb: number;
+  backups_dir: string;
+  backups_count: number;
+  free_disk_gb: number;
+  free_disk_mb: number;
+}
+
+export interface SystemStatusResponse {
+  hardware: SystemHardwareInfo;
+  performance_profile: PerformanceProfile;
+  parse_workers: number;
+  offline_mode: boolean;
+  profiles: SystemProfileOption[];
+  storage: SystemStorageInfo;
+}
+
+export interface ExtractedReport {
+  group?: Partial<FinancialData>;
+  company?: Partial<FinancialData>;
+}
+
+export type Rating =
+  | 'Strong Buy'
+  | 'Buy'
+  | 'Hold'
+  | 'Sell'
+  | 'Strong Sell'
+  | 'Insufficient data';
+
+export type ConfidenceLevel = 'High' | 'Medium' | 'Low';
+export type PillarKey = 'valuation' | 'quality' | 'growth' | 'momentum' | 'liquidity';
+export type PillarRole = 'fundamental' | 'market' | 'risk_modifier';
+export type MomentumLabel = 'Positive' | 'Neutral' | 'Negative';
+
+export interface TechDimensionStatus {
+  score: number | null;
+  status: string;
+}
+
+export interface TechBreakdown {
+  trend: TechDimensionStatus;
+  momentum: TechDimensionStatus;
+  volatility: TechDimensionStatus;
+  volume: TechDimensionStatus;
+  rsi_14: number | null;
+  macd_hist: number | null;
+  ema_50: number | null;
+  ema_200: number | null;
+  atr_pct: number | null;
+  as_of_date: string | null;
+}
+
+export interface TechConfluence {
+  tech_score: number | null;
+  tech_signal: string | null;
+  tech_tags: string[];
+  tech_breakdown: TechBreakdown | null;
+}
+
+export interface PillarScore {
+  key: PillarKey;
+  label: string;
+  role?: PillarRole;
+  score: number | null;
+  raw_score?: number | null;
+  weight: number;
+  effective_weight: number;
+  usable_count?: number;
+  total_count?: number;
+  coverage?: number;
+  coverage_weight?: number;
+  anchor_present?: boolean;
+  metrics: Record<string, number | string | null>;
+}
+
+export interface ScoreDriver {
+  pillar: PillarKey;
+  label: string;
+  impact: number;
+  detail: string;
+}
+
+export interface CalibrationRecord {
+  active_basis: CalibrationBasis;
+  cutoffs: {
+    strong_buy: number;
+    buy: number;
+    hold: number;
+    sell: number;
+  };
+  distribution: Record<Rating, number>;
+  computed_at: string | null;
+}
+
+export interface ScoreRecord {
+  symbol: string;
+  composite: number | null;
+  rating: Rating;
+  confidence: ConfidenceLevel;
+  pillars: Record<PillarKey, PillarScore>;
+  drivers: {
+    positive: ScoreDriver[];
+    negative: ScoreDriver[];
+    metrics: Record<string, number | null>;
+    overrides: string[];
+    data_as_of: string | null;
+    benchmark_basis?: BenchmarkBasis;
+    calibration_basis?: CalibrationBasis;
+    pre_override_rating?: Rating;
+    rating_eligible?: boolean;
+    ineligibility_reason?: string | null;
+    technical_only?: boolean;
+    momentum_label?: MomentumLabel | null;
+    liquidity_penalty?: number;
+    safety_grade?: 'Safe' | 'Moderate' | 'Caution' | 'High Risk' | null;
+    red_flags?: string[];
+    green_flags?: string[];
+    sector_model?:
+      | 'bank'
+      | 'finance_lfc'
+      | 'insurance'
+      | 'telecom_utilities'
+      | 'real_estate_hotels'
+      | 'plantations_fb'
+      | 'capital_goods_general'
+      | 'non_financial'
+      | 'bank_finance'
+      | null;
+    sector_benchmark_note?: string | null;
+  cross_check_warning?: string | null;
+  stale_filing_warning?: string | null;
+  extraction_method?: string | null;
+  report_period_used?: string | null;
+    completeness?: {
+      non_null_pillars: number;
+      total_pillars: number;
+      usable_metrics: number;
+      total_metrics: number;
+      avg_coverage: number;
+    };
+  };
+  flags: string[];
+  report_period_used: string | null;
+  macro_impact_score?: number | null;
+  macro_stance?: string | null;
+  macro_drivers?: string | null;
+  rs_rating?: number | null;
+  rs_vs_aspi_63d_pct?: number | null;
+  rvol_20d?: number | null;
+  accum_ratio_10d?: number | null;
+  smart_money_signal?: string | null;
+  market_stage?: string | null;
+  pct_from_52w_high?: number | null;
+  vcp_tightness?: number | null;
+  action_status?: string | null;
+  action_reason?: string | null;
+  playbooks?: string[];
+  entry_zone_low?: number | null;
+  entry_zone_high?: number | null;
+  stop_loss?: number | null;
+  target_price?: number | null;
+  net_rr_ratio?: number | null;
+  net_upside_pct?: number | null;
+  net_risk_pct?: number | null;
+  computed_at: string;
+}
+
+export interface TraderRadarSummary {
+  rs_rating: number | null;
+  rs_vs_aspi_63d_pct: number | null;
+  rvol_20d: number | null;
+  accum_ratio_10d: number | null;
+  smart_money_signal: string | null;
+  market_stage: string | null;
+  pct_from_52w_high: number | null;
+  vcp_tightness: number | null;
+  action_status: string | null;
+  action_reason: string | null;
+  playbooks: string[];
+  entry_zone_low: number | null;
+  entry_zone_high: number | null;
+  stop_loss: number | null;
+  target_price: number | null;
+  net_rr_ratio: number | null;
+  net_upside_pct: number | null;
+  net_risk_pct: number | null;
+}
+
+export interface ScoreExplanation {
+  summary: string;
+  pillar_notes: string[];
+  risks: string[];
+  generated_at: string;
+}
+
+export interface AnnouncementItem {
+  id: string;
+  symbol: string;
+  published_at: string;
+  title: string;
+  category: string;
+}
+
+export interface ScreenerRow {
+  symbol: string;
+  name: string;
+  sector: string;
+  data_source?: 'db' | 'tv_estimate' | 'none' | string;
+  price: number | null;
+  price_date: string | null;
+  composite: number | null;
+  rating: Rating;
+  rating_note?: string | null;
+  rating_eligible: boolean;
+  ineligibility_reason: string | null;
+  technical_only: boolean;
+  momentum_label: MomentumLabel | null;
+  tech_score?: number | null;
+  tech_signal?: string | null;
+  tech_tags?: string[];
+  tech_breakdown?: TechBreakdown | null;
+  liquidity_penalty: number;
+  confidence: ConfidenceLevel;
+  pillars: Record<PillarKey, PillarScore> | null;
+  pe: number | null;
+  pb: number | null;
+  parent_pb?: number | null;
+  roe?: number | null;
+  debt_equity?: number | null;
+  dividend_yield: number | null;
+  roic?: number | null;
+  roce?: number | null;
+  ev_ebit?: number | null;
+  ev_ebitda?: number | null;
+  fcf_yield?: number | null;
+  altman_z2?: number | null;
+  piotroski_f?: number | null;
+  interest_coverage?: number | null;
+  net_debt_ebitda?: number | null;
+  cash_conversion?: number | null;
+  sloan_accrual?: number | null;
+  paper_profit_ratio?: number | null;
+  safety_grade?: 'Safe' | 'Moderate' | 'Caution' | 'High Risk' | null;
+  red_flags?: string[];
+  green_flags?: string[];
+  sector_model?:
+    | 'bank'
+    | 'finance_lfc'
+    | 'insurance'
+    | 'telecom_utilities'
+    | 'real_estate_hotels'
+    | 'plantations_fb'
+    | 'capital_goods_general'
+    | 'non_financial'
+    | 'bank_finance'
+    | null;
+  sector_benchmark_note?: string | null;
+  cross_check_warning?: string | null;
+  stale_filing_warning?: string | null;
+  extraction_method?: string | null;
+  report_period_used?: string | null;
+  tv_pe_ttm?: number | null;
+  tv_pb_fq?: number | null;
+  tv_roe?: number | null;
+  tv_debt_to_equity?: number | null;
+  tv_div_yield?: number | null;
+  tv_val?: number | null;
+  tv_qual?: number | null;
+  tv_grw?: number | null;
+  tv_score?: number | null;
+  tv_rating?: Rating | null;
+  conviction?: 'High' | 'Medium' | 'Low' | 'Caution';
+  risk_flags?: string[];
+  factor_breakdown?: {
+    magic_value: number | null;
+    capital_efficiency: number | null;
+    solvency: number | null;
+    trend: number | null;
+  };
+  fair_value?: number | null;
+  fair_value_source?: 'DB' | 'TV Est.' | 'Mixed' | null;
+  margin_of_safety_pct?: number | null;
+  upside_pct?: number | null;
+  valuation_status?: 'Undervalued' | 'Fairly Valued' | 'Overvalued' | 'N/A';
+  valuation_models?: {
+    graham: ValuationModelEstimate;
+    ncavps: ValuationModelEstimate;
+    lynch: ValuationModelEstimate;
+    ddm: ValuationModelEstimate;
+  };
+  stop_loss_atr?: number | null;
+  risk_per_share?: number | null;
+  atr_14?: number | null;
+  illiquid: boolean;
+  flags: string[];
+  computed_at: string | null;
+  overall_risk_level?: 'clean' | 'watch' | 'high_risk' | null;
+  red_flag_count?: number;
+  has_material_one_off?: boolean;
+  qual_summary_short?: string | null;
+  used_core_earnings?: boolean;
+  core_pe?: number | null;
+  valuation_confidence?: string;
+  valuation_guard_reason?: string | null;
+  macro_impact_score?: number | null;
+  macro_stance?: string | null;
+  macro_return_adj_pct?: number | null;
+  macro_drivers?: string | null;
+  rs_rating?: number | null;
+  rs_vs_aspi_63d_pct?: number | null;
+  rvol_20d?: number | null;
+  accum_ratio_10d?: number | null;
+  smart_money_signal?: string | null;
+  market_stage?: string | null;
+  pct_from_52w_high?: number | null;
+  vcp_tightness?: number | null;
+  action_status?: string | null;
+  action_reason?: string | null;
+  playbooks?: string[];
+  entry_zone_low?: number | null;
+  entry_zone_high?: number | null;
+  stop_loss?: number | null;
+  target_price?: number | null;
+  net_rr_ratio?: number | null;
+  net_upside_pct?: number | null;
+  net_risk_pct?: number | null;
+}
+
+export interface QualitativeOneOffItem {
+  category: string;
+  description: string;
+  amount_lkr: number | null;
+  direction: 'gain' | 'loss';
+  page: number | null;
+  quote: string;
+}
+
+export interface QualitativeRedFlagItem {
+  severity: 'high' | 'medium' | 'low';
+  category: string;
+  summary: string;
+  page: number | null;
+  quote: string;
+}
+
+export interface QualitativeCatalystItem {
+  summary: string;
+  page: number | null;
+  quote: string;
+}
+
+export interface QualitativeScanResponse {
+  ticker: string;
+  scan: {
+    id: number;
+    report_id: string;
+    ticker: string;
+    scanned_at: string;
+    provider_model: string | null;
+    status: 'completed' | 'failed';
+    error_message: string | null;
+    one_off_items: QualitativeOneOffItem[];
+    total_one_off_net_lkr: number | null;
+    red_flags: QualitativeRedFlagItem[];
+    catalysts: QualitativeCatalystItem[];
+    overall_risk_level: 'clean' | 'watch' | 'high_risk';
+    summary_short: string | null;
+  } | null;
+  normalized: {
+    reported_net_profit: number | null;
+    normalized_net_profit: number | null;
+    one_off_impact_pct: number | null;
+    has_material_one_off: boolean;
+    reported_pe: number | null;
+    normalized_pe: number | null;
+  };
+}
+
+export interface ValuationModelEstimate {
+  value: number | null;
+  source: 'DB' | 'TV Est.' | null;
+}
+
+export interface FairValueSummary {
+  fair_value: number | null;
+  fair_value_source: 'DB' | 'TV Est.' | 'Mixed' | null;
+  margin_of_safety_pct: number | null;
+  upside_pct: number | null;
+  valuation_status: 'Undervalued' | 'Fairly Valued' | 'Overvalued' | 'N/A';
+  valuation_models: {
+    graham: ValuationModelEstimate;
+    ncavps: ValuationModelEstimate;
+    lynch: ValuationModelEstimate;
+    ddm: ValuationModelEstimate;
+  };
+  implied_eps?: number | null;
+  implied_eps_source?: 'DB' | 'TV Est.' | null;
+  implied_bvps?: number | null;
+  implied_bvps_source?: 'DB' | 'TV Est.' | null;
+  stop_loss_atr: number | null;
+  risk_per_share: number | null;
+  atr_14: number | null;
+  used_core_earnings?: boolean;
+  core_net_profit?: number | null;
+  core_pe?: number | null;
+  valuation_confidence?: string;
+  valuation_guard_reason?: string | null;
+  macro_impact_score?: number | null;
+  macro_stance?: string | null;
+  macro_return_adj_pct?: number | null;
+  macro_drivers?: string | null;
+  rs_rating?: number | null;
+  rs_vs_aspi_63d_pct?: number | null;
+  rvol_20d?: number | null;
+  accum_ratio_10d?: number | null;
+  smart_money_signal?: string | null;
+  market_stage?: string | null;
+  pct_from_52w_high?: number | null;
+  vcp_tightness?: number | null;
+  action_status?: string | null;
+  action_reason?: string | null;
+  playbooks?: string[];
+  entry_zone_low?: number | null;
+  entry_zone_high?: number | null;
+  stop_loss?: number | null;
+  target_price?: number | null;
+  net_rr_ratio?: number | null;
+  net_upside_pct?: number | null;
+  net_risk_pct?: number | null;
+}
+
+export interface TvSignalReference {
+  tv_pe_ttm: number | null;
+  tv_pb_fq: number | null;
+  tv_roe: number | null;
+  tv_roa: number | null;
+  tv_eps_ttm: number | null;
+  tv_debt_to_equity: number | null;
+  tv_div_yield: number | null;
+  tv_val: number | null;
+  tv_qual: number | null;
+  tv_grw: number | null;
+  tv_score: number | null;
+  tv_rating: Rating | null;
+  conviction: 'High' | 'Medium' | 'Low' | 'Caution' | null;
+  risk_flags: string[];
+}
+
+export interface AppSettings {
+  risk_free_rate: number;
+  market_risk_premium: number;
+  transaction_cost_pct: number;
+  min_pillar_metrics: number;
+  shrinkage_full_coverage: number;
+  pillar_weights: Record<PillarKey, number>;
+  ingestion_delay_ms?: number;
+  ingestion_daily_cap?: number;
+  stale_filing_warn_days?: number;
+  stale_filing_cap_days?: number;
+  tv_divergence_threshold_pct?: number;
+}
+
+export interface ApiKeyPoolItem {
+  id: number;
+  provider: 'gemini' | 'groq' | 'openrouter';
+  label: string;
+  masked_key: string;
+  model: string;
+  enabled: boolean;
+  priority: number;
+  daily_request_limit: number;
+  rpm_limit: number;
+  requests_today: number;
+  tokens_today: number;
+  remaining_requests_header: number | null;
+  remaining_tokens_header: number | null;
+  limit_requests_header: number | null;
+  limit_tokens_header: number | null;
+  cooldown_until: string | null;
+  last_status: string;
+  last_error: string | null;
+  last_used_at: string | null;
+}
+
+export interface AiControlSettings {
+  rotation_mode: 'exhaust_first' | 'round_robin';
+  provider_order: string[];
+  smart_vision_routing: boolean;
+  multimodal_enabled: boolean;
+  max_pages: number;
+  request_delay_sec: number;
+  retry_failed_with_stronger_model: boolean;
+  auto_recompute_after_batch: boolean;
+  concurrency?: number;
+}
+
+export interface VerificationSummary {
+  total_reports: number;
+  goal_80_remaining: number;
+  complete: {
+    count: number;
+    pct: number;
+    methods: Record<string, number>;
+    has_fcf_and_debt: number;
+  };
+  partial: {
+    count: number;
+    pct: number;
+    missing_1_2_fields: number;
+    math_or_unit_only: number;
+  };
+  unverified: {
+    count: number;
+    pct: number;
+    statement_not_found: number;
+    scanned: number;
+    ai_gate_failed: number;
+    other: number;
+  };
+}
+
+export interface VerificationReportItem {
+  id: string;
+  symbol: string;
+  fiscal_year: number;
+  period: string;
+  level: string;
+  pdf_path: string | null;
+  extraction_status: string;
+  bucket: 'complete' | 'partial' | 'unverified';
+  core_fields_count: number;
+  extraction_method: string;
+  error_codes: string[];
+  ai_gate_reason: string | null;
+  last_attempted_at: string | null;
+}
+
+export interface IngestionJobItem {
+  id: string;
+  symbol: string;
+  report_path: string;
+  report_type: 'Annual' | 'Quarterly';
+  file_text: string | null;
+  fiscal_year_hint: number | null;
+  period_hint: string | null;
+  priority: number;
+  status: 'pending' | 'running' | 'done' | 'failed';
+  attempts: number;
+  error: string | null;
+  updated_at: string;
+}
+
+export interface CompanyCoverageRow {
+  symbol: string;
+  name: string;
+  sector: string;
+  is_sp_sl20: boolean;
+  market_cap: number | null;
+  annual_reports_saved: number;
+  quarterly_reports_saved: number;
+  ttm_available: boolean;
+  units_confirmed_count: number;
+  valid_reports_count: number;
+  needs_review_count: number;
+  rating_eligible: boolean;
+  technical_only: boolean;
+  rating: Rating;
+  momentum_label: MomentumLabel | null;
+}
+
+export interface IngestionStatusResponse {
+  worker: {
+    state: 'idle' | 'running' | 'paused';
+    paused_reason: string | null;
+    current_symbol: string | null;
+    current_report_type: string | null;
+  };
+  queue_counts: {
+    pending: number;
+    running: number;
+    done: number;
+    failed: number;
+    total: number;
+  };
+  daily_usage: {
+    date: string;
+    requests_count: number;
+    daily_cap: number;
+    delay_ms: number;
+  };
+  summary: {
+    total_companies: number;
+    annual_reports_saved: number;
+    quarterly_reports_saved: number;
+    ttm_available_companies: number;
+    units_confirmed_reports: number;
+    rating_eligible_companies: number;
+    technical_only_companies: number;
+  };
+  coverage: CompanyCoverageRow[];
+  failed_jobs: IngestionJobItem[];
+}
+
+export interface HoldingItem {
+  id: string;
+  symbol: string;
+  name: string;
+  sector: string;
+  quantity: number;
+  buy_price: number;
+  buy_date: string;
+  current_price: number;
+  cost_basis: number;
+  market_value: number;
+  pnl: number;
+  pnl_pct: number;
+  last_seen_rating: string | null;
+  current_rating: Rating;
+  composite: number | null;
+  rating_changed: boolean;
+  macro_impact_score?: number | null;
+  macro_stance?: string | null;
+  macro_drivers?: string | null;
+}
+
+export interface WatchlistItem {
+  symbol: string;
+  name: string;
+  sector: string;
+  added_at: string;
+  current_price: number | null;
+  current_rating: Rating;
+  composite: number | null;
+  macro_impact_score?: number | null;
+  macro_stance?: string | null;
+  macro_drivers?: string | null;
+}
+
+export interface PortfolioAlert {
+  holding_id: string;
+  symbol: string;
+  previous_rating: string | null;
+  current_rating: Rating;
+}
+
+export interface BacktestResult {
+  symbol: string;
+  strategy: string;
+  start_date: string;
+  end_date: string;
+  total_return: number;
+  cagr: number;
+  max_drawdown: number;
+  sharpe: number;
+  win_rate: number;
+  num_trades: number;
+  buy_hold_return: number;
+  aspi_return: number | null;
+    equity_curve: Array<{
+    date: string;
+    strategy_equity: number;
+    buy_hold_equity: number;
+    aspi_equity: number | null;
+  }>;
+  note: string;
+}
+
+export type DownloaderWhoMode = 'companies' | 'sectors' | 'spsl20' | 'all';
+export type DownloaderWhatMode = 'annual' | 'quarterly' | 'both';
+export type DownloaderRangeMode = 'latest' | 'last_n_years' | 'fy_range' | 'date_range';
+export type DownloadActionMode = 'download_only' | 'download_and_extract';
+
+export interface DownloaderCompanyOption {
+  symbol: string;
+  name: string;
+  sector: string;
+  canonical_sector: string;
+  is_sp_sl20: boolean;
+  market_cap: number | null;
+  fiscal_year_end_month: number | null;
+}
+
+export interface DownloaderSectorOption {
+  name: string;
+  company_count: number;
+  raw_sectors: string[];
+  symbols: string[];
+}
+
+export interface DownloaderLookupResponse {
+  companies: DownloaderCompanyOption[];
+  sectors: DownloaderSectorOption[];
+  sp_sl20_count: number;
+  total_companies: number;
+}
+
+export interface DownloadScopeConfig {
+  who_mode: DownloaderWhoMode;
+  symbols: string[];
+  sectors: string[];
+  what: DownloaderWhatMode;
+  include_amended: boolean;
+  range_mode: DownloaderRangeMode;
+  last_n_years: number;
+  fy_from: number | null;
+  fy_to: number | null;
+  date_from: string | null;
+  date_to: string | null;
+  action_mode: DownloadActionMode;
+  throttle_ms: number;
+}
+
+export interface DownloadPreviewItem {
+  key: string;
+  symbol: string;
+  company_name: string;
+  canonical_sector: string;
+  report_path: string;
+  file_text: string;
+  report_type: 'Annual' | 'Quarterly';
+  is_amended: boolean;
+  fiscal_year: number | null;
+  fiscal_period: string | null;
+  fiscal_period_label: string;
+  period_end_date: string | null;
+  filed_date: string | null;
+  already_downloaded: boolean;
+  existing_path: string | null;
+  target_path: string;
+  fye_month: number;
+}
+
+export interface DownloadScanState {
+  scan_id: string | null;
+  status: 'scanning' | 'completed' | 'failed';
+  scanned: number;
+  total: number;
+  current_symbol: string | null;
+  progress_label: string;
+  companies_matched: number;
+  items: DownloadPreviewItem[];
+  summary: {
+    total_files: number;
+    new_files: number;
+    already_downloaded_count: number;
+    estimated_seconds: number;
+    throttle_ms: number;
+    free_disk_bytes: number;
+    free_disk_mb: number;
+    free_disk_gb: number;
+    low_disk_warning: boolean;
+  } | null;
+  error: string | null;
+}
+
+export interface DownloadJobRecord {
+  id: string;
+  mode: DownloadActionMode;
+  status: 'pending' | 'running' | 'paused' | 'cancelled' | 'completed' | 'completed_with_errors';
+  throttle_ms: number;
+  total_items: number;
+  completed_items: number;
+  skipped_items: number;
+  failed_items: number;
+  preset_id: string | null;
+  logs: string[];
+  created_at: string;
+  updated_at: string;
+  finished_at: string | null;
+}
+
+export interface DownloadItemRecord {
+  id: string;
+  job_id: string;
+  symbol: string;
+  company_name: string;
+  report_path: string;
+  file_text: string | null;
+  report_type: 'Annual' | 'Quarterly';
+  is_amended: number;
+  fiscal_year: number | null;
+  fiscal_period: string | null;
+  period_end_date: string | null;
+  filed_date: string | null;
+  target_path: string | null;
+  content_hash: string | null;
+  file_size_bytes: number | null;
+  deduped_from_path: string | null;
+  status: 'pending' | 'downloading' | 'extracting' | 'done' | 'skipped' | 'failed' | 'cancelled';
+  extraction_status: string | null;
+  error: string | null;
+  attempts: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DownloadCompanyProgress {
+  symbol: string;
+  company_name: string;
+  total: number;
+  done: number;
+  skipped: number;
+  failed: number;
+  pending: number;
+}
+
+export interface DownloadJobDetail {
+  job: DownloadJobRecord;
+  items: DownloadItemRecord[];
+  per_company: DownloadCompanyProgress[];
+}
+
+export interface DownloadPresetRecord {
+  id: string;
+  name: string;
+  config: DownloadScopeConfig;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DownloadedFileRecord {
+  id: string;
+  symbol: string;
+  report_path: string;
+  report_type: 'Annual' | 'Quarterly';
+  is_amended: number;
+  fiscal_year: number | null;
+  fiscal_period: string | null;
+  period_end_date: string | null;
+  filed_date: string | null;
+  local_path: string;
+  content_hash: string;
+  file_size_bytes: number;
+  original_filename?: string | null;
+  source_url?: string | null;
+  sha256?: string | null;
+  created_at: string;
+}
+
+export interface LibraryFileEntry {
+  id: string;
+  symbol: string;
+  filename: string;
+  original_filename: string;
+  report_type: 'Annual' | 'Quarterly';
+  fiscal_year: number | null;
+  fiscal_period: string | null;
+  period_end_date: string | null;
+  file_size_bytes: number;
+  sha256: string;
+  local_path: string;
+  source_url: string;
+  extraction_status: string | null;
+}
+
+export interface LibraryYearGroup {
+  fiscal_year_label: string;
+  files: LibraryFileEntry[];
+}
+
+export interface LibraryCompanyGroup {
+  symbol: string;
+  company_name: string;
+  file_count: number;
+  years: LibraryYearGroup[];
+}
+
+export interface LibraryTreeResponse {
+  companies: LibraryCompanyGroup[];
+  total_files: number;
+  total_size_bytes: number;
+}
+
+export interface ReorganizePlanEntry {
+  current_path: string;
+  current_name: string;
+  new_path: string | null;
+  new_name: string;
+  symbol: string | null;
+  report_type: string | null;
+  period_end_date: string | null;
+  how_identified: string;
+  action: string;
+}
+
+export interface ReorganizePlanResponse {
+  entries: ReorganizePlanEntry[];
+  summary: {
+    total_scanned: number;
+    to_move: number;
+    to_deduplicate: number;
+    conflicts: number;
+    already_organized: number;
+    unidentified: string[];
+  };
+}
+
+export interface LearningCardStats {
+  pending_groups: number;
+  pending_blocking_groups: number;
+  active_learned_aliases: number;
+  learned_by_scope: {
+    company: number;
+    sector: number;
+    global: number;
+  };
+  revoked_aliases: number;
+  layout_memory_templates: number;
+  layout_memory_reuses: number;
+  auto_verified_reports: number;
+  needs_review_reports: number;
+}
+
+export interface LabelHint {
+  field_name: string;
+  score: number;
+  matched_alias: string;
+}
+
+export interface UnmappedLabelGroup {
+  label: string;
+  normalized_label: string;
+  statement_type: string;
+  section: string | null;
+  occurrences: number;
+  blocks_required_field: boolean;
+  blocks_count: number;
+  symbols: string[];
+  report_ids: string[];
+  pages: number[];
+  nearby_context: string[];
+  status: string;
+  hints: LabelHint[];
+  is_per_share_or_note: boolean;
+  default_sector_profile: string;
+  review_reason?: 'ambiguous_match' | 'low_confidence' | 'missing_core_field';
+  company_name?: string;
+  period_label?: string;
+}
+
+export interface CanonicalFieldOption {
+  field_name: string;
+  statement_type: string;
+  is_per_share: boolean;
+  sample_aliases: string[];
+}
+
+export interface LearnedAliasRecord {
+  id: string;
+  raw_label: string;
+  normalized_label: string;
+  section: string | null;
+  statement_type: string;
+  target_field: string;
+  scope: 'company' | 'sector' | 'global';
+  scope_value: string | null;
+  status: 'active' | 'revoked';
+  batch_id: string | null;
+  created_at: string;
+  revoked_at: string | null;
+  revoke_reason: string | null;
+}
+
+export interface LayoutMemoryTemplate {
+  id: string;
+  symbol: string;
+  statement_type: string;
+  fingerprint_hash: string;
+  labels: string[];
+  mappings: Array<{
+    field_name: string;
+    normalized_label: string;
+    section: string | null;
+  }>;
+  source_report_id: string;
+  reuse_count: number;
+  last_reused_at: string | null;
+  created_at: string;
+}
+
+export interface PreviewReportResult {
+  report_id: string;
+  symbol: string;
+  fiscal_year: number | null;
+  period: string | null;
+  status_before: string;
+  status_after: string;
+  failed_before: string[];
+  failed_after: string[];
+  column_used: string;
+  matched_row_label: string | null;
+  page_index: number | null;
+  bbox: number[];
+  page_image_data_url: string | null;
+  raw_value: string | null;
+  unit_multiplier: number;
+  final_value: number | null;
+  anchor_checks: Record<string, unknown>;
+  other_changed_fields: Array<{
+    field_name: string;
+    before: number | null;
+    after: number | null;
+  }>;
+  verdict: 'Safe' | 'Warning' | 'Unsafe';
+  verdict_reason: string;
+}
+
+export interface LabelPreviewResponse {
+  raw_label: string;
+  target_field: string;
+  scope?: string;
+  scope_value?: string | null;
+  verdict: 'Safe' | 'Warning' | 'Unsafe';
+  verdict_reason: string;
+  reports: PreviewReportResult[];
+}
+
+export interface BlockerPreviewRow {
+  raw_label: string;
+  statement_type: string;
+  section: string | null;
+  symbols: string[];
+  report_ids: string[];
+  suggested_field: string;
+  hint_score: number;
+  scope: 'company' | 'sector' | 'global';
+  scope_value: string;
+  verdict: 'Safe' | 'Warning' | 'Unsafe';
+  verdict_reason: string;
+  status_before: string;
+  status_after: string;
+}

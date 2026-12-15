@@ -1,0 +1,727 @@
+import base64
+import json
+import os
+import re
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Literal, Optional, Tuple
+import pymupdf
+import requests
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from .key_pool import (
+    acquire_key_slot,
+    get_ai_control_settings,
+    get_soonest_cooldown_info,
+    record_key_error,
+    record_key_success,
+    select_ordered_keys,
+)
+from .locate import locate_statements
+
+TIER3_FIELD_NAMES = (
+    'revenue',
+    'cost_of_sales',
+    'gross_profit',
+    'ebit',
+    'profit_before_tax',
+    'interest_expense',
+    'finance_income',
+    'income_tax_expense',
+    'net_profit',
+    'profit_attributable_to_parent',
+    'eps_basic',
+    'eps_diluted',
+    'net_interest_income',
+    'impairment_charges',
+    'fair_value_gains',
+    'total_assets',
+    'current_assets',
+    'cash_at_end',
+    'inventories',
+    'trade_receivables',
+    'total_equity',
+    'equity_attributable_to_parent',
+    'non_controlling_interest',
+    'retained_earnings',
+    'stated_capital',
+    'total_liabilities',
+    'current_liabilities',
+    'non_current_liabilities',
+    'short_term_debt',
+    'long_term_debt',
+    'lease_liabilities',
+    'total_debt',
+    'operating_cash_flow',
+    'capex',
+    'depreciation_amortization',
+    'investing_cash_flow',
+    'financing_cash_flow',
+    'dividends_paid',
+)
+
+GEMINI_MODELS = ('gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.1-flash-lite')
+GROQ_MODELS = ('openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b')
+OPENROUTER_MODELS = ('google/gemini-2.0-flash-exp:free', 'meta-llama/llama-3.3-70b-instruct:free')
+
+
+_PLACEHOLDER_STRS = {'', '-', '–', '—', '--', 'nil', 'n/a', 'na', 'none', 'null'}
+
+
+def is_placeholder_str(val: Any) -> bool:
+    if val is None:
+        return True
+    return str(val).strip().lower() in _PLACEHOLDER_STRS
+
+
+class Tier3ExtractedField(BaseModel):
+    model_config = ConfigDict(extra='ignore')
+    value: Optional[float] = None
+    raw_verbatim: Optional[str] = None
+    label_verbatim: Optional[str] = None
+    page: Optional[int] = None
+
+    @model_validator(mode='before')
+    @classmethod
+    def _normalize_field(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        raw_val = out.get('value')
+        if is_placeholder_str(raw_val):
+            out['value'] = None
+        for skey in ('raw_verbatim', 'label_verbatim'):
+            v = out.get(skey)
+            if skey == 'raw_verbatim' and is_placeholder_str(v) and out.get('value') is None:
+                out[skey] = None
+            else:
+                out[skey] = None if v is None else (str(v).strip() or None)
+        p_raw = out.get('page')
+        if p_raw is None or str(p_raw).strip() == '':
+            out['page'] = None
+        else:
+            try:
+                out['page'] = int(float(str(p_raw).strip()))
+            except Exception:
+                out['page'] = None
+        return out
+
+
+class Tier3ExtractionPayload(BaseModel):
+    model_config = ConfigDict(extra='ignore')
+    reporting_level: Literal['Group', 'Company'] = 'Group'
+    unit_multiplier: Literal[1, 1000, 1000000] = 1000
+    period_months: Literal[3, 6, 9, 12] = 3
+    cf_months: Optional[Literal[3, 6, 9, 12]] = None
+    statement_pages: Dict[str, Optional[int]] = Field(default_factory=dict)
+    fields: Dict[str, Tier3ExtractedField] = Field(default_factory=dict)
+
+    @model_validator(mode='before')
+    @classmethod
+    def _normalize_payload(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        rl_raw = str(out.get('reporting_level') or '').strip().lower()
+        if 'company' in rl_raw or 'standalone' in rl_raw or 'bank' in rl_raw or 'parent' in rl_raw or 'entity' in rl_raw:
+            out['reporting_level'] = 'Company'
+        elif 'group' in rl_raw or 'consolidat' in rl_raw or not rl_raw:
+            out['reporting_level'] = 'Group'
+        else:
+            out['reporting_level'] = 'Group'
+
+        um_raw = out.get('unit_multiplier')
+        um_str = str(um_raw or '').strip().lower().replace(',', '').replace(' ', '')
+        if um_str in ('1000000', '1000000.0', 'mn', 'million', 'millions') or 'mn' in um_str:
+            out['unit_multiplier'] = 1000000
+        elif um_str in ('1000', '1000.0', '000', "'000", 'thousand', 'thousands') or '000' == um_str:
+            out['unit_multiplier'] = 1000
+        elif um_str in ('1', '1.0', ''):
+            out['unit_multiplier'] = 1
+        else:
+            try:
+                num = int(float(um_str))
+                out['unit_multiplier'] = num if num in (1, 1000, 1000000) else 1
+            except Exception:
+                out['unit_multiplier'] = 1
+
+        pm_raw = out.get('period_months')
+        try:
+            pm = int(pm_raw) if pm_raw is not None else 3
+        except Exception:
+            pm = 3
+        if pm not in (3, 6, 9, 12):
+            pm = 3
+        out['period_months'] = pm
+
+        cm_raw = out.get('cf_months')
+        try:
+            cm = int(cm_raw) if cm_raw is not None else None
+        except Exception:
+            cm = None
+        if cm is None or cm not in (3, 6, 9, 12):
+            out['cf_months'] = pm
+        else:
+            out['cf_months'] = cm
+
+        raw_fields = out.get('fields')
+        if isinstance(raw_fields, dict):
+            cleaned_fields: Dict[str, Any] = {}
+            for fk, fv in raw_fields.items():
+                if fv is None:
+                    continue
+                if isinstance(fv, dict) and (fv.get('value') is None or is_placeholder_str(fv.get('value'))):
+                    continue
+                cleaned_fields[fk] = fv
+            out['fields'] = cleaned_fields
+        return out
+
+
+def load_dotenv_keys() -> Dict[str, str]:
+    merged = dict(os.environ)
+    env_path = Path('.env')
+    if env_path.exists():
+        for raw in env_path.read_text(encoding='utf-8').splitlines():
+            line = raw.strip()
+            if not line or line.startswith('#') or '=' not in line:
+                continue
+            k, v = line.split('=', 1)
+            k = k.strip()
+            v = v.strip().strip('"').strip("'")
+            if k and k not in merged and v:
+                merged[k] = v
+    return merged
+
+
+def get_available_providers() -> Dict[str, Any]:
+    env = load_dotenv_keys()
+    gemini_keys: List[str] = []
+    if env.get('GEMINI_API_KEYS'):
+        gemini_keys.extend([k.strip() for k in env['GEMINI_API_KEYS'].split(',') if k.strip()])
+    if env.get('GEMINI_API_KEY') and env['GEMINI_API_KEY'].strip() not in gemini_keys:
+        gemini_keys.append(env['GEMINI_API_KEY'].strip())
+    groq_key = (env.get('GROQ_API_KEY') or '').strip()
+    openrouter_key = (env.get('OPENROUTER_API_KEY') or '').strip()
+    return {
+        'gemini_keys': gemini_keys,
+        'groq_key': groq_key,
+        'openrouter_key': openrouter_key,
+        'has_any': bool(gemini_keys or groq_key or openrouter_key),
+    }
+
+
+def _score_page_for_statements(txt_lower: str) -> int:
+    score = 0
+    for kw in (
+        'statement of profit or loss',
+        'income statement',
+        'statement of comprehensive income',
+        'statement of financial position',
+        'balance sheet',
+        'statement of cash flows',
+        'cash flow statement',
+    ):
+        if kw in txt_lower:
+            score += 5
+    for kw in ('revenue', 'total assets', 'total equity', 'operating activities', 'earnings per share'):
+        if kw in txt_lower:
+            score += 2
+    return score
+
+
+def _compact_statement_text(raw: str) -> str:
+    lines: List[str] = []
+    for ln in (raw or '').splitlines():
+        s = re.sub(r'[ \t]+', ' ', ln).strip()
+        if not s:
+            continue
+        low = s.lower()
+        if len(s) < 60 and (
+            low.startswith('company registration')
+            or low.startswith('pv ')
+            or low.startswith('pq ')
+            or low.startswith('pb ')
+            or re.fullmatch(r'page \d+(?: of \d+)?', low)
+        ):
+            continue
+        lines.append(s)
+    return '\n'.join(lines)
+
+
+def _truncate_preserving_tail(text: str, max_chars: int, head_ratio: float = 0.55) -> str:
+    if len(text) <= max_chars:
+        return text
+    if max_chars <= 40:
+        return text[:max_chars]
+    head_len = int(max_chars * head_ratio)
+    tail_len = max(0, max_chars - head_len - 7)
+    return f'{text[:head_len]}\n...\n{text[-tail_len:]}' if tail_len > 0 else text[:max_chars]
+
+
+def _build_budgeted_text(
+    ordered: List[int],
+    inc_pages: List[int],
+    bs_pages: List[int],
+    cf_pages: List[int],
+    page_texts: Dict[int, str],
+    total_budget: int,
+    inc_budget: int,
+    bs_budget: int,
+    cf_budget: int,
+) -> str:
+    combined_chunks: List[str] = []
+    used_pages: set[int] = set()
+    stmt_specs = (
+        ('INCOME STATEMENT', inc_pages, inc_budget, 0.55),
+        ('BALANCE SHEET', bs_pages, bs_budget, 0.70),
+        ('CASH FLOW STATEMENT', cf_pages, cf_budget, 0.55),
+    )
+    for title, plist, grp_budget, head_r in stmt_specs:
+        if not plist:
+            continue
+        grp_raw = '\n'.join(f'--- PAGE {p} ---\n{page_texts[p]}' for p in plist if page_texts.get(p))
+        if grp_raw:
+            combined_chunks.append(f'[{title}]\n{_truncate_preserving_tail(grp_raw, grp_budget, head_ratio=head_r)}')
+            used_pages.update(plist)
+
+    cur_len = sum(len(c) for c in combined_chunks)
+    for pidx in sorted(ordered):
+        if pidx in used_pages:
+            continue
+        rem = total_budget - cur_len
+        if rem <= 250:
+            break
+        block = f'--- PAGE {pidx} ---\n{page_texts.get(pidx, "")}'
+        clipped = _truncate_preserving_tail(block, rem, head_ratio=0.6)
+        combined_chunks.append(clipped)
+        cur_len += len(clipped)
+
+    out = '\n\n'.join(combined_chunks)
+    return out[:total_budget] if len(out) > total_budget else out
+
+
+def select_statement_pages(pdf_path: str, max_pages: int = 8, force_vision: bool = False) -> Dict[str, Any]:
+    located = locate_statements(pdf_path)
+    doc = pymupdf.open(pdf_path)
+    try:
+        num_pages = len(doc)
+        raw_page_lower: Dict[int, str] = {}
+
+        def _page_low(idx: int) -> str:
+            if idx not in raw_page_lower:
+                raw_page_lower[idx] = (doc[idx].get_text('text') or '').lower()
+            return raw_page_lower[idx]
+
+        def _prefer_group(candidates: List[int]) -> List[int]:
+            valid = [p - 1 for p in candidates if 0 <= p - 1 < num_pages]
+            if len(valid) <= 1:
+                return valid
+            return sorted(
+                valid,
+                key=lambda p: (
+                    0 if ('group' in _page_low(p) or 'consolidated' in _page_low(p)) else 1,
+                    p,
+                ),
+            )
+
+        def _with_continuation(base_pages: List[int], cont_kws: Tuple[str, ...]) -> List[int]:
+            out_p: List[int] = []
+            for p in base_pages:
+                if p not in out_p:
+                    out_p.append(p)
+                if p + 1 < num_pages and (p + 1) not in out_p:
+                    nxt = _page_low(p + 1)
+                    if any(kw in nxt for kw in cont_kws):
+                        out_p.append(p + 1)
+                if len(out_p) >= 2:
+                    break
+            return out_p
+
+        inc_candidates = _prefer_group(located.comprehensive_income)
+        bs_candidates = _prefer_group(located.financial_position)
+        cf_candidates = _prefer_group(located.cash_flows)
+
+        if not inc_candidates or not bs_candidates or not cf_candidates:
+            for pidx in range(min(num_pages, 40)):
+                low = _page_low(pidx)
+                if not inc_candidates and any(k in low for k in ('statement of profit or loss', 'income statement', 'statement of comprehensive income')):
+                    inc_candidates.append(pidx)
+                if not bs_candidates and any(k in low for k in ('statement of financial position', 'balance sheet')):
+                    bs_candidates.append(pidx)
+                if not cf_candidates and any(k in low for k in ('statement of cash flows', 'cash flow statement')):
+                    cf_candidates.append(pidx)
+
+        inc_pages = _with_continuation(inc_candidates, ('earnings per share', 'basic eps', 'profit attributable', 'profit for the period'))
+        bs_pages = _with_continuation(bs_candidates, ('total equity', 'total liabilities', 'non-controlling'))
+        cf_pages = _with_continuation(cf_candidates, ('operating activities', 'net cash', 'cash flows from'))
+
+        ordered: List[int] = []
+        for grp in (inc_pages, bs_pages, cf_pages):
+            for p in grp:
+                if p not in ordered and len(ordered) < max_pages:
+                    ordered.append(p)
+
+        if len(ordered) < 3:
+            scored: List[Tuple[int, int]] = []
+            for pidx in range(min(num_pages, 40)):
+                sc = _score_page_for_statements(_page_low(pidx))
+                if sc > 0:
+                    scored.append((sc, pidx))
+            scored.sort(reverse=True)
+            for _, pidx in scored:
+                if pidx not in ordered:
+                    ordered.append(pidx)
+                if len(ordered) >= max_pages:
+                    break
+        if not ordered and num_pages > 0:
+            ordered = list(range(min(num_pages, max_pages)))
+
+        page_texts: Dict[int, str] = {}
+        total_chars = 0
+        for pidx in sorted(ordered):
+            raw = doc[pidx].get_text('text') or ''
+            cleaned = _compact_statement_text(raw)
+            page_texts[pidx] = cleaned
+            total_chars += len(re.sub(r'\s+', '', cleaned))
+
+        is_image_only = total_chars < 200
+        page_images: Dict[int, bytes] = {}
+        if is_image_only or force_vision:
+            for pidx in sorted(ordered)[:max_pages]:
+                pix = doc[pidx].get_pixmap(dpi=160, colorspace=pymupdf.csGRAY)
+                page_images[pidx] = pix.tobytes('png')
+
+        inc_pages = [p for p in inc_pages if p in page_texts]
+        bs_pages = [p for p in bs_pages if p in page_texts]
+        cf_pages = [p for p in cf_pages if p in page_texts]
+
+        combined_text = _build_budgeted_text(
+            ordered, inc_pages, bs_pages, cf_pages, page_texts,
+            total_budget=9500, inc_budget=3200, bs_budget=3400, cf_budget=2900,
+        )
+        combined_text_large = _build_budgeted_text(
+            ordered, inc_pages, bs_pages, cf_pages, page_texts,
+            total_budget=22000, inc_budget=7500, bs_budget=7500, cf_budget=7000,
+        )
+
+        return {
+            'pages': sorted(ordered),
+            'page_texts': page_texts,
+            'combined_text': combined_text,
+            'combined_text_large': combined_text_large,
+            'is_image_only': is_image_only,
+            'page_images': page_images,
+            'located': located,
+        }
+    finally:
+        doc.close()
+
+
+def _build_extraction_prompt(
+    symbol: str,
+    fiscal_year: int,
+    period: str,
+    text_block: str,
+    group_only_override: bool = False,
+) -> str:
+    fields_csv = ', '.join(TIER3_FIELD_NAMES)
+    override_note = (
+        '\nCRITICAL: This filing contains Group (Consolidated) statements. You MUST extract ONLY Group / Consolidated figures, set "reporting_level": "Group", and ignore Company columns.\n'
+        if group_only_override
+        else ''
+    )
+    return (
+        f'Extract structured Sri Lankan CSE SLFRS financial statement data for {symbol} ({fiscal_year} {period}).\n'
+        'Rules:\n'
+        '1. Extract Group (Consolidated) figures first; fall back to Company ONLY if no Group statement exists.\n'
+        '2. Extract the CURRENT reporting period column (for quarterly P&L use standalone 3-month column where present; note cash flow YTD months in cf_months).\n'
+        '3. Report numbers AS PRINTED on the statement (do NOT multiply by 1000 or 1000000; put the statement scale 1, 1000, or 1000000 in unit_multiplier). Convert bracketed negatives like (1,234) to -1234. Never calculate or sum total_liabilities if no literal "Total Liabilities" line is printed — omit it or leave it null.\n'
+        '4. For every extracted field, include raw_verbatim (exact printed number string on the page), label_verbatim (exact row label), and page (integer PAGE number from --- PAGE X ---).\n'
+        f'5. Allowed field keys: {fields_csv}.\n'
+        '6. Return ONLY compact minified JSON with zero prose or markdown, matching: '
+        '{"reporting_level": "Group"|"Company", "unit_multiplier": 1|1000|1000000, "period_months": 3|6|9|12, '
+        '"cf_months": 3|6|9|12, "statement_pages": {"inc": int|null, "bs": int|null, "cf": int|null}, '
+        '"fields": {"<field_key>": {"value": float, "raw_verbatim": str, "label_verbatim": str, "page": int}}}.'
+        f'{override_note}\n\n'
+        + text_block
+    )
+
+
+def _extract_json_object(raw_text: str) -> Optional[Dict[str, Any]]:
+    txt = (raw_text or '').strip()
+    txt = re.sub(r'<think>.*?</think>', '', txt, flags=re.S | re.I).strip()
+    txt = re.sub(r'^```(?:json)?\s*', '', txt, flags=re.I)
+    txt = re.sub(r'\s*```$', '', txt)
+    fence = re.search(r'```(?:json)?\s*(\{.*?\})\s*```', txt, flags=re.S | re.I)
+    if fence:
+        txt = fence.group(1).strip()
+    try:
+        obj = json.loads(txt)
+        return obj if isinstance(obj, dict) else None
+    except Exception:
+        m = re.search(r'\{.*\}', txt, flags=re.S)
+        if not m:
+            return None
+        try:
+            obj = json.loads(m.group(0))
+            return obj if isinstance(obj, dict) else None
+        except Exception:
+            return None
+
+
+def _call_gemini(
+    api_key: str,
+    model_name: str,
+    prompt: str,
+    page_images: Optional[Dict[int, bytes]] = None,
+) -> Tuple[Tier3ExtractionPayload, int, Dict[str, Any]]:
+    parts: List[Dict[str, Any]] = [{'text': prompt}]
+    if page_images:
+        for pidx, img_bytes in page_images.items():
+            parts.append({'text': f'Image for PAGE {pidx}:'})
+            parts.append({
+                'inlineData': {
+                    'mimeType': 'image/png',
+                    'data': base64.b64encode(img_bytes).decode('ascii'),
+                }
+            })
+    endpoint = f'https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent'
+    gen_cfg: Dict[str, Any] = {
+        'responseMimeType': 'application/json',
+        'temperature': 0.0,
+        'maxOutputTokens': 4096,
+    }
+    resp = requests.post(
+        endpoint,
+        headers={'x-goog-api-key': api_key, 'Content-Type': 'application/json'},
+        json={
+            'contents': [{'parts': parts}],
+            'generationConfig': gen_cfg,
+        },
+        timeout=60,
+    )
+    if resp.status_code == 400:
+        gen_cfg_fallback = {k: v for k, v in gen_cfg.items() if k != 'responseMimeType'}
+        resp = requests.post(
+            endpoint,
+            headers={'x-goog-api-key': api_key, 'Content-Type': 'application/json'},
+            json={
+                'contents': [{'parts': parts}],
+                'generationConfig': gen_cfg_fallback,
+            },
+            timeout=60,
+        )
+    resp_headers = dict(resp.headers)
+    if resp.status_code >= 400:
+        msg = resp.text[:240]
+        try:
+            err_obj = resp.json().get('error')
+            if isinstance(err_obj, dict) and err_obj.get('message'):
+                msg = str(err_obj['message'])[:200]
+        except Exception:
+            pass
+        err = RuntimeError(f'HTTP {resp.status_code}: {msg}')
+        setattr(err, 'status_code', resp.status_code)
+        setattr(err, 'headers', resp_headers)
+        raise err
+    j = resp.json()
+    toks = int((j.get('usageMetadata') or {}).get('totalTokenCount') or 0)
+    cand_parts = (((j.get('candidates') or [{}])[0].get('content') or {}).get('parts') or [])
+    text_out = ''.join(str(p.get('text') or '') for p in cand_parts)
+    data = _extract_json_object(text_out)
+    if not data:
+        raise ValueError('Gemini returned non-JSON output')
+    return Tier3ExtractionPayload(**data), toks, resp_headers
+
+
+def _call_openai_compat(
+    endpoint: str,
+    api_key: str,
+    model_name: str,
+    prompt: str,
+    extra_headers: Optional[Dict[str, str]] = None,
+) -> Tuple[Tier3ExtractionPayload, int, Dict[str, Any]]:
+    headers = {
+        'Authorization': f'Bearer {api_key}',
+        'Content-Type': 'application/json',
+    }
+    if extra_headers:
+        headers.update(extra_headers)
+    body: Dict[str, Any] = {
+        'model': model_name,
+        'temperature': 0.0,
+        'max_tokens': 3072 if 'groq.com' in endpoint else 2048,
+        'response_format': {'type': 'json_object'},
+        'messages': [
+            {'role': 'system', 'content': 'You are a precise financial statement extraction engine. Output valid JSON only.'},
+            {'role': 'user', 'content': prompt},
+        ],
+    }
+    low_m = model_name.lower()
+    if 'groq.com' in endpoint and ('gpt-oss' in low_m or 'qwen' in low_m):
+        body['reasoning_effort'] = 'low'
+    resp = requests.post(endpoint, headers=headers, json=body, timeout=45)
+    resp_headers = dict(resp.headers)
+    if resp.status_code >= 400:
+        err = RuntimeError(f'HTTP {resp.status_code}: {resp.text[:240]}')
+        setattr(err, 'status_code', resp.status_code)
+        setattr(err, 'headers', resp_headers)
+        raise err
+    j = resp.json()
+    toks = int((j.get('usage') or {}).get('total_tokens') or 0)
+    content = j['choices'][0]['message']['content']
+    data = _extract_json_object(content)
+    if not data:
+        raise ValueError(f'{model_name} returned non-JSON output')
+    return Tier3ExtractionPayload(**data), toks, resp_headers
+
+
+def extract_with_tier3_ai(
+    pdf_path: str,
+    symbol: str,
+    fiscal_year: int,
+    period: str,
+    max_retries: int = 1,
+    group_only_override: bool = False,
+    prefer_stronger: bool = False,
+    force_vision: bool = False,
+    report_id: Optional[str] = None,
+    _wait_retried: bool = False,
+) -> Tuple[Optional[Tier3ExtractionPayload], Dict[str, Any]]:
+    ai_cfg = get_ai_control_settings()
+    max_pages = max(3, min(8, int(ai_cfg.get('max_pages') or 8)))
+    ctx = select_statement_pages(pdf_path, max_pages=max_pages, force_vision=force_vision)
+    use_vision = bool(ctx['is_image_only'] or force_vision)
+    if use_vision and not ai_cfg.get('multimodal_enabled', True):
+        return None, {'error': 'multimodal_disabled_for_scanned_pdf', 'provider': None, 'context': ctx}
+
+    ordered_keys = select_ordered_keys(is_image_only=use_vision)
+    if not ordered_keys:
+        return None, {'error': 'no_eligible_api_keys', 'provider': None, 'context': ctx}
+
+    if prefer_stronger:
+        def _strength_rank(krec: Dict[str, Any]) -> int:
+            m = str(krec.get('model') or '').lower()
+            if 'gemini-3.5-flash-lite' in m or 'gemini-3.6-flash' in m or 'gemini-3.8-flash' in m:
+                return 0
+            if 'gpt-oss-120b' in m:
+                return 1
+            if '20b' in m or '3.1-flash-lite' in m:
+                return 3
+            return 2
+        ordered_keys = sorted(ordered_keys, key=_strength_rank)
+
+    prompt_compact = _build_extraction_prompt(
+        symbol,
+        fiscal_year,
+        period,
+        ctx['combined_text'],
+        group_only_override=group_only_override,
+    )
+    prompt_large = _build_extraction_prompt(
+        symbol,
+        fiscal_year,
+        period,
+        ctx.get('combined_text_large') or ctx['combined_text'],
+        group_only_override=group_only_override,
+    )
+    page_images = ctx['page_images'] if use_vision else None
+    last_err = ''
+    delay = max(0.0, float(ai_cfg.get('request_delay_sec') or 0.0))
+
+    max_attempts = 1 + min(3, max(0, len(ordered_keys) - 1))
+    last_prov: Optional[str] = None
+    last_klabel: Optional[str] = None
+    logged_in_pool = False
+    for krec in ordered_keys[:max_attempts]:
+        kid = int(krec['id'])
+        prov = krec['provider']
+        secret = krec['api_key']
+        model = krec['model']
+        klabel = krec['label']
+        try:
+            used_model = model
+            active_prompt = prompt_compact if prov == 'groq' else prompt_large
+            with acquire_key_slot(kid, prov):
+                if prov == 'gemini':
+                    try:
+                        payload, toks, hdrs = _call_gemini(secret, model, active_prompt, page_images=page_images)
+                    except Exception as gexc:
+                        g_sc = getattr(gexc, 'status_code', None)
+                        g_low = str(gexc).lower()
+                        if g_sc == 503 or '503' in g_low or 'unavailable' in g_low or 'high demand' in g_low:
+                            backups = [m for m in GEMINI_MODELS if m != model]
+                            if backups:
+                                used_model = backups[0]
+                                payload, toks, hdrs = _call_gemini(secret, used_model, active_prompt, page_images=page_images)
+                            else:
+                                raise
+                        else:
+                            raise
+                    record_key_success(kid, tokens_used=toks, headers=hdrs)
+                elif prov == 'groq':
+                    payload, toks, hdrs = _call_openai_compat(
+                        'https://api.groq.com/openai/v1/chat/completions',
+                        secret,
+                        model,
+                        active_prompt,
+                    )
+                    record_key_success(kid, tokens_used=toks, headers=hdrs)
+                else:
+                    payload, toks, hdrs = _call_openai_compat(
+                        'https://openrouter.ai/api/v1/chat/completions',
+                        secret,
+                        model,
+                        active_prompt,
+                        extra_headers={'HTTP-Referer': 'https://localhost', 'X-Title': 'CSE Analyst Desktop'},
+                    )
+                    record_key_success(kid, tokens_used=toks, headers=hdrs)
+            if delay > 0:
+                time.sleep(delay)
+            return payload, {
+                'provider': f'{prov}:{used_model}',
+                'key_id': kid,
+                'key_label': klabel,
+                'context': ctx,
+                'is_image_only': use_vision,
+            }
+        except Exception as exc:
+            last_err = str(exc)
+            last_prov = f'{prov}:{model}'
+            last_klabel = klabel
+            sc = getattr(exc, 'status_code', None)
+            hdrs = getattr(exc, 'headers', None)
+            record_key_error(
+                kid,
+                sc,
+                last_err,
+                headers=hdrs,
+                ticker=symbol,
+                report_id=report_id,
+                period_label=f'{fiscal_year} {period}',
+            )
+            logged_in_pool = True
+
+    if not _wait_retried:
+        cd = get_soonest_cooldown_info()
+        if cd and cd['wait_seconds'] <= 45:
+            time.sleep(float(cd['wait_seconds']))
+            return extract_with_tier3_ai(
+                pdf_path=pdf_path,
+                symbol=symbol,
+                fiscal_year=fiscal_year,
+                period=period,
+                max_retries=max_retries,
+                group_only_override=group_only_override,
+                prefer_stronger=prefer_stronger,
+                force_vision=force_vision,
+                report_id=report_id,
+                _wait_retried=True,
+            )
+
+    return None, {
+        'error': last_err or 'all_providers_failed',
+        'provider': last_prov,
+        'key_label': last_klabel,
+        'context': ctx,
+        'logged_in_key_pool': logged_in_pool,
+    }

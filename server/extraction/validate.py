@@ -1,0 +1,400 @@
+import json
+from typing import Dict, List, Optional, Tuple
+from ..models import ReportRecord
+from .models import ValidationIssue, ValidatorInputs, ValueProvenance
+
+KEY_AUDIT_FIELDS = (
+    'total_assets',
+    'total_equity',
+    'total_liabilities',
+    'revenue',
+    'profit_for_period',
+    'profit_attributable_owners',
+    'eps_basic',
+    'operating_cash_flow',
+)
+
+
+def _close(a: float, b: float, unit_multiplier: int, rel: float = 0.005) -> bool:
+    limit = max(2.5 * float(unit_multiplier), rel * max(abs(a), abs(b), 1.0))
+    return abs(a - b) <= limit
+
+
+def run_validation_suite(
+    *,
+    group_current: Dict[str, Optional[float]],
+    group_comparative: Dict[str, Optional[float]],
+    company_current: Dict[str, Optional[float]],
+    missing_required: List[str],
+    missing_statements: List[str],
+    unit_multiplier: Optional[int],
+    unit_mismatch: bool,
+    shares_outstanding: Optional[float],
+    shares_breakdown: Optional[Dict[str, float]] = None,
+    fiscal_year: Optional[int],
+    period: Optional[str],
+    level: str,
+    months_covered: Optional[int] = None,
+    period_column_ambiguous: bool = False,
+    provenance: Optional[Dict[str, ValueProvenance]] = None,
+    stored_reports: Optional[List[ReportRecord]] = None,
+    comparative_fp_month: Optional[int] = None,
+    fye_month: Optional[int] = None,
+) -> Tuple[List[ValidationIssue], ValidatorInputs]:
+    issues: List[ValidationIssue] = []
+    mult = int(unit_multiplier or 1)
+
+    if missing_statements:
+        issues.append(
+            ValidationIssue(
+                code='statement_not_found',
+                message=f"Could not locate statements: {', '.join(missing_statements)}",
+            )
+        )
+
+    if missing_required:
+        issues.append(
+            ValidationIssue(
+                code='alias_not_found',
+                message=f"Required fields unmatched: {', '.join(missing_required)}",
+            )
+        )
+
+    if period_column_ambiguous:
+        issues.append(
+            ValidationIssue(
+                code='period_column_ambiguous',
+                message=f'Could not identify standalone 3-month column for {period or "interim"} (months_covered={months_covered})',
+            )
+        )
+
+    if unit_mismatch or unit_multiplier is None:
+        issues.append(
+            ValidationIssue(
+                code='unit_mismatch',
+                message='Statement unit header missing or disagrees with market-cap and EPS check',
+            )
+        )
+
+    primary = group_current if level == 'Group' else company_current
+
+    per_field_levels: Dict[str, str] = {}
+    if provenance:
+        expected_prefix = f'{level.lower()}_current'
+        mismatched_fields: List[str] = []
+        for f in KEY_AUDIT_FIELDS:
+            if primary.get(f) is None:
+                continue
+            pv = provenance.get(f'{level.lower()}.current.{f}')
+            if pv is None:
+                continue
+            lvl_tok = 'Group' if pv.period_role.startswith('group') else ('Company' if pv.period_role.startswith('company') else 'Unknown')
+            per_field_levels[f] = lvl_tok
+            if pv.period_role != expected_prefix:
+                mismatched_fields.append(f'{f}({pv.period_role})')
+        if mismatched_fields:
+            issues.append(
+                ValidationIssue(
+                    code='level_mismatch',
+                    message=f"Mixed statement levels for {level} report: {', '.join(mismatched_fields)}",
+                )
+            )
+    else:
+        for f in KEY_AUDIT_FIELDS:
+            if primary.get(f) is not None:
+                per_field_levels[f] = level
+
+    ta = primary.get('total_assets')
+    te = primary.get('total_equity')
+    tl = primary.get('total_liabilities')
+    teal = primary.get('total_equity_and_liabilities')
+
+    if ta is not None and ta <= 0:
+        issues.append(
+            ValidationIssue(code='sign_and_range_sanity', message='Total assets must be positive')
+        )
+
+    rev = primary.get('revenue')
+    if rev is not None and rev < 0:
+        issues.append(
+            ValidationIssue(code='sign_and_range_sanity', message='Revenue cannot be negative')
+        )
+
+    if ta is not None and ta > 0 and te is not None and tl is not None:
+        if not _close(ta, te + tl, mult, rel=0.005):
+            issues.append(
+                ValidationIssue(
+                    code='balance_sheet_imbalance',
+                    message=f'Assets ({ta:,.0f}) != Equity + Liabilities ({te + tl:,.0f})',
+                )
+            )
+    if ta is not None and ta > 0 and teal is not None:
+        if not _close(ta, teal, mult, rel=0.005):
+            issues.append(
+                ValidationIssue(
+                    code='balance_sheet_imbalance',
+                    message=f'Total assets ({ta:,.0f}) != Total equity and liabilities ({teal:,.0f})',
+                )
+            )
+
+    c_ta = company_current.get('total_assets')
+    c_te = company_current.get('total_equity')
+    c_tl = company_current.get('total_liabilities')
+    if level == 'Group' and c_ta is not None and c_ta > 0 and c_te is not None and c_tl is not None:
+        if not _close(c_ta, c_te + c_tl, mult, rel=0.005):
+            issues.append(
+                ValidationIssue(
+                    code='company_balance_sheet_imbalance',
+                    message=f'Company Assets ({c_ta:,.0f}) != Equity + Liabilities ({c_te + c_tl:,.0f})',
+                )
+            )
+
+    nca = primary.get('non_current_assets')
+    ca = primary.get('current_assets')
+    if nca is not None and ca is not None and ta is not None:
+        if not _close(nca + ca, ta, mult):
+            sev = 'warning' if _close(nca + ca, ta, mult, rel=0.025) else 'error'
+            issues.append(
+                ValidationIssue(
+                    code='component_sum_mismatch',
+                    severity=sev,
+                    message=f'Non-current + current assets ({nca + ca:,.0f}) != total assets ({ta:,.0f})',
+                )
+            )
+
+    ncl = primary.get('non_current_liabilities')
+    cl = primary.get('current_liabilities')
+    if ncl is not None and cl is not None and tl is not None:
+        if not _close(ncl + cl, tl, mult):
+            sev = 'warning' if _close(ncl + cl, tl, mult, rel=0.025) else 'error'
+            issues.append(
+                ValidationIssue(
+                    code='component_sum_mismatch',
+                    severity=sev,
+                    message=f'Non-current + current liabilities ({ncl + cl:,.0f}) != total liabilities ({tl:,.0f})',
+                )
+            )
+
+    sc = primary.get('stated_capital')
+    res = primary.get('reserves')
+    ret = primary.get('retained_earnings')
+    nci_eq = primary.get('non_controlling_interest') or 0.0
+    if sc is not None and res is not None and te is not None:
+        comp_eq = sc + res + (ret or 0.0) + nci_eq
+        if not _close(comp_eq, te, mult):
+            issues.append(
+                ValidationIssue(
+                    code='component_sum_mismatch',
+                    severity='warning',
+                    message=f'Equity components ({comp_eq:,.0f}) != total equity ({te:,.0f})',
+                )
+            )
+
+    p_period = primary.get('profit_for_period')
+    p_owners = primary.get('profit_attributable_owners')
+    p_nci = primary.get('profit_attributable_nci') or 0.0
+    if p_period is not None and p_owners is not None:
+        if not _close(p_owners + p_nci, p_period, mult):
+            issues.append(
+                ValidationIssue(
+                    code='profit_attribution_mismatch',
+                    message=f'Attributable owners + NCI ({p_owners + p_nci:,.0f}) != profit for period ({p_period:,.0f})',
+                )
+            )
+
+    eps_b = primary.get('eps_basic')
+    attr_profit = p_owners if p_owners is not None else p_period
+    implied_eps: Optional[float] = None
+    eps_diff_pct: Optional[float] = None
+
+    if eps_b is not None and attr_profit is not None:
+        if abs(eps_b) > 0.05 and abs(attr_profit) > 0 and ((eps_b > 0) != (attr_profit > 0)):
+            issues.append(
+                ValidationIssue(
+                    code='sign_and_range_sanity',
+                    message=f'EPS ({eps_b}) sign conflicts with attributable profit ({attr_profit:,.0f})',
+                )
+            )
+        if shares_outstanding is not None and shares_outstanding > 0:
+            implied_eps = attr_profit / shares_outstanding
+            denom = max(abs(eps_b), 0.05)
+            eps_diff_pct = round(abs(implied_eps - eps_b) / denom * 100.0, 2)
+            if abs(implied_eps - eps_b) > max(0.02, 0.05 * denom):
+                same_sign = (eps_b == 0) or ((eps_b > 0) == (attr_profit > 0))
+                share_ratio = (abs(attr_profit) / abs(eps_b)) / shares_outstanding if abs(eps_b) > 0 else 0.0
+                plausible_hist = (
+                    same_sign
+                    and abs(eps_b) > 0.0
+                    and (
+                        (fiscal_year is not None and fiscal_year <= 2025 and 0.15 <= share_ratio <= 6.0)
+                        or (0.70 <= share_ratio <= 1.45)
+                    )
+                )
+                severity = 'warning' if ((same_sign and eps_diff_pct <= 25.0) or plausible_hist) else 'error'
+                if severity == 'warning' and eps_diff_pct <= 25.0:
+                    msg = f'Implied EPS {implied_eps:.4f} differs {eps_diff_pct:.2f}% (5-25% WANOS drift) from reported {eps_b:.2f}'
+                elif severity == 'warning':
+                    msg = f'Implied EPS {implied_eps:.4f} differs {eps_diff_pct:.2f}% (historical share-count drift, ratio={share_ratio:.2f}x) from reported {eps_b:.2f}'
+                else:
+                    msg = f'Implied EPS {implied_eps:.4f} differs {eps_diff_pct:.2f}% (>25%) from reported {eps_b:.2f}'
+                issues.append(
+                    ValidationIssue(
+                        code='eps_consistency_mismatch',
+                        severity=severity,
+                        message=msg,
+                    )
+                )
+
+    open_cash = primary.get('opening_cash')
+    net_inc = primary.get('net_increase_in_cash')
+    fx_cash = primary.get('fx_effect_on_cash') or 0.0
+    cf_end = primary.get('cash_at_end_per_cash_flow_statement')
+    if open_cash is not None and net_inc is not None and cf_end is not None:
+        if not _close(open_cash + net_inc + fx_cash, cf_end, mult):
+            issues.append(
+                ValidationIssue(
+                    code='cash_flow_reconciliation_mismatch',
+                    message=(
+                        f'Opening ({open_cash:,.0f}) + change ({net_inc:,.0f}) + '
+                        f'FX ({fx_cash:,.0f}) != closing cash ({cf_end:,.0f})'
+                    ),
+                )
+            )
+
+    bs_cash = primary.get('balance_sheet_cash')
+    overdrafts = primary.get('bank_overdrafts')
+    if bs_cash is not None and cf_end is not None and overdrafts is not None:
+        if not _close(bs_cash - abs(overdrafts), cf_end, mult):
+            issues.append(
+                ValidationIssue(
+                    code='cash_flow_reconciliation_mismatch',
+                    message=(
+                        f'Balance sheet cash ({bs_cash:,.0f}) minus overdrafts ({abs(overdrafts):,.0f}) '
+                        f'!= cash flow closing ({cf_end:,.0f})'
+                    ),
+                )
+            )
+
+    if stored_reports and fiscal_year is not None and period:
+        same_level = [r for r in stored_reports if r.level == level and r.status == 'valid']
+        if comparative_fp_month is not None and fye_month is not None:
+            if comparative_fp_month == fye_month:
+                bs_prev = next(
+                    (r for r in same_level if r.fiscal_year == fiscal_year - 1 and r.period == 'Annual'),
+                    None,
+                )
+            else:
+                bs_prev = next(
+                    (r for r in same_level if r.fiscal_year == fiscal_year - 1 and r.period == period),
+                    None,
+                )
+        elif period == 'Q1':
+            bs_prev = next(
+                (r for r in same_level if r.fiscal_year == fiscal_year - 1 and r.period == 'Annual'),
+                None,
+            )
+        else:
+            bs_prev = next(
+                (r for r in same_level if r.fiscal_year == fiscal_year - 1 and r.period in (period, 'Annual')),
+                None,
+            )
+
+        if bs_prev is not None:
+            for ext_key, rep_attr in (
+                ('total_assets', 'total_assets'),
+                ('total_equity', 'total_equity'),
+                ('total_liabilities', 'total_liabilities'),
+            ):
+                ext_val = group_comparative.get(ext_key) if level == 'Group' else None
+                prev_val = getattr(bs_prev, rep_attr, None)
+                if ext_val is not None and prev_val is not None and not _close(ext_val, prev_val, mult, rel=0.01):
+                    same_sign = (ext_val == 0 and prev_val == 0) or ((ext_val >= 0) == (prev_val >= 0))
+                    prev_verified = getattr(bs_prev, 'extraction_status', None) == 'auto_verified'
+                    sev = 'warning' if ((not prev_verified) or (same_sign and _close(ext_val, prev_val, mult, rel=0.15))) else 'error'
+                    issues.append(
+                        ValidationIssue(
+                            code='comparative_mismatch',
+                            severity=sev,
+                            message=f'Comparative {ext_key} ({ext_val:,.0f}) != stored {bs_prev.fiscal_year} {bs_prev.period} ({prev_val:,.0f})',
+                        )
+                    )
+
+        flow_prev = next(
+            (r for r in same_level if r.fiscal_year == fiscal_year - 1 and r.period == period),
+            None,
+        )
+        if flow_prev is not None:
+            flow_checks = [('revenue', 'revenue'), ('profit_for_period', 'net_profit')]
+            if period in ('Annual', 'Q1'):
+                flow_checks.append(('operating_cash_flow', 'operating_cash_flow'))
+            for ext_key, rep_attr in flow_checks:
+                ext_val = group_comparative.get(ext_key) if level == 'Group' else None
+                prev_val = getattr(flow_prev, rep_attr, None)
+                if ext_val is not None and prev_val is not None and not _close(ext_val, prev_val, mult, rel=0.01):
+                    same_sign = (ext_val == 0 and prev_val == 0) or ((ext_val >= 0) == (prev_val >= 0))
+                    prev_verified = getattr(flow_prev, 'extraction_status', None) == 'auto_verified'
+                    cum_match = False
+                    raw_cum = getattr(flow_prev, 'cumulative_values_json', None)
+                    if raw_cum:
+                        try:
+                            cum_vals = json.loads(raw_cum).get('values') or {}
+                            cv = cum_vals.get(ext_key)
+                            if cv is not None and _close(ext_val, float(cv), mult, rel=0.02):
+                                cum_match = True
+                        except Exception:
+                            cum_match = False
+                    sev = 'warning' if ((not prev_verified) or cum_match or (same_sign and _close(ext_val, prev_val, mult, rel=0.15))) else 'error'
+                    issues.append(
+                        ValidationIssue(
+                            code='comparative_mismatch',
+                            severity=sev,
+                            message=f'Comparative {ext_key} ({ext_val:,.0f}) != stored {flow_prev.fiscal_year} {flow_prev.period} ({prev_val:,.0f})',
+                        )
+                    )
+
+        by_yr_period: Dict[str, ReportRecord] = {
+            r.period: r for r in same_level if r.fiscal_year == fiscal_year
+        }
+        annual_rec = by_yr_period.get('Annual')
+        if annual_rec is not None:
+            q_recs: Dict[str, Dict[str, Optional[float]]] = {}
+            for qk in ('Q1', 'Q2', 'Q3', 'Q4'):
+                if qk in by_yr_period:
+                    qr = by_yr_period[qk]
+                    q_recs[qk] = {
+                        'revenue': qr.revenue,
+                        'net_profit': qr.net_profit,
+                    }
+            if period in ('Q1', 'Q2', 'Q3', 'Q4'):
+                q_recs[period] = {
+                    'revenue': primary.get('revenue'),
+                    'net_profit': primary.get('profit_for_period'),
+                }
+            if len(q_recs) == 4:
+                for field_name, ann_val in (
+                    ('revenue', annual_rec.revenue),
+                    ('net_profit', annual_rec.net_profit),
+                ):
+                    q_vals = [q_recs[qk][field_name] for qk in ('Q1', 'Q2', 'Q3', 'Q4')]
+                    if ann_val is not None and all(v is not None for v in q_vals):
+                        q_sum = sum(float(v) for v in q_vals if v is not None)
+                        if not _close(q_sum, ann_val, mult, rel=0.02):
+                            issues.append(
+                                ValidationIssue(
+                                    code='q_sum_vs_annual_mismatch',
+                                    message=f'Sum of Q1..Q4 {field_name} ({q_sum:,.0f}) != Annual ({ann_val:,.0f})',
+                                )
+                            )
+
+    val_inputs = ValidatorInputs(
+        level_used=level if level in ('Group', 'Company') else 'Group',
+        per_field_levels=per_field_levels,
+        profit_attributable_owners=p_owners,
+        profit_for_period=p_period,
+        shares_used=shares_outstanding,
+        shares_breakdown=shares_breakdown or {},
+        implied_eps=round(implied_eps, 4) if implied_eps is not None else None,
+        reported_eps=eps_b,
+        eps_diff_pct=eps_diff_pct,
+    )
+    return issues, val_inputs

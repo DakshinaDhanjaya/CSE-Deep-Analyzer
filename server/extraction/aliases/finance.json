@@ -1,0 +1,27 @@
+{
+  "profile": "finance",
+  "extends": "bank",
+  "required_fields": [
+    "total_assets",
+    "total_equity",
+    "total_liabilities",
+    "net_interest_income",
+    "profit_for_period",
+    "eps_basic",
+    "operating_cash_flow"
+  ],
+  "fields": {
+    "revenue": {
+      "statement": "comprehensive_income",
+      "aliases": ["income", "gross income", "interest income", "total operating income", "revenue"]
+    },
+    "loans_and_advances": {
+      "statement": "financial_position",
+      "aliases": [
+        "loans and receivables from customers",
+        "lease rentals receivable and stock out on hire",
+        "financial assets at amortised cost - loans and advances"
+      ]
+    }
+  }
+}

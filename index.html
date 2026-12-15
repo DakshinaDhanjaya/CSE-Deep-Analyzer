@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CSE Analyst Desktop</title>
+    <meta name="description" content="Desktop quantitative and fundamental research application for Colombo Stock Exchange (CSE) listed companies running 100% locally." />
+    <meta property="og:title" content="CSE Analyst Desktop" />
+    <meta property="og:description" content="Desktop quantitative and fundamental research application for Colombo Stock Exchange (CSE) listed companies running 100% locally." />
+    <script>
+      (function () {
+        var t = null;
+        try { t = localStorage.getItem('cse-theme'); } catch (e) {}
+        var d = t === 'dark' || (t !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        if (d) document.documentElement.classList.add('dark');
+        document.documentElement.style.colorScheme = d ? 'dark' : 'light';
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

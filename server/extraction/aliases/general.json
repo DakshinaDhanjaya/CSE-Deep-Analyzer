@@ -1,0 +1,300 @@
+{
+  "profile": "general",
+  "required_fields": [
+    "total_assets",
+    "total_equity",
+    "total_liabilities",
+    "revenue",
+    "profit_for_period",
+    "eps_basic",
+    "operating_cash_flow"
+  ],
+  "fields": {
+    "total_assets": {
+      "statement": "financial_position",
+      "aliases": ["total assets"]
+    },
+    "total_equity": {
+      "statement": "financial_position",
+      "aliases": ["total equity", "total shareholders equity"]
+    },
+    "total_liabilities": {
+      "statement": "financial_position",
+      "aliases": ["total liabilities"]
+    },
+    "total_equity_and_liabilities": {
+      "statement": "financial_position",
+      "aliases": ["total equity and liabilities", "total liabilities and equity", "total liabilities & equity"]
+    },
+    "non_current_assets": {
+      "statement": "financial_position",
+      "aliases": ["total non-current assets"]
+    },
+    "current_assets": {
+      "statement": "financial_position",
+      "aliases": ["total current assets"]
+    },
+    "non_current_liabilities": {
+      "statement": "financial_position",
+      "aliases": ["total non-current liabilities"]
+    },
+    "current_liabilities": {
+      "statement": "financial_position",
+      "aliases": ["total current liabilities"]
+    },
+    "stated_capital": {
+      "statement": "financial_position",
+      "section": "equity",
+      "aliases": ["stated capital", "share capital", "issued capital"]
+    },
+    "reserves": {
+      "statement": "financial_position",
+      "section": "equity",
+      "aliases": ["reserves", "revenue reserves", "capital and reserves"]
+    },
+    "retained_earnings": {
+      "statement": "financial_position",
+      "section": "equity",
+      "aliases": ["retained earnings", "accumulated profit", "retained profit"]
+    },
+    "non_controlling_interest": {
+      "statement": "financial_position",
+      "section": "equity",
+      "aliases": ["non-controlling interest", "non-controlling interests", "minority interest"]
+    },
+    "balance_sheet_cash": {
+      "statement": "financial_position",
+      "section": "current_assets",
+      "aliases": ["cash and cash equivalents", "cash in hand and at bank", "cash and short-term funds"]
+    },
+    "non_current_borrowings": {
+      "statement": "financial_position",
+      "section": "non_current_liabilities",
+      "aliases": ["borrowings", "interest bearing borrowings", "interest-bearing borrowings", "loans and borrowings"]
+    },
+    "current_borrowings": {
+      "statement": "financial_position",
+      "section": "current_liabilities",
+      "aliases": ["borrowings", "interest bearing borrowings", "interest-bearing borrowings", "loans and borrowings"]
+    },
+    "non_current_contract_liabilities": {
+      "statement": "financial_position",
+      "section": "non_current_liabilities",
+      "aliases": ["contract liabilities"]
+    },
+    "current_contract_liabilities": {
+      "statement": "financial_position",
+      "section": "current_liabilities",
+      "aliases": ["contract liabilities"]
+    },
+    "non_current_other_financial_assets": {
+      "statement": "financial_position",
+      "section": "non_current_assets",
+      "aliases": ["other financial assets"]
+    },
+    "current_other_financial_assets": {
+      "statement": "financial_position",
+      "section": "current_assets",
+      "aliases": ["other financial assets"]
+    },
+    "non_current_lease_liabilities": {
+      "statement": "financial_position",
+      "section": "non_current_liabilities",
+      "aliases": ["lease liabilities"]
+    },
+    "current_lease_liabilities": {
+      "statement": "financial_position",
+      "section": "current_liabilities",
+      "aliases": ["lease liabilities"]
+    },
+    "non_current_other_financial_liabilities": {
+      "statement": "financial_position",
+      "section": "non_current_liabilities",
+      "aliases": ["other financial liabilities"]
+    },
+    "current_other_financial_liabilities": {
+      "statement": "financial_position",
+      "section": "current_liabilities",
+      "aliases": ["other financial liabilities"]
+    },
+    "revenue": {
+      "statement": "comprehensive_income",
+      "aliases": ["total revenue", "revenue", "turnover", "revenue from contracts with customers", "gross revenue"]
+    },
+    "gross_profit": {
+      "statement": "comprehensive_income",
+      "aliases": ["gross profit"]
+    },
+    "operating_profit": {
+      "statement": "comprehensive_income",
+      "aliases": ["operating profit", "profit from operations", "results from operating activities"]
+    },
+    "interest_expense": {
+      "statement": "comprehensive_income",
+      "aliases": ["finance costs", "finance cost", "interest expense"]
+    },
+    "profit_before_tax": {
+      "statement": "comprehensive_income",
+      "aliases": ["profit before income tax", "profit before tax", "profit before taxation"]
+    },
+    "income_tax_expense": {
+      "statement": "comprehensive_income",
+      "aliases": ["income tax expense", "income tax", "taxation"]
+    },
+    "profit_for_period": {
+      "statement": "comprehensive_income",
+      "aliases": [
+        "profit for the period",
+        "profit for the year",
+        "profit for the quarter",
+        "profit/(loss) for the period",
+        "profit / (loss) for the period",
+        "profit/(loss) for the year",
+        "net profit for the period",
+        "profit/(loss) after tax for the period",
+        "net profit"
+      ]
+    },
+    "profit_attributable_owners": {
+      "statement": "comprehensive_income",
+      "section": "attributable_profit",
+      "aliases": [
+        "- owners of the company",
+        "owners of the company",
+        "owners of the parent",
+        "equity holders of the parent",
+        "equity holders of the company",
+        "equity holders of the bank"
+      ]
+    },
+    "profit_attributable_nci": {
+      "statement": "comprehensive_income",
+      "section": "attributable_profit",
+      "aliases": ["- non-controlling interest", "non-controlling interest", "non-controlling interests", "minority interest"]
+    },
+    "eps_basic": {
+      "statement": "comprehensive_income",
+      "section": "eps",
+      "forbidden": ["net assets per share", "net asset value", "dividend"],
+      "aliases": [
+        "- basic",
+        "basic",
+        "basic (rs.)",
+        "basic - (rs.)",
+        "basic eps (rs.)",
+        "earnings per share - basic",
+        "basic earnings per share",
+        "basic earnings per share (rs.)",
+        "basic earnings per ordinary share (rs.)",
+        "basic earnings per ordinary share (rs)",
+        "earnings per share : basic/diluted (rs)",
+        "basic, profit for the year attributable to ordinary equity holders of the parent",
+        "earnings per share (rs.)",
+        "basic eps"
+      ]
+    },
+    "eps_diluted": {
+      "statement": "comprehensive_income",
+      "section": "eps",
+      "forbidden": ["net assets per share", "net asset value", "dividend"],
+      "aliases": [
+        "- diluted",
+        "diluted",
+        "diluted (rs.)",
+        "diluted - (rs.)",
+        "earnings per share - diluted",
+        "diluted earnings per share",
+        "diluted earnings per share (rs.)",
+        "diluted earnings per ordinary share (rs.)",
+        "diluted, profit for the year attributable to ordinary equity holders of the parent",
+        "diluted eps"
+      ]
+    },
+    "operating_cash_flow": {
+      "statement": "cash_flows",
+      "aliases": [
+        "net cash inflow from operating activities",
+        "net cash inflow/(outflow) from operating activities",
+        "net cash generated from operating activities",
+        "net cash flows from operating activities",
+        "net cash flow from operating activities",
+        "net cash flow from /(used in) operating activities",
+        "net cash from/(used in) operating activities",
+        "net cash (used in)/generated from operating activities",
+        "net cash generated from/ (used in) operating activities",
+        "net cash flows from/(used in) operating activities",
+        "net cash flows generated from/(used in) operations",
+        "net cash generated (used in)/ generated from operating activities",
+        "net cash from operating activities",
+        "net cash used in operating activities"
+      ]
+    },
+    "investing_cash_flow": {
+      "statement": "cash_flows",
+      "aliases": [
+        "net cash outflow from investing activities",
+        "net cash used in investing activities",
+        "net cash flow from investing activities",
+        "net cash from investing activities"
+      ]
+    },
+    "financing_cash_flow": {
+      "statement": "cash_flows",
+      "aliases": [
+        "net cash outflow from financing activities",
+        "net cash used in financing activities",
+        "net cash flow from financing activities",
+        "net cash from financing activities"
+      ]
+    },
+    "net_increase_in_cash": {
+      "statement": "cash_flows",
+      "aliases": [
+        "net increase in cash and cash equivalents",
+        "net increase / (decrease) in cash and cash equivalents",
+        "increase in cash and cash equivalent",
+        "net change in cash and cash equivalents"
+      ]
+    },
+    "opening_cash": {
+      "statement": "cash_flows",
+      "section": "movement",
+      "aliases": [
+        "at beginning of the period",
+        "at beginning of the year",
+        "cash and cash equivalents at beginning of the period",
+        "cash and cash equivalents at beginning of the year",
+        "at 1 january",
+        "at 1 april"
+      ]
+    },
+    "fx_effect_on_cash": {
+      "statement": "cash_flows",
+      "section": "movement",
+      "aliases": [
+        "effect of exchange rate changes",
+        "effect of exchange rate fluctuations",
+        "exchange differences on cash and cash equivalents"
+      ]
+    },
+    "cash_at_end_per_cash_flow_statement": {
+      "statement": "cash_flows",
+      "section": "movement",
+      "aliases": [
+        "at end of the period",
+        "at end of the year",
+        "cash and cash equivalents at end of the period",
+        "cash and cash equivalents at the end of the period",
+        "cash & cash equivalents at the end of the period",
+        "cash and cash equivalents at end of the year",
+        "gross cash and cash equivalents at end of the period"
+      ]
+    },
+    "bank_overdrafts": {
+      "statement": "cash_flows",
+      "section": "cash_breakdown",
+      "abs_value": true,
+      "aliases": ["bank overdrafts", "bank overdraft", "less: bank overdrafts"]
+    }
+  }
+}
