@@ -622,3 +622,131 @@ def test_groq_per_key_serialization_429_wait_retry_and_single_error_log(memory_d
     assert logs[0]['report_id'] == 'rep-log-1'
     assert logs[0]['key_label'] == 'Groq Serial'
     assert logs[0]['error_type'] == 'http_429'
+
+
+def test_select_statement_pages_mixed_image_rgem_and_annual_scan(tmp_path):
+    import pymupdf
+    from server.extraction.tier3_ai import select_statement_pages
+
+    mixed_pdf = tmp_path / 'mixed_pap.pdf'
+    doc = pymupdf.open()
+    p0 = doc.new_page()
+    p0.insert_text((50, 50), 'PANASIAN POWER PLC\nINTERIM CONDENSED FINANCIAL STATEMENTS')
+    doc.new_page()
+    p2 = doc.new_page()
+    p2.insert_text((50, 50), 'STATEMENT OF COMPREHENSIVE INCOME\nGroup\nRevenue 500,000\nCost of Sales (300,000)\nGross Profit 200,000\nOperating Profit 120,000\nProfit before tax 110,000\nProfit for the period 100,000\nEarnings per share 1.25')
+    p3 = doc.new_page()
+    p3.insert_text((50, 50), 'STATEMENT OF CASHFLOWS\nCash flows from operating activities\nOperating profit before working capital changes 120,000\nNet cash generated from operating activities 80,000\nCash at end of period 150,000')
+    doc.save(str(mixed_pdf))
+    doc.close()
+
+    ctx_mixed = select_statement_pages(str(mixed_pdf), max_pages=6)
+    assert 1 in ctx_mixed['pages']
+    assert 1 in ctx_mixed['page_images']
+    assert ctx_mixed['is_image_only'] is False
+
+    rgem_pdf = tmp_path / 'rgem.pdf'
+    doc2 = pymupdf.open()
+    q0 = doc2.new_page()
+    q0.insert_text((50, 50), 'COMPREHENSIVE INCOME STATEMENT\nRevenue 120,000\nProfit for the period 20,000')
+    q1 = doc2.new_page()
+    q1.insert_text((50, 50), 'FINANCIAL POSITION AS AT 31st December 2025\nTotal Assets 900,000\nTotal Equity 600,000\nTotal Liabilities 300,000')
+    q2 = doc2.new_page()
+    q2.insert_text((50, 50), 'STATEMENT OF CASH FLOWS\nOperating activities 40,000')
+    doc2.save(str(rgem_pdf))
+    doc2.close()
+
+    ctx_rgem = select_statement_pages(str(rgem_pdf), max_pages=6)
+    assert 1 in ctx_rgem['pages']
+    assert 'total assets 900,000' in ctx_rgem['combined_text'].lower()
+
+    annual_pdf = tmp_path / 'mfpe_annual.pdf'
+    doc3 = pymupdf.open()
+    for i in range(46):
+        pg = doc3.new_page()
+        if i == 10:
+            pg.insert_text((50, 50), 'FINANCIAL HIGHLIGHTS - GROUP\nStatement of Profit or Loss summary\nRevenue 500,000')
+        else:
+            pg.insert_text((50, 50), f'Annual Report Narrative Page {i}')
+    p46 = doc3.new_page()
+    p46.insert_text((50, 50), 'STATEMENT OF PROFIT OR LOSS\nGroup\nRevenue 500,000\nProfit for the period 90,000\nEarnings per share 2.50')
+    p47 = doc3.new_page()
+    p47.insert_text((50, 50), 'STATEMENT OF FINANCIAL POSITION\nGroup\nTotal Assets 800,000\nTotal Equity 500,000\nTotal Liabilities 300,000')
+    p48 = doc3.new_page()
+    p48.insert_text((50, 50), 'STATEMENT OF CASH FLOWS\nGroup\nOperating activities 110,000')
+    doc3.save(str(annual_pdf))
+    doc3.close()
+
+    ctx_ann = select_statement_pages(str(annual_pdf), max_pages=6)
+    assert 46 in ctx_ann['pages']
+    assert 47 in ctx_ann['pages']
+    assert 48 in ctx_ann['pages']
+    assert 10 not in ctx_ann['pages']
+
+
+def test_dash_nil_grounding_and_partial_db_merge_fallback(memory_db):
+    from server.extraction.tier3_ai import Tier3ExtractionPayload, Tier3ExtractedField
+    from server.extraction.tier3_verifier import gate1_verbatim_grounding, verify_and_persist_tier3
+    from server.models import CompanyRecord
+
+    page_texts = {
+        0: 'Group\nRevenue 500,000\nProfit for the period 80,000\nEarnings per share 1.60\nOperating activities 95,000'
+    }
+    payload_dash = Tier3ExtractionPayload(
+        reporting_level='Group',
+        unit_multiplier=1000,
+        period_months=3,
+        cf_months=3,
+        fields={
+            'revenue': Tier3ExtractedField(value=500000.0, raw_verbatim='500,000', label_verbatim='Revenue', page=0),
+            'net_interest_income': Tier3ExtractedField(value=0.0, raw_verbatim='-', label_verbatim='Net interest income', page=0),
+            'total_assets': Tier3ExtractedField(value=0.0, raw_verbatim='-', label_verbatim='Total assets', page=0),
+        },
+    )
+    assert gate1_verbatim_grounding(payload_dash, page_texts, False, sector_profile='general') is None
+
+    payload_bad = Tier3ExtractionPayload(
+        reporting_level='Group',
+        unit_multiplier=1000,
+        period_months=3,
+        cf_months=3,
+        fields={
+            'revenue': Tier3ExtractedField(value=999999.0, raw_verbatim='999,999', label_verbatim='Revenue', page=0),
+        },
+    )
+    assert gate1_verbatim_grounding(payload_bad, page_texts, False, sector_profile='general') == 'verbatim_hallucination(revenue:999,999)'
+
+    memory_db.execute(
+        "INSERT INTO companies (symbol, name, sector, quantity_issued, market_cap) VALUES ('MRG.N0000', 'Merge Hotel PLC', 'Consumer Services', 50000000, 1000000000)"
+    )
+    memory_db.execute(
+        """INSERT INTO reports (id, symbol, fiscal_year, period, level, revenue, net_profit, total_assets, total_equity, total_liabilities, eps, operating_cash_flow, extraction_status, status, units_source, created_at)
+           VALUES ('rep-mrg-1', 'MRG.N0000', 2025, 'Q1', 'Group', NULL, NULL, 1200000000, 700000000, 500000000, NULL, NULL, 'needs_review', 'needs_review', 'auto', '2026-01-01T00:00:00Z')"""
+    )
+    memory_db.commit()
+
+    payload_partial = Tier3ExtractionPayload(
+        reporting_level='Group',
+        unit_multiplier=1000,
+        period_months=3,
+        cf_months=3,
+        fields={
+            'revenue': Tier3ExtractedField(value=500000.0, raw_verbatim='500,000', label_verbatim='Revenue', page=0),
+            'profit_for_period': Tier3ExtractedField(value=80000.0, raw_verbatim='80,000', label_verbatim='Profit for the period', page=0),
+            'eps_basic': Tier3ExtractedField(value=1.60, raw_verbatim='1.60', label_verbatim='Earnings per share', page=0),
+            'operating_cash_flow': Tier3ExtractedField(value=95000.0, raw_verbatim='95,000', label_verbatim='Operating activities', page=0),
+            'net_interest_income': Tier3ExtractedField(value=0.0, raw_verbatim='-', label_verbatim='Net interest income', page=0),
+            'total_assets': Tier3ExtractedField(value=0.0, raw_verbatim='-', label_verbatim='Total assets', page=0),
+        },
+    )
+    ok, msg, rid = verify_and_persist_tier3(
+        pdf_path='nonexistent.pdf',
+        company=CompanyRecord(symbol='MRG.N0000', name='Merge Hotel PLC', sector='Consumer Services', quantity_issued=50000000, market_cap=1000000000),
+        fiscal_year=2025,
+        period='Q1',
+        payload=payload_partial,
+        meta={'provider': 'gemini:gemini-3.5-flash-lite', 'is_image_only': False, 'context': {'page_texts': page_texts, 'combined_text': page_texts[0]}},
+        existing_report_id=None,
+    )
+    assert ok is True, msg
+    assert rid == 'rep-mrg-1'

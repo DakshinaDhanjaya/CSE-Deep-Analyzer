@@ -51,6 +51,17 @@ def _token_in_page_text(raw_verbatim: str, page_text: str) -> bool:
     return False
 
 
+def _is_dash_zero(fobj: Optional[Any]) -> bool:
+    if fobj is None or fobj.value is None:
+        return False
+    try:
+        if abs(float(fobj.value)) != 0.0:
+            return False
+    except (TypeError, ValueError):
+        return False
+    return is_placeholder_str(fobj.raw_verbatim)
+
+
 def _field_passes_grounding(
     fobj: Optional[Any],
     page_texts: Dict[int, str],
@@ -59,6 +70,8 @@ def _field_passes_grounding(
 ) -> bool:
     if fobj is None or fobj.value is None:
         return False
+    if _is_dash_zero(fobj):
+        return True
     if is_image_only:
         return True
     verbatim = fobj.raw_verbatim or str(fobj.value)
@@ -70,6 +83,7 @@ def gate1_verbatim_grounding(
     payload: Tier3ExtractionPayload,
     page_texts: Dict[int, str],
     is_image_only: bool,
+    sector_profile: Optional[str] = None,
 ) -> Optional[str]:
     if is_image_only:
         return None
@@ -79,6 +93,10 @@ def gate1_verbatim_grounding(
     for fname in CORE_GROUNDING_FIELDS:
         fobj = payload.fields.get(fname)
         if fobj is None or fobj.value is None or is_placeholder_str(fobj.value):
+            continue
+        if fname == 'net_interest_income' and sector_profile not in ('bank', 'finance', 'finance_lfc'):
+            continue
+        if _is_dash_zero(fobj):
             continue
         if not _field_passes_grounding(fobj, page_texts, all_text, is_image_only):
             if fname == 'total_liabilities' and assets_ok and equity_ok:
@@ -119,8 +137,75 @@ def verify_and_persist_tier3(
     combined_text: str = ctx.get('combined_text') or ''
     is_image_only: bool = bool(meta.get('is_image_only'))
     provider: str = str(meta.get('provider') or 'ai')
+    profile_name = select_profile_for_sector(company.sector)
 
-    g1_err = gate1_verbatim_grounding(payload, page_texts, is_image_only)
+    db = get_db()
+    prev_row = None
+    if existing_report_id:
+        cand = db.execute('SELECT * FROM reports WHERE id = ?', (existing_report_id,)).fetchone()
+        if cand is not None and str(cand['level'] or 'Group') == payload.reporting_level:
+            prev_row = cand
+    if prev_row is None:
+        prev_row = db.execute(
+            'SELECT * FROM reports WHERE symbol = ? AND fiscal_year = ? AND period = ? AND level = ? ORDER BY verified_at DESC LIMIT 1',
+            (company.symbol, fiscal_year, period, payload.reporting_level),
+        ).fetchone()
+    if prev_row is None:
+        level_rows = db.execute(
+            'SELECT * FROM reports WHERE symbol = ? AND fiscal_year = ? AND period = ?',
+            (company.symbol, fiscal_year, period),
+        ).fetchall()
+        if len(level_rows) == 1:
+            prev_row = level_rows[0]
+
+    merge_map = (
+        ('revenue', 'revenue'),
+        ('cost_of_sales', 'cost_of_sales'),
+        ('gross_profit', 'gross_profit'),
+        ('ebit', 'ebit'),
+        ('interest_expense', 'interest_expense'),
+        ('finance_income', 'finance_income'),
+        ('profit_before_tax', 'profit_before_tax'),
+        ('income_tax_expense', 'income_tax_expense'),
+        ('net_profit', 'net_profit'),
+        ('profit_attributable_to_parent', 'profit_attributable_to_parent'),
+        ('eps_basic', 'eps'),
+        ('net_interest_income', 'net_interest_income'),
+        ('impairment_charges', 'impairment_charges'),
+        ('fair_value_gains', 'fair_value_gains'),
+        ('total_assets', 'total_assets'),
+        ('current_assets', 'current_assets'),
+        ('cash_at_end', 'cash_at_end'),
+        ('inventories', 'inventories'),
+        ('trade_receivables', 'trade_receivables'),
+        ('total_equity', 'total_equity'),
+        ('equity_attributable_to_parent', 'equity_attributable_to_parent'),
+        ('non_controlling_interest', 'non_controlling_interest'),
+        ('retained_earnings', 'retained_earnings'),
+        ('stated_capital', 'stated_capital'),
+        ('total_liabilities', 'total_liabilities'),
+        ('current_liabilities', 'current_liabilities'),
+        ('non_current_liabilities', 'non_current_liabilities'),
+        ('short_term_debt', 'short_term_debt'),
+        ('long_term_debt', 'long_term_debt'),
+        ('lease_liabilities', 'lease_liabilities'),
+        ('total_debt', 'total_debt'),
+        ('operating_cash_flow', 'operating_cash_flow'),
+        ('investing_cash_flow', 'investing_cash_flow'),
+        ('financing_cash_flow', 'financing_cash_flow'),
+        ('capex', 'capex'),
+        ('depreciation_amortization', 'depreciation_amortization'),
+        ('dividends_paid', 'dividends_paid'),
+    )
+    if prev_row is not None:
+        prev_keys = set(prev_row.keys())
+        for skey, col in merge_map:
+            if skey in payload.fields and _is_dash_zero(payload.fields[skey]) and col in prev_keys and prev_row[col] is not None:
+                del payload.fields[skey]
+        if profile_name not in ('bank', 'finance', 'finance_lfc') and 'net_interest_income' in payload.fields:
+            del payload.fields['net_interest_income']
+
+    g1_err = gate1_verbatim_grounding(payload, page_texts, is_image_only, sector_profile=profile_name)
     if g1_err:
         return False, f'ai_gate_failed:{g1_err}', None
 
@@ -145,7 +230,7 @@ def verify_and_persist_tier3(
             combined_text = retry_ctx.get('combined_text') or combined_text
             is_image_only = bool(retry_meta.get('is_image_only', is_image_only))
             provider = str(retry_meta.get('provider') or provider)
-            g1_retry_err = gate1_verbatim_grounding(payload, page_texts, is_image_only)
+            g1_retry_err = gate1_verbatim_grounding(payload, page_texts, is_image_only, sector_profile=profile_name)
             if g1_retry_err:
                 return False, f'ai_gate_failed:{g1_retry_err}', None
             g4_err = gate4_group_first(payload, combined_text)
@@ -230,74 +315,31 @@ def verify_and_persist_tier3(
     if unit_mismatch or (eff_mult is not None and int(eff_mult) != mult):
         return False, f'ai_gate_failed:unit_anchor_mismatch(extracted_scale={mult},anchor_scale={eff_mult})', None
 
-    if existing_report_id:
-        db = get_db()
-        prev = db.execute('SELECT * FROM reports WHERE id = ?', (existing_report_id,)).fetchone()
-        if prev is not None and str(prev['level'] or 'Group') == payload.reporting_level:
-            merge_map = (
-                ('revenue', 'revenue'),
-                ('cost_of_sales', 'cost_of_sales'),
-                ('gross_profit', 'gross_profit'),
-                ('ebit', 'ebit'),
-                ('interest_expense', 'interest_expense'),
-                ('finance_income', 'finance_income'),
-                ('profit_before_tax', 'profit_before_tax'),
-                ('income_tax_expense', 'income_tax_expense'),
-                ('net_profit', 'net_profit'),
-                ('profit_attributable_to_parent', 'profit_attributable_to_parent'),
-                ('eps_basic', 'eps'),
-                ('net_interest_income', 'net_interest_income'),
-                ('impairment_charges', 'impairment_charges'),
-                ('fair_value_gains', 'fair_value_gains'),
-                ('total_assets', 'total_assets'),
-                ('current_assets', 'current_assets'),
-                ('cash_at_end', 'cash_at_end'),
-                ('inventories', 'inventories'),
-                ('trade_receivables', 'trade_receivables'),
-                ('total_equity', 'total_equity'),
-                ('equity_attributable_to_parent', 'equity_attributable_to_parent'),
-                ('non_controlling_interest', 'non_controlling_interest'),
-                ('retained_earnings', 'retained_earnings'),
-                ('stated_capital', 'stated_capital'),
-                ('total_liabilities', 'total_liabilities'),
-                ('current_liabilities', 'current_liabilities'),
-                ('non_current_liabilities', 'non_current_liabilities'),
-                ('short_term_debt', 'short_term_debt'),
-                ('long_term_debt', 'long_term_debt'),
-                ('lease_liabilities', 'lease_liabilities'),
-                ('total_debt', 'total_debt'),
-                ('operating_cash_flow', 'operating_cash_flow'),
-                ('investing_cash_flow', 'investing_cash_flow'),
-                ('financing_cash_flow', 'financing_cash_flow'),
-                ('capex', 'capex'),
-                ('depreciation_amortization', 'depreciation_amortization'),
-                ('dividends_paid', 'dividends_paid'),
-            )
-            prev_keys = set(prev.keys())
-            for skey, col in merge_map:
-                if scaled_vals.get(skey) is None and col in prev_keys and prev[col] is not None:
-                    val = float(prev[col])
-                    scaled_vals[skey] = val
-                    provenance[f'{lvl_prefix}.{skey}'] = ValueProvenance(
-                        field_name=skey,
-                        pdf_path=pdf_path,
-                        page_index=0,
-                        printed_page_label=None,
-                        source_line_text=f'tier1_merged:{col}',
-                        bbox=[],
-                        raw_text=str(val),
-                        value=val,
-                        unit_multiplier=1 if skey in PER_SHARE_FIELDS else mult,
-                        entity_level=payload.reporting_level,
-                        statement_type='comprehensive_income',
-                        period_role=f'{payload.reporting_level.lower()}_current',
-                        method='rule',
-                        confidence=0.85,
-                    )
-            if 'net_profit' in scaled_vals and 'profit_for_period' not in scaled_vals:
-                scaled_vals['profit_for_period'] = scaled_vals['net_profit']
+    if prev_row is not None:
+        prev_keys = set(prev_row.keys())
+        for skey, col in merge_map:
+            if scaled_vals.get(skey) is None and col in prev_keys and prev_row[col] is not None:
+                val = float(prev_row[col])
+                scaled_vals[skey] = val
+                provenance[f'{lvl_prefix}.{skey}'] = ValueProvenance(
+                    field_name=skey,
+                    pdf_path=pdf_path,
+                    page_index=0,
+                    printed_page_label=None,
+                    source_line_text=f'tier1_merged:{col}',
+                    bbox=[],
+                    raw_text=str(val),
+                    value=val,
+                    unit_multiplier=1 if skey in PER_SHARE_FIELDS else mult,
+                    entity_level=payload.reporting_level,
+                    statement_type='comprehensive_income',
+                    period_role=f'{payload.reporting_level.lower()}_current',
+                    method='rule',
+                    confidence=0.85,
+                )
+        if 'net_profit' in scaled_vals and 'profit_for_period' not in scaled_vals:
+            scaled_vals['profit_for_period'] = scaled_vals['net_profit']
 
-    profile_name = select_profile_for_sector(company.sector)
     if profile_name == 'finance' and scaled_vals.get('net_interest_income') is None:
         fin_inc = scaled_vals.get('finance_income')
         if fin_inc is None:

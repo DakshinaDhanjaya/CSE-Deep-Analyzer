@@ -216,6 +216,7 @@ def _score_page_for_statements(txt_lower: str) -> int:
         'income statement',
         'statement of comprehensive income',
         'statement of financial position',
+        'financial position',
         'balance sheet',
         'statement of cash flows',
         'cash flow statement',
@@ -225,7 +226,19 @@ def _score_page_for_statements(txt_lower: str) -> int:
     for kw in ('revenue', 'total assets', 'total equity', 'operating activities', 'earnings per share'):
         if kw in txt_lower:
             score += 2
+    if _is_highlights_page(txt_lower):
+        score -= 8
     return score
+
+
+def _is_highlights_page(txt_lower: str) -> bool:
+    head = '\n'.join((txt_lower or '').splitlines()[:8])
+    if any(kw in txt_lower for kw in ('financial highlights', 'at a glance', 'key performance indicators', 'five year summary')):
+        return True
+    return any(
+        kw in head
+        for kw in ('explanatory notes', 'notes to the financial statements', 'notes to the interim', 'notes to the condensed')
+    )
 
 
 def _compact_statement_text(raw: str) -> str:
@@ -318,6 +331,7 @@ def select_statement_pages(pdf_path: str, max_pages: int = 8, force_vision: bool
             return sorted(
                 valid,
                 key=lambda p: (
+                    1 if _is_highlights_page(_page_low(p)) else 0,
                     0 if ('group' in _page_low(p) or 'consolidated' in _page_low(p)) else 1,
                     p,
                 ),
@@ -340,14 +354,31 @@ def select_statement_pages(pdf_path: str, max_pages: int = 8, force_vision: bool
         bs_candidates = _prefer_group(located.financial_position)
         cf_candidates = _prefer_group(located.cash_flows)
 
+        if inc_candidates and all(_is_highlights_page(_page_low(p)) for p in inc_candidates):
+            inc_candidates = []
+        if bs_candidates and all(_is_highlights_page(_page_low(p)) for p in bs_candidates):
+            bs_candidates = []
+        if cf_candidates and all(_is_highlights_page(_page_low(p)) for p in cf_candidates):
+            cf_candidates = []
+
         if not inc_candidates or not bs_candidates or not cf_candidates:
-            for pidx in range(min(num_pages, 40)):
+            for pidx in range(num_pages):
                 low = _page_low(pidx)
-                if not inc_candidates and any(k in low for k in ('statement of profit or loss', 'income statement', 'statement of comprehensive income')):
+                if _is_highlights_page(low):
+                    continue
+                if not inc_candidates and any(
+                    k in low for k in ('statement of profit or loss', 'income statement', 'statement of comprehensive income', 'comprehensive income statement')
+                ):
                     inc_candidates.append(pidx)
-                if not bs_candidates and any(k in low for k in ('statement of financial position', 'balance sheet')):
+                if not bs_candidates and any(
+                    k in low for k in ('statement of financial position', 'financial position', 'balance sheet')
+                ) and any(
+                    anc in low for anc in ('total assets', 'non-current assets', 'current assets', 'total equity', 'stated capital', 'assets')
+                ):
                     bs_candidates.append(pidx)
-                if not cf_candidates and any(k in low for k in ('statement of cash flows', 'cash flow statement')):
+                if not cf_candidates and any(
+                    k in low for k in ('statement of cash flows', 'cash flow statement', 'statement of cashflows')
+                ):
                     cf_candidates.append(pidx)
 
         inc_pages = _with_continuation(inc_candidates, ('earnings per share', 'basic eps', 'profit attributable', 'profit for the period'))
@@ -360,9 +391,27 @@ def select_statement_pages(pdf_path: str, max_pages: int = 8, force_vision: bool
                 if p not in ordered and len(ordered) < max_pages:
                     ordered.append(p)
 
+        low_text_pages: set[int] = set()
+        if not inc_pages or not bs_pages or not cf_pages:
+            candidate_img_pages: List[int] = []
+            for base_p in list(ordered):
+                for adj in (base_p - 1, base_p + 1):
+                    if 0 <= adj < num_pages and adj not in ordered and adj not in candidate_img_pages:
+                        candidate_img_pages.append(adj)
+            for pidx in range(min(num_pages, 10)):
+                if pidx not in ordered and pidx not in candidate_img_pages:
+                    candidate_img_pages.append(pidx)
+            for pidx in candidate_img_pages:
+                if len(ordered) >= max_pages:
+                    break
+                nchars = len(re.sub(r'\s+', '', doc[pidx].get_text('text') or ''))
+                if nchars < 80:
+                    ordered.append(pidx)
+                    low_text_pages.add(pidx)
+
         if len(ordered) < 3:
             scored: List[Tuple[int, int]] = []
-            for pidx in range(min(num_pages, 40)):
+            for pidx in range(num_pages):
                 sc = _score_page_for_statements(_page_low(pidx))
                 if sc > 0:
                     scored.append((sc, pidx))
@@ -381,14 +430,17 @@ def select_statement_pages(pdf_path: str, max_pages: int = 8, force_vision: bool
             raw = doc[pidx].get_text('text') or ''
             cleaned = _compact_statement_text(raw)
             page_texts[pidx] = cleaned
-            total_chars += len(re.sub(r'\s+', '', cleaned))
+            nchars = len(re.sub(r'\s+', '', cleaned))
+            total_chars += nchars
+            if nchars < 80:
+                low_text_pages.add(pidx)
 
         is_image_only = total_chars < 200
         page_images: Dict[int, bytes] = {}
-        if is_image_only or force_vision:
-            for pidx in sorted(ordered)[:max_pages]:
-                pix = doc[pidx].get_pixmap(dpi=160, colorspace=pymupdf.csGRAY)
-                page_images[pidx] = pix.tobytes('png')
+        pages_to_render = sorted(ordered)[:max_pages] if (is_image_only or force_vision) else sorted(low_text_pages)[:max_pages]
+        for pidx in pages_to_render:
+            pix = doc[pidx].get_pixmap(dpi=160, colorspace=pymupdf.csGRAY)
+            page_images[pidx] = pix.tobytes('png')
 
         inc_pages = [p for p in inc_pages if p in page_texts]
         bs_pages = [p for p in bs_pages if p in page_texts]
@@ -434,7 +486,7 @@ def _build_extraction_prompt(
         'Rules:\n'
         '1. Extract Group (Consolidated) figures first; fall back to Company ONLY if no Group statement exists.\n'
         '2. Extract the CURRENT reporting period column (for quarterly P&L use standalone 3-month column where present; note cash flow YTD months in cf_months).\n'
-        '3. Report numbers AS PRINTED on the statement (do NOT multiply by 1000 or 1000000; put the statement scale 1, 1000, or 1000000 in unit_multiplier). Convert bracketed negatives like (1,234) to -1234. Never calculate or sum total_liabilities if no literal "Total Liabilities" line is printed — omit it or leave it null.\n'
+        '3. Report numbers AS PRINTED on the statement (do NOT multiply by 1000 or 1000000; put the statement scale 1, 1000, or 1000000 in unit_multiplier). Convert bracketed negatives like (1,234) to -1234. Never calculate or sum total_liabilities if no literal "Total Liabilities" line is printed — omit it or leave it null. Omit any field whose cell is "-", "–", or nil instead of returning 0, and omit net_interest_income for non-bank/non-finance companies.\n'
         '4. For every extracted field, include raw_verbatim (exact printed number string on the page), label_verbatim (exact row label), and page (integer PAGE number from --- PAGE X ---).\n'
         f'5. Allowed field keys: {fields_csv}.\n'
         '6. Return ONLY compact minified JSON with zero prose or markdown, matching: '
@@ -590,7 +642,7 @@ def extract_with_tier3_ai(
     ai_cfg = get_ai_control_settings()
     max_pages = max(3, min(8, int(ai_cfg.get('max_pages') or 8)))
     ctx = select_statement_pages(pdf_path, max_pages=max_pages, force_vision=force_vision)
-    use_vision = bool(ctx['is_image_only'] or force_vision)
+    use_vision = bool(ctx['is_image_only'] or force_vision or ctx.get('page_images'))
     if use_vision and not ai_cfg.get('multimodal_enabled', True):
         return None, {'error': 'multimodal_disabled_for_scanned_pdf', 'provider': None, 'context': ctx}
 
