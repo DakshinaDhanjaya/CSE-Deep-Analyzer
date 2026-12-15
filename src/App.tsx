@@ -87,7 +87,7 @@ export default function App() {
             <LayoutDashboard size={16} />
           </div>
           <h1 className="text-sm font-bold tracking-tight uppercase whitespace-nowrap">
-            CSE Analyst Desktop
+            CSE Deep Analyzer
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-1 min-w-0 text-[11px] font-semibold uppercase tracking-wide">
@@ -166,7 +166,7 @@ export default function App() {
             className={`${t.card} px-4 py-2.5 flex flex-col md:flex-row items-center justify-between gap-2 text-[10px] shrink-0`}
           >
             <span className={`font-mono uppercase font-bold ${t.heading}`}>
-              CSE Analyst Desktop • Local Python &amp; SQLite Edition
+              CSE Deep Analyzer • Local Python &amp; SQLite Edition
             </span>
             <span className={`text-center md:text-right ${t.muted}`}>
               Rule-based educational research tool for personal use only, not licensed investment advice. Data is delayed and from unofficial sources; verify with official CSE and company filings.

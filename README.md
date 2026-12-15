@@ -1,6 +1,6 @@
 <div align="center">
 
-# 📊 CSE Analyst Desktop
+# 📊 CSE Deep Analyzer
 
 **Institutional-Grade Quantitative Equity Research, Smart Money Radar, Sri Lanka Macro Overlay & Automated SLFRS/LKAS Financial Extraction Platform for the Colombo Stock Exchange (CSE)**
 
@@ -145,10 +145,52 @@ cse-stock-analysis-main/
 ├── analytics/                  # SQL analytics views & CSV export utilities
 ├── scripts/                    # Batch extraction, signal refresh & DB maintenance scripts
 ├── tests/                      # Pytest unit, parity & integration test suite
-├── public/                     # Static frontend assets
+├── public/                     # Static frontend assets & app icons (favicon.ico, app-icon.png, logo.svg)
 ├── .gitattributes              # GitHub Linguist language detection rules
 ├── .gitignore                  # Local DB, secrets, build & environment exclusions
+├── desktop.py                  # Native Windows desktop launcher (pywebview)
 ├── pyproject.toml              # Python project configuration
 ├── requirements.txt            # Python dependencies
 ├── package.json                # Node/Vite frontend dependencies
-└── run.bat                     # Standalone Windows launcher
+└── run.bat                     # Standalone Windows browser launcher (supports --build)
+```
+
+---
+
+## 🚀 Quick Start (Native Desktop & Web Browser)
+
+### 1. Clone & Install Dependencies
+```powershell
+git clone https://github.com/DakshinaDhanjaya/CSE-Deep-Analyzer.git
+cd CSE-Deep-Analyzer
+
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+npm install
+npm run build
+```
+
+### 2. Verify Build & Tests
+```powershell
+npx tsc --noEmit
+.venv\Scripts\python.exe -m pytest -q
+```
+
+### 3. Launch CSE Deep Analyzer
+
+#### Option A: Native Windows Desktop App (`pywebview`)
+```powershell
+.venv\Scripts\python.exe desktop.py
+```
+Create a Windows Desktop shortcut (`CSE Deep Analyzer.lnk`) using:
+```powershell
+.venv\Scripts\python.exe desktop.py --create-shortcut
+```
+
+#### Option B: Web Browser Mode
+```powershell
+.venv\Scripts\python.exe -m uvicorn server.app:create_app --factory --host 127.0.0.1 --port 8000
+```
+On Windows, you can also double-click `run.bat` (or run `run.bat --build` to rebuild the frontend first) and open `http://127.0.0.1:8000`.
