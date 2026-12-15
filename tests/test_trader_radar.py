@@ -340,3 +340,31 @@ def test_bounded_accum_ratio_fallback_target_rr_and_buy_now_rs_gate():
     )
     assert lagging_stage1['action_status'] != 'BUY NOW (Aligned)'
     assert lagging_stage1['action_status'] == 'ACCUMULATE (Value Dip)'
+
+
+def test_cse_low_volume_consolidation_dampening_vs_breakout_accumulation():
+    aspi = _make_bars('ASPI', [10000.0 for _ in range(70)])
+
+    sideways_vols = [100000.0 for _ in range(50)] + [40000.0 for _ in range(19)] + [26000.0]
+    sideways_closes = [100.0 for _ in range(60)] + [100.0 + i * 0.1 for i in range(10)]
+    quiet = compute_cse_trader_radar(
+        prices=_make_bars('QUIET.N0000', sideways_closes, sideways_vols),
+        aspi_prices=aspi,
+        rating='Buy',
+        safety_tier='Safe',
+    )
+    assert quiet['accum_ratio_10d'] is not None
+    assert quiet['accum_ratio_10d'] <= 2.50
+    assert quiet['smart_money_signal'] != 'Accumulation'
+
+    breakout_vols = [20000.0 for _ in range(50)] + [18000.0 for _ in range(10)] + [30000.0 for _ in range(9)] + [38000.0]
+    breakout_closes = [100.0 for _ in range(60)] + [100.0 + i * 0.4 for i in range(10)]
+    breakout = compute_cse_trader_radar(
+        prices=_make_bars('BRKT.N0000', breakout_closes, breakout_vols),
+        aspi_prices=aspi,
+        rating='Buy',
+        safety_tier='Safe',
+    )
+    assert breakout['rvol_20d'] >= 1.15
+    assert breakout['accum_ratio_10d'] >= 1.50
+    assert breakout['smart_money_signal'] == 'Accumulation'

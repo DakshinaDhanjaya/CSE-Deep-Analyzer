@@ -358,13 +358,20 @@ def compute_cse_trader_radar(
 
     rs_rating = rs_rating_override if rs_rating_override is not None else _fallback_rs_rating(raw_rs)
 
+    active_vols_all = [b['volume'] for b in bars if b['volume'] > 0]
     active_vols = [b['volume'] for b in bars[:-1] if b['volume'] > 0][-20:]
     latest_vol = bars[-1]['volume']
-    if latest_vol > 0 and active_vols:
-        avg_vol_20 = sum(active_vols) / float(len(active_vols))
-        rvol_20d = _r2(latest_vol / avg_vol_20) if avg_vol_20 > 0 else None
+    avg_vol_20 = (sum(active_vols) / float(len(active_vols))) if active_vols else 0.0
+    if latest_vol > 0 and avg_vol_20 > 0:
+        rvol_20d = _r2(latest_vol / avg_vol_20)
     else:
         rvol_20d = None
+
+    vols_20_inc = active_vols_all[-20:]
+    vols_60_inc = active_vols_all[-60:]
+    avg_20_inc = (sum(vols_20_inc) / float(len(vols_20_inc))) if vols_20_inc else 0.0
+    avg_60_inc = (sum(vols_60_inc) / float(len(vols_60_inc))) if vols_60_inc else 0.0
+    vol_20d_60d = (avg_20_inc / avg_60_inc) if (avg_20_inc > 0 and avg_60_inc > 0) else 1.0
 
     active_sessions: List[Tuple[float, float, float]] = []
     for i in range(1, len(bars)):
@@ -372,13 +379,23 @@ def compute_cse_trader_radar(
             active_sessions.append((bars[i]['close'], bars[i - 1]['close'], bars[i]['volume']))
     last_10 = active_sessions[-10:]
     up_vol = 0.0
+    avg_turnover_10d = 0.0
     if last_10:
         up_vol = sum(v for c, pc, v in last_10 if c >= pc)
         down_vol = sum(v for c, pc, v in last_10 if c < pc)
-        if down_vol <= 0.0:
-            accum_ratio_10d = 10.0 if up_vol > 0.0 else 0.0
+        avg_vol_10d = sum(v for _, _, v in last_10) / float(len(last_10))
+        avg_turnover_10d = avg_vol_10d * price
+        if avg_vol_20 <= 0.0:
+            accum_ratio_10d = 1.0
         else:
-            accum_ratio_10d = _r2(min(10.0, up_vol / down_vol))
+            effective_down_vol = max(down_vol, 0.25 * avg_vol_20)
+            raw_accum = up_vol / effective_down_vol
+            eff_rvol = rvol_20d if rvol_20d is not None else 1.0
+            vol_activity_scale = min(1.0, eff_rvol, vol_20d_60d / 0.85)
+            if eff_rvol < 1.0 or vol_20d_60d < 0.85:
+                accum_ratio_10d = _r2(min(2.50, raw_accum * max(0.0, vol_activity_scale)))
+            else:
+                accum_ratio_10d = _r2(min(10.0, raw_accum))
     else:
         accum_ratio_10d = None
 
@@ -388,10 +405,11 @@ def compute_cse_trader_radar(
         and len(last_10) >= 5
         and up_vol > 0.0
         and accum_ratio_10d is not None
-        and (
-            accum_ratio_10d >= 1.40
-            or (rvol_20d is not None and rvol_20d >= 1.50 and latest_change_up and accum_ratio_10d >= 1.15)
-        )
+        and accum_ratio_10d >= 1.50
+        and rvol_20d is not None
+        and rvol_20d >= 1.15
+        and vol_20d_60d >= 0.90
+        and avg_turnover_10d >= 500_000.0
     ):
         smart_money_signal = 'Accumulation'
     elif (

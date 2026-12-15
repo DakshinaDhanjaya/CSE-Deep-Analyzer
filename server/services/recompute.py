@@ -147,6 +147,46 @@ def _finalize_scored_record(
     )
 
     canon_sector = normalize_sector_name(company.sector)
+    sec_low = canon_sector.strip().lower()
+    if sec_low in ('banks', 'diversified financials'):
+        sc.drivers.positive = [
+            d
+            for d in sc.drivers.positive
+            if 'cash flow accrual quality' not in (d.label or '').lower()
+        ]
+        sc.drivers.negative = [
+            d
+            for d in sc.drivers.negative
+            if 'cash flow accrual quality' not in (d.label or '').lower()
+        ]
+        qual_p = sc.pillars.get('quality')
+        if qual_p is not None and qual_p.score is not None:
+            cfo_np = qual_p.metrics.get('cfo_to_net_profit')
+            if cfo_np is not None and float(cfo_np) < 0.7:
+                accrual_s = max(0.0, min(100.0, ((float(cfo_np) - 0.2) / 1.05) * 100.0))
+                denom = max(1, len([k for k, v in qual_p.metrics.items() if v is not None]))
+                delta = (50.0 - accrual_s) / float(denom)
+                old_q = float(qual_p.score)
+                new_q = round(max(0.0, min(100.0, old_q + delta)), 1)
+                qual_p.score = new_q
+                if sc.composite is not None and qual_p.effective_weight > 0:
+                    sc.composite = round(
+                        max(0.0, min(100.0, float(sc.composite) + (new_q - old_q) * float(qual_p.effective_weight))),
+                        1,
+                    )
+    if sec_low in ('banks', 'diversified financials', 'insurance'):
+        sc.drivers.positive = [
+            d
+            for d in sc.drivers.positive
+            if 'graham margin of safety' not in (d.label or '').lower()
+            and 'ncavps' not in (d.label or '').lower()
+        ]
+        sc.drivers.negative = [
+            d
+            for d in sc.drivers.negative
+            if 'graham margin of safety' not in (d.label or '').lower()
+            and 'ncavps' not in (d.label or '').lower()
+        ]
     mom_score = sc.pillars['momentum'].score if 'momentum' in sc.pillars else None
     mom_metrics = dict(sc.pillars['momentum'].metrics) if 'momentum' in sc.pillars else {}
     db_metrics_dict = sc.drivers.metrics.model_dump()

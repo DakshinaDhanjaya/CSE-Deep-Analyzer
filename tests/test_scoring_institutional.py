@@ -303,3 +303,57 @@ def test_step0_section_and_capex_normalization():
         'Cash Flows From/(Used in) Investing Activities Acquisition of Property, Plant and Equipment'
     )
     assert norm == 'acquisition of property plant and equipment'
+
+
+def test_recompute_financial_sectors_accrual_and_graham_ncavps_exclusions():
+    from server.db.settings import get_settings
+    from server.services.recompute import _finalize_scored_record
+
+    def _run_for_sector(sym: str, sec: str):
+        comp = CompanyRecord(symbol=sym, name=sym, sector=sec, quantity_issued=100_000_000.0, market_cap=10_000_000_000.0)
+        rep = ReportRecord(
+            id=f'{sym}-2026', symbol=sym, fiscal_year=2026, period='Annual', level='Group',
+            revenue=15_000_000_000.0, net_profit=3_000_000_000.0,
+            total_assets=100_000_000_000.0, total_equity=15_000_000_000.0, total_liabilities=85_000_000_000.0,
+            current_assets=20_000_000_000.0, current_liabilities=10_000_000_000.0,
+            operating_cash_flow=-5_000_000_000.0, eps=30.0,
+            net_interest_income=8_000_000_000.0,
+            status='valid', units_source='extracted',
+        )
+        prices = _make_prices(close=100.0)
+        sc = compute_stock_score(
+            ScoringInput(company=comp, reports=[rep], prices=prices, settings=AppSettings(), nowIso='2026-12-14T00:00:00Z')
+        )
+        return _finalize_scored_record(
+            sc,
+            company=comp,
+            price=100.0,
+            price_bars_count=len(prices),
+            has_voting_sibling=False,
+            tv={},
+            usable_rep=rep.model_dump(),
+            tech_sig=None,
+            prev_tech_sig=None,
+            qual_sum=None,
+            macro_snap={},
+            settings=get_settings(),
+            prices=prices,
+            aspi_prices=prices,
+        )
+
+    bank_sc = _run_for_sector('SAMP.N0000', 'Banks')
+    lfc_sc = _run_for_sector('LOFC.N0000', 'Diversified Financials')
+    ins_sc = _run_for_sector('CINS.N0000', 'Insurance')
+
+    for sc in (bank_sc, lfc_sc):
+        assert all('cash flow accrual quality' not in (d.label or '').lower() for d in sc.drivers.negative + sc.drivers.positive)
+        assert all(
+            'graham margin of safety' not in (d.label or '').lower() and 'ncavps' not in (d.label or '').lower()
+            for d in sc.drivers.negative + sc.drivers.positive
+        )
+
+    assert any('cash flow accrual quality' in (d.label or '').lower() for d in ins_sc.drivers.negative)
+    assert all(
+        'graham margin of safety' not in (d.label or '').lower() and 'ncavps' not in (d.label or '').lower()
+        for d in ins_sc.drivers.negative + ins_sc.drivers.positive
+    )
