@@ -226,6 +226,8 @@ class _CandidateStock:
     macro_stance: str = 'Neutral'
     macro_return_adj_pct: float = 0.0
     macro_drivers: str = ''
+    safety_tier: str = 'Moderate'
+    market_stage: str = ''
 
 
 def _safety_grade_from_score(score: float) -> str:
@@ -386,6 +388,8 @@ def _build_candidate_universe(
             debt_to_equity=de_val,
             interest_coverage=ic_val,
             is_net_cash=is_net_cash,
+            safety_tier=str(sc.safety_tier or sc.drivers.safety_grade or 'Moderate'),
+            market_stage=str(sc.market_stage or ''),
         )
     return out
 
@@ -600,6 +604,7 @@ def _select_diversified_candidates(
     budget_lkr: Optional[float] = None,
     fee_rate: float = 0.0112,
     excluded_symbols: Optional[set[str]] = None,
+    strict_buy_only: bool = False,
 ) -> List[_CandidateStock]:
     min_conf_rank = CONFIDENCE_RANK.get(min_confidence, 2)
     pool: List[_CandidateStock] = []
@@ -610,11 +615,20 @@ def _select_diversified_candidates(
             continue
         if c.rating in ('Sell', 'Strong Sell', 'Insufficient data'):
             continue
+        if c.safety_tier in ('Caution', 'High Risk'):
+            continue
+        if c.market_stage.startswith('Stage 3') or c.market_stage.startswith('Stage 4'):
+            continue
         if CONFIDENCE_RANK.get(c.confidence, 1) < min_conf_rank:
             continue
         if c.stock_safety_score < min_safety_score:
             continue
         pool.append(c)
+
+    if strict_buy_only:
+        buy_pool = [c for c in pool if c.rating in ('Buy', 'Strong Buy')]
+        if len(buy_pool) >= min(3, target_holdings_count):
+            pool = buy_pool
 
     if len(pool) < max(3, min(5, target_holdings_count)):
         fallback_pool = [
@@ -622,6 +636,8 @@ def _select_diversified_candidates(
             for c in universe.values()
             if (not exclude_illiquid or not c.illiquid)
             and not c.is_trap
+            and c.safety_tier not in ('Caution', 'High Risk')
+            and not (c.market_stage.startswith('Stage 3') or c.market_stage.startswith('Stage 4'))
             and c.rating not in ('Sell', 'Strong Sell', 'Insufficient data')
         ]
         if fallback_pool:
@@ -890,6 +906,7 @@ def _simulate_multi_horizon_forecast(
     dividend_wht_pct: float = 15.0,
     reinvest_dividends: bool = True,
     expected_inflation_pct: float = 5.5,
+    strict_buy_only: Optional[bool] = None,
 ) -> Dict[str, Any]:
     syms = [s for s, w in weights.items() if w > 1e-6 and s in universe]
     total_months = max(6, int(round(horizon_years * 12)))
@@ -1196,6 +1213,7 @@ def _build_execution_plan(
     dividend_wht_pct: float = 15.0,
     reinvest_dividends: bool = True,
     expected_inflation_pct: float = 5.5,
+    strict_buy_only: Optional[bool] = None,
 ) -> Dict[str, Any]:
     if mode == 'new_portfolio':
         planned_budget_lkr = max(0.0, float(investment_capital_lkr))
@@ -1436,6 +1454,7 @@ def optimize_portfolio(
     dividend_wht_pct: float = 15.0,
     reinvest_dividends: bool = True,
     expected_inflation_pct: float = 5.5,
+    strict_buy_only: Optional[bool] = None,
 ) -> Dict[str, Any]:
     defaults = RISK_PROFILE_DEFAULTS[risk_profile]
     eff_max_sector = clamp(float(max_sector_weight if max_sector_weight is not None else defaults['max_sector_weight']), 0.15, 0.60)
@@ -1502,6 +1521,7 @@ def optimize_portfolio(
     if max_sector_weight is None and eff_count <= 4:
         eff_max_sector = max(eff_max_sector, min(0.40, 1.0 / max(1, eff_count) + 0.05))
 
+    eff_strict_buy = bool(strict_buy_only) if strict_buy_only is not None else (mode == 'new_portfolio')
     excluded_expensive: set[str] = set()
     selected = _select_diversified_candidates(
         universe=universe,
@@ -1515,6 +1535,7 @@ def optimize_portfolio(
         budget_lkr=active_budget_lkr if mode in ('new_portfolio', 'fresh_capital') else None,
         fee_rate=eff_fee_rate,
         excluded_symbols=excluded_expensive,
+        strict_buy_only=eff_strict_buy,
     )
 
     if mode == 'fresh_capital':

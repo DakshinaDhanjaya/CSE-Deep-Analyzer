@@ -463,9 +463,9 @@ def compute_cse_trader_radar(
     stop_loss = _r2(max(price * 0.85, min(price * 0.94, raw_stop)))
 
     if fair_value is not None and fair_value > price * 1.05:
-        target_price = _r2(min(float(fair_value), price * 2.0))
+        target_price = _r2(max(price * 1.03, min(float(fair_value), price * 2.0)))
     else:
-        target_price = _r2(min(max(high_52w, price + 3.0 * atr14), price * 2.0))
+        target_price = _r2(max(price * 1.03, min(max(high_52w, price + 3.0 * atr14), price * 2.0)))
 
     net_upside_pct: Optional[float] = None
     net_risk_pct: Optional[float] = None

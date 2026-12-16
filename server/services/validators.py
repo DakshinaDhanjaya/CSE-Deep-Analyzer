@@ -132,11 +132,12 @@ def validate_report_for_scoring(r: ReportRecord) -> ReportValidationResult:
     return ReportValidationResult(usable=len(reasons) == 0, reasons=reasons)
 
 
-def _is_ytd_cashflow_series(latest_four: List[ReportRecord], field: str) -> bool:
-    if any(q.period == 'Q4' and q.months_covered == 12 for q in latest_four):
-        return True
-    if any(q.cumulative_values_json for q in latest_four):
-        return True
+def _is_ytd_series(latest_four: List[ReportRecord], field: str, check_months: bool = True) -> bool:
+    if check_months:
+        if any(q.period == 'Q4' and q.months_covered == 12 for q in latest_four):
+            return True
+        if any(q.cumulative_values_json for q in latest_four):
+            return True
     vals_by_fy: Dict[int, Dict[str, float]] = {}
     for q in latest_four:
         v = getattr(q, field)
@@ -144,14 +145,27 @@ def _is_ytd_cashflow_series(latest_four: List[ReportRecord], field: str) -> bool
             vals_by_fy.setdefault(q.fiscal_year, {})[q.period] = abs(float(v))
     for fy_vals in vals_by_fy.values():
         q1 = fy_vals.get('Q1')
-        q4 = fy_vals.get('Q4')
+        q2 = fy_vals.get('Q2')
         q3 = fy_vals.get('Q3')
+        q4 = fy_vals.get('Q4')
         if q1 is not None and q1 > 0:
-            if q4 is not None and q4 >= 1.5 * q1:
-                return True
-            if q3 is not None and q3 >= 1.5 * q1:
-                return True
+            if check_months:
+                if q4 is not None and q4 >= 1.5 * q1:
+                    return True
+                if q3 is not None and q3 >= 1.5 * q1:
+                    return True
+            else:
+                if q2 is not None and q2 >= 1.70 * q1:
+                    return True
+                if q3 is not None and q3 >= 2.35 * q1 and (q2 is None or q3 >= q2):
+                    return True
+                if q4 is not None and q4 >= 3.0 * q1 and (q3 is None or q4 >= q3):
+                    return True
     return False
+
+
+def _is_ytd_cashflow_series(latest_four: List[ReportRecord], field: str) -> bool:
+    return _is_ytd_series(latest_four, field, check_months=True)
 
 
 def _synthesize_ttm_report(
@@ -187,11 +201,11 @@ def _synthesize_ttm_report(
                 count += 1
         return total if count == 4 else None
 
-    def ttm_cashflow(field: str) -> Optional[float]:
+    def ttm_flow(field: str, is_cashflow: bool = False) -> Optional[float]:
         latest_val = getattr(latest, field)
         if not isinstance(latest_val, (int, float)) or not math.isfinite(latest_val):
             return sum_nullable(field)
-        if not _is_ytd_cashflow_series(latest_four, field):
+        if not _is_ytd_series(latest_four, field, check_months=is_cashflow):
             return sum_nullable(field)
         if latest.period == 'Q4':
             return float(latest_val)
@@ -214,8 +228,8 @@ def _synthesize_ttm_report(
                 return float(fy_val)
         return None
 
-    ocf_ttm = ttm_cashflow('operating_cash_flow')
-    capex_ttm = ttm_cashflow('capex')
+    ocf_ttm = ttm_flow('operating_cash_flow', is_cashflow=True)
+    capex_ttm = ttm_flow('capex', is_cashflow=True)
     fcf_ttm = (
         ocf_ttm - abs(capex_ttm)
         if ocf_ttm is not None and capex_ttm is not None
@@ -226,27 +240,27 @@ def _synthesize_ttm_report(
         update={
             'id': f'ttm-{latest.symbol}-{latest.fiscal_year}-{latest.period}',
             'period': 'TTM',
-            'revenue': sum_nullable('revenue'),
-            'cost_of_sales': sum_nullable('cost_of_sales'),
-            'gross_profit': sum_nullable('gross_profit'),
-            'ebit': sum_nullable('ebit'),
-            'interest_expense': sum_nullable('interest_expense'),
-            'finance_income': sum_nullable('finance_income'),
-            'profit_before_tax': sum_nullable('profit_before_tax'),
-            'income_tax_expense': sum_nullable('income_tax_expense'),
-            'net_profit': sum_nullable('net_profit'),
-            'profit_attributable_to_parent': sum_nullable('profit_attributable_to_parent'),
-            'eps': sum_nullable('eps'),
-            'depreciation_amortization': sum_nullable('depreciation_amortization'),
-            'fair_value_gains': sum_nullable('fair_value_gains'),
-            'impairment_charges': sum_nullable('impairment_charges'),
+            'revenue': ttm_flow('revenue'),
+            'cost_of_sales': ttm_flow('cost_of_sales'),
+            'gross_profit': ttm_flow('gross_profit'),
+            'ebit': ttm_flow('ebit'),
+            'interest_expense': ttm_flow('interest_expense'),
+            'finance_income': ttm_flow('finance_income'),
+            'profit_before_tax': ttm_flow('profit_before_tax'),
+            'income_tax_expense': ttm_flow('income_tax_expense'),
+            'net_profit': ttm_flow('net_profit'),
+            'profit_attributable_to_parent': ttm_flow('profit_attributable_to_parent'),
+            'eps': ttm_flow('eps'),
+            'depreciation_amortization': ttm_flow('depreciation_amortization'),
+            'fair_value_gains': ttm_flow('fair_value_gains'),
+            'impairment_charges': ttm_flow('impairment_charges'),
             'operating_cash_flow': ocf_ttm,
-            'investing_cash_flow': ttm_cashflow('investing_cash_flow'),
-            'financing_cash_flow': ttm_cashflow('financing_cash_flow'),
+            'investing_cash_flow': ttm_flow('investing_cash_flow', is_cashflow=True),
+            'financing_cash_flow': ttm_flow('financing_cash_flow', is_cashflow=True),
             'capex': capex_ttm,
             'free_cash_flow': fcf_ttm,
-            'dividends_paid': ttm_cashflow('dividends_paid'),
-            'dividends_per_share': sum_nullable('dividends_per_share'),
+            'dividends_paid': ttm_flow('dividends_paid', is_cashflow=True),
+            'dividends_per_share': ttm_flow('dividends_per_share'),
         }
     )
 

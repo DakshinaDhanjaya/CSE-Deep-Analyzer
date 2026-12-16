@@ -40,6 +40,7 @@ class PortfolioAnalyzeRequest(BaseModel):
     dividend_wht_pct: float = Field(default=15.0, ge=0.0, le=50.0)
     reinvest_dividends: bool = True
     expected_inflation_pct: float = Field(default=5.5, ge=0.0, le=40.0)
+    strict_buy_only: Optional[bool] = None
 
 
 class PortfolioAiReviewRequest(BaseModel):
@@ -146,6 +147,7 @@ async def analyze_portfolio_endpoint(req: PortfolioAnalyzeRequest):
         dividend_wht_pct=req.dividend_wht_pct,
         reinvest_dividends=req.reinvest_dividends,
         expected_inflation_pct=req.expected_inflation_pct,
+        strict_buy_only=req.strict_buy_only,
     )
 
 
