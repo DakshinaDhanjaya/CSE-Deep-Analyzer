@@ -141,20 +141,52 @@ _pool_lock = threading.Lock()
 _rr_cursor = 0
 _key_locks: Dict[int, threading.Lock] = {}
 _key_locks_guard = threading.Lock()
+_in_use_key_ids: set[int] = set()
+_in_use_guard = threading.Lock()
+_last_key_request_mono: Dict[int, float] = {}
+
+PROVIDER_MIN_INTERVAL_SEC: Dict[str, float] = {
+    'gemini': 4.2,
+    'groq': 2.2,
+    'openrouter': 2.2,
+    'cerebras': 2.0,
+    'mistral': 4.0,
+    'sambanova': 3.0,
+}
+
+
+def is_rpm_rate_limit_error(error_msg: str, headers: Optional[Dict[str, Any]] = None) -> bool:
+    low = (error_msg or '').lower()
+    if any(d in low for d in ('perday', 'per_day', 'per day', 'requests per day', 'rpd', 'daily limit', 'current quota')):
+        return False
+    return any(
+        m in low
+        for m in ('perminute', 'per_minute', 'per minute', 'requests per minute', 'tokens per minute', 'rpm', 'tpm', 'try again in', 'rate limit')
+    )
 
 
 @contextmanager
 def acquire_key_slot(key_id: int, provider: str) -> Iterator[None]:
-    if provider != 'groq':
-        yield
-        return
     with _key_locks_guard:
         lock = _key_locks.get(key_id)
         if lock is None:
             lock = threading.Lock()
             _key_locks[key_id] = lock
     with lock:
-        yield
+        with _in_use_guard:
+            _in_use_key_ids.add(key_id)
+            last_mono = _last_key_request_mono.get(key_id)
+        min_gap = PROVIDER_MIN_INTERVAL_SEC.get((provider or '').lower(), 0.0)
+        if last_mono is not None and min_gap > 0:
+            elapsed = time.monotonic() - last_mono
+            if elapsed < min_gap:
+                time.sleep(min_gap - elapsed)
+        try:
+            yield
+        finally:
+            with _in_use_guard:
+                _last_key_request_mono[key_id] = time.monotonic()
+                _in_use_key_ids.discard(key_id)
 
 
 def _utc_today() -> str:
@@ -619,10 +651,14 @@ def select_ordered_keys(is_image_only: bool = False) -> List[Dict[str, Any]]:
                 continue
             eligible.append(d)
 
+        with _in_use_guard:
+            in_use_snapshot = set(_in_use_key_ids)
+
         prov_rank = {p: i for i, p in enumerate(order)}
         if cfg['rotation_mode'] == 'round_robin':
             eligible.sort(
                 key=lambda x: (
+                    1 if x['id'] in in_use_snapshot else 0,
                     prov_rank.get(x['provider'], 99),
                     x['priority'],
                     x['id'],
@@ -631,10 +667,12 @@ def select_ordered_keys(is_image_only: bool = False) -> List[Dict[str, Any]]:
             if len(eligible) > 1:
                 shift = _rr_cursor % len(eligible)
                 eligible = eligible[shift:] + eligible[:shift]
+                eligible.sort(key=lambda x: 1 if x['id'] in in_use_snapshot else 0)
                 _rr_cursor = (_rr_cursor + 1) % len(eligible)
         else:
             eligible.sort(
                 key=lambda x: (
+                    1 if x['id'] in in_use_snapshot else 0,
                     prov_rank.get(x['provider'], 99),
                     x['priority'],
                     x['requests_today'],
@@ -947,7 +985,7 @@ def record_key_error(
         cooldown_until = (now + timedelta(seconds=15)).isoformat().replace('+00:00', 'Z')
     elif status_code == 429 or '429' in low or 'quota' in low or 'rate' in low or 'resource_exhausted' in low:
         new_status = 'rate_limited'
-        secs = _parse_reset_seconds(hdrs, error_msg)
+        secs = 20 if is_rpm_rate_limit_error(error_msg, hdrs) else _parse_reset_seconds(hdrs, error_msg)
         cooldown_until = (now + timedelta(seconds=secs)).isoformat().replace('+00:00', 'Z')
     else:
         new_status = 'error'

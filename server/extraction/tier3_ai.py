@@ -8,10 +8,12 @@ from typing import Any, Dict, List, Literal, Optional, Tuple
 import pymupdf
 import requests
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from ..db.reports import list_reports_by_symbol
 from .key_pool import (
     acquire_key_slot,
     get_ai_control_settings,
     get_soonest_cooldown_info,
+    is_rpm_rate_limit_error,
     record_key_error,
     record_key_success,
     rotate_key_to_next_free_model,
@@ -475,17 +477,46 @@ def select_statement_pages(pdf_path: str, max_pages: int = 8, force_vision: bool
         doc.close()
 
 
+def _build_quarter_grounding_context(symbol: str, fiscal_year: int, period: str) -> str:
+    try:
+        reports = list_reports_by_symbol(symbol)
+    except Exception:
+        return ''
+    verified = [r for r in reports if r.extraction_status in ('auto_verified', 'verified')]
+    if not verified:
+        return ''
+    parts: List[str] = []
+    for r in verified:
+        if r.fiscal_year == fiscal_year and r.period in ('Q1', 'Q2', 'Q3', 'Q4', 'Annual') and r.period != period:
+            rev = f'{r.revenue:,.0f}' if r.revenue is not None else 'N/A'
+            np = f'{r.net_profit:,.0f}' if r.net_profit is not None else 'N/A'
+            parts.append(f'FY{r.fiscal_year} {r.period} ({r.level}): Rev={rev}, NP={np}')
+        elif r.fiscal_year == fiscal_year - 1 and r.period == 'Annual':
+            rev = f'{r.revenue:,.0f}' if r.revenue is not None else 'N/A'
+            np = f'{r.net_profit:,.0f}' if r.net_profit is not None else 'N/A'
+            parts.append(f'FY{r.fiscal_year} Annual ({r.level}): Rev={rev}, NP={np}')
+    if not parts:
+        return ''
+    return '\nGrounding Context (existing verified figures for reference — do NOT copy): ' + ' | '.join(parts[:6])
+
+
 def _build_extraction_prompt(
     symbol: str,
     fiscal_year: int,
     period: str,
     text_block: str,
     group_only_override: bool = False,
+    grounding_context: str = '',
 ) -> str:
     fields_csv = ', '.join(TIER3_FIELD_NAMES)
     override_note = (
         '\nCRITICAL: This filing contains Group (Consolidated) statements. You MUST extract ONLY Group / Consolidated figures, set "reporting_level": "Group", and ignore Company columns.\n'
         if group_only_override
+        else ''
+    )
+    quarterly_note = (
+        f'\nCRITICAL FOR QUARTERLY FILING ({period}): Extract ONLY the 3-Month Standalone Period column ("3 Months Ended ..." / "Quarter Ended ...") for Income Statement P&L and NEVER the cumulative "6 Months", "9 Months", or "12 Months / Year Ended" YTD column when both appear side-by-side.\n'
+        if period in ('Q1', 'Q2', 'Q3', 'Q4')
         else ''
     )
     return (
@@ -494,13 +525,14 @@ def _build_extraction_prompt(
         '1. Extract Group (Consolidated) figures first; fall back to Company ONLY if no Group statement exists.\n'
         '2. Extract the CURRENT reporting period column (for quarterly P&L use standalone 3-month column where present; note cash flow YTD months in cf_months).\n'
         '3. Report numbers AS PRINTED on the statement (do NOT multiply by 1000 or 1000000; put the statement scale 1, 1000, or 1000000 in unit_multiplier). Convert bracketed negatives like (1,234) to -1234. Never calculate or sum total_liabilities if no literal "Total Liabilities" line is printed — omit it or leave it null. Omit any field whose cell is "-", "–", or nil instead of returning 0, and omit net_interest_income for non-bank/non-finance companies.\n'
-        '4. For every extracted field, include raw_verbatim (exact printed number string on the page), label_verbatim (exact row label), and page (integer PAGE number from --- PAGE X ---).\n'
-        f'5. Allowed field keys: {fields_csv}.\n'
-        '6. Return ONLY compact minified JSON with zero prose or markdown, matching: '
+        '4. BALANCE SHEET CHECK: Before returning JSON, verify total_equity + total_liabilities == total_assets, non_current_liabilities + current_liabilities == total_liabilities, and non_current_assets + current_assets == total_assets.\n'
+        '5. For every extracted field, include raw_verbatim (exact printed number string on the page), label_verbatim (exact row label), and page (integer PAGE number from --- PAGE X ---).\n'
+        f'6. Allowed field keys: {fields_csv}.\n'
+        '7. Return ONLY compact minified JSON with zero prose or markdown, matching: '
         '{"reporting_level": "Group"|"Company", "unit_multiplier": 1|1000|1000000, "period_months": 3|6|9|12, '
         '"cf_months": 3|6|9|12, "statement_pages": {"inc": int|null, "bs": int|null, "cf": int|null}, '
         '"fields": {"<field_key>": {"value": float, "raw_verbatim": str, "label_verbatim": str, "page": int}}}.'
-        f'{override_note}\n\n'
+        f'{quarterly_note}{override_note}{grounding_context}\n\n'
         + text_block
     )
 
@@ -676,12 +708,14 @@ def extract_with_tier3_ai(
             return 2
         ordered_keys = sorted(ordered_keys, key=_strength_rank)
 
+    grounding_ctx = _build_quarter_grounding_context(symbol, fiscal_year, period)
     prompt_compact = _build_extraction_prompt(
         symbol,
         fiscal_year,
         period,
         ctx['combined_text'],
         group_only_override=group_only_override,
+        grounding_context=grounding_ctx,
     )
     prompt_large = _build_extraction_prompt(
         symbol,
@@ -689,6 +723,7 @@ def extract_with_tier3_ai(
         period,
         ctx.get('combined_text_large') or ctx['combined_text'],
         group_only_override=group_only_override,
+        grounding_context=grounding_ctx,
     )
     page_images = ctx['page_images'] if use_vision else None
     last_err = ''
@@ -777,10 +812,8 @@ def extract_with_tier3_ai(
                     except Exception as rot_exc:
                         rot_sc = getattr(rot_exc, 'status_code', None)
                         rot_low = str(rot_exc).lower()
-                        is_per_minute = any(
-                            k in rot_low
-                            for k in ('tokens per minute', 'tpm', 'rpm', 'requests per minute', 'try again in')
-                        )
+                        rot_hdrs = getattr(rot_exc, 'headers', None)
+                        is_rpm = is_rpm_rate_limit_error(str(rot_exc), rot_hdrs)
                         is_quota = (
                             (
                                 rot_sc == 429
@@ -789,7 +822,7 @@ def extract_with_tier3_ai(
                                 or 'quota' in rot_low
                                 or 'daily limit' in rot_low
                             )
-                            and not is_per_minute
+                            and not is_rpm
                         )
                         if is_quota:
                             next_free = rotate_key_to_next_free_model(

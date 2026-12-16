@@ -862,3 +862,190 @@ def test_aq_prefix_probe_404_fallback_and_socket_reset_retry(memory_db):
         assert res_err['ok'] is False
         assert res_err['key']['last_status'] == 'error'
 
+
+def test_transient_rpm_20s_cooldown_and_failover_without_model_rotation(memory_db):
+    from datetime import datetime, timezone
+    from server.extraction.key_pool import save_ai_control_settings
+    from server.extraction.tier3_ai import Tier3ExtractionPayload, extract_with_tier3_ai
+
+    k1 = add_api_key(provider='gemini', label='Gem RPM 1', api_key='AIzaSyRpmKey0001', priority=1)
+    k2 = add_api_key(provider='gemini', label='Gem RPM 2', api_key='AIzaSyRpmKey0002', priority=2)
+    save_ai_control_settings({'provider_order': ['gemini'], 'smart_vision_routing': False, 'request_delay_sec': 0.0})
+
+    fake_ctx = {
+        'pages': [0],
+        'page_texts': {0: 'Revenue 100'},
+        'combined_text': 'Revenue 100',
+        'is_image_only': False,
+        'page_images': {},
+        'located': None,
+    }
+    used_secrets = []
+
+    def fake_gemini_rpm(secret, model_name, prompt, page_images=None):
+        used_secrets.append((secret, model_name))
+        if secret == 'AIzaSyRpmKey0001':
+            err = RuntimeError('HTTP 429: Rate limit exceeded: PerMinute RPM limit reached')
+            setattr(err, 'status_code', 429)
+            raise err
+        return (
+            Tier3ExtractionPayload(reporting_level='Group', unit_multiplier=1000, period_months=3, cf_months=3),
+            80,
+            {},
+        )
+
+    with patch('server.extraction.tier3_ai.select_statement_pages', return_value=fake_ctx), \
+         patch('server.extraction.tier3_ai._call_gemini', side_effect=fake_gemini_rpm):
+        payload, meta = extract_with_tier3_ai('dummy.pdf', 'TEST.N0000', 2026, 'Q1')
+        assert payload is not None
+        assert used_secrets == [
+            ('AIzaSyRpmKey0001', 'gemini-3.1-flash-lite'),
+            ('AIzaSyRpmKey0002', 'gemini-3.1-flash-lite'),
+        ]
+        assert meta['key_id'] == k2['id']
+
+    k1_after = next(x for x in list_api_keys_masked() if x['id'] == k1['id'])
+    assert k1_after['enabled'] is True
+    assert k1_after['last_status'] == 'rate_limited'
+    assert k1_after['model'] == 'gemini-3.1-flash-lite'
+    assert k1_after['auto_rotated_from'] is None
+    cd_dt = datetime.fromisoformat(k1_after['cooldown_until'].replace('Z', '+00:00'))
+    delta_s = (cd_dt - datetime.now(timezone.utc)).total_seconds()
+    assert 5 <= delta_s <= 25
+
+
+def test_verify_unit_mult_1_no_symbol_nameerror_and_reconcile_ytd_and_liabilities(memory_db):
+    from server.db.companies import CompanyRecord
+    from server.db.reports import get_report_by_id, upsert_report
+    from server.extraction.tier3_ai import Tier3ExtractionPayload, _build_extraction_prompt
+    from server.extraction.tier3_verifier import verify_and_persist_tier3
+
+    comp = CompanyRecord(
+        symbol='RECON.N0000',
+        name='Reconcile PLC',
+        sector='Telecommunication Services',
+        quantity_issued=100,
+        market_cap=1000.0,
+    )
+    upsert_report(
+        {
+            'id': 'RECON_2025_Q1',
+            'symbol': 'RECON.N0000',
+            'fiscal_year': 2025,
+            'period': 'Q1',
+            'period_end_date': '2025-06-30',
+            'level': 'Group',
+            'revenue': 100.0,
+            'net_profit': 20.0,
+            'total_assets': 1000.0,
+            'total_equity': 400.0,
+            'total_liabilities': 600.0,
+            'eps': 0.20,
+            'operating_cash_flow': 25.0,
+            'extraction_status': 'auto_verified',
+        }
+    )
+    upsert_report(
+        {
+            'id': 'RECON_2025_Q3',
+            'symbol': 'RECON.N0000',
+            'fiscal_year': 2025,
+            'period': 'Q3',
+            'period_end_date': '2025-12-31',
+            'level': 'Group',
+            'revenue': 110.0,
+            'net_profit': 22.0,
+            'total_assets': 1000.0,
+            'total_equity': 400.0,
+            'total_liabilities': 600.0,
+            'eps': 0.22,
+            'operating_cash_flow': 25.0,
+            'extraction_status': 'auto_verified',
+        }
+    )
+    upsert_report(
+        {
+            'id': 'RECON_2025_Q4',
+            'symbol': 'RECON.N0000',
+            'fiscal_year': 2025,
+            'period': 'Q4',
+            'period_end_date': '2026-03-31',
+            'level': 'Group',
+            'revenue': 120.0,
+            'net_profit': 24.0,
+            'total_assets': 1000.0,
+            'total_equity': 400.0,
+            'total_liabilities': 600.0,
+            'eps': 0.24,
+            'operating_cash_flow': 25.0,
+            'extraction_status': 'auto_verified',
+        }
+    )
+    upsert_report(
+        {
+            'id': 'RECON_2025_ANN',
+            'symbol': 'RECON.N0000',
+            'fiscal_year': 2025,
+            'period': 'Annual',
+            'period_end_date': '2026-03-31',
+            'level': 'Group',
+            'revenue': 435.0,
+            'net_profit': 87.0,
+            'total_assets': 1000.0,
+            'total_equity': 400.0,
+            'total_liabilities': 600.0,
+            'eps': 0.87,
+            'operating_cash_flow': 100.0,
+            'extraction_status': 'auto_verified',
+        }
+    )
+
+    prompt = _build_extraction_prompt('RECON.N0000', 2025, 'Q2', 'Revenue 205')
+    assert '3-Month Standalone Period' in prompt
+    assert 'BALANCE SHEET CHECK' in prompt
+
+    page_text = (
+        'Group Revenue 205 Profit for the period 41 '
+        'Total Assets 1000 Total Equity 400 Total Liabilities 600 '
+        'Non-current liabilities 200 EPS 0.21 Operating cash flow 25'
+    )
+    payload = Tier3ExtractionPayload(
+        reporting_level='Group',
+        unit_multiplier=1,
+        period_months=6,
+        cf_months=6,
+        fields={
+            'revenue': {'value': 205.0, 'raw_verbatim': '205', 'label_verbatim': 'Revenue', 'page': 0},
+            'profit_for_period': {'value': 41.0, 'raw_verbatim': '41', 'label_verbatim': 'Profit for the period', 'page': 0},
+            'net_profit': {'value': 41.0, 'raw_verbatim': '41', 'label_verbatim': 'Profit for the period', 'page': 0},
+            'total_assets': {'value': 1000.0, 'raw_verbatim': '1000', 'label_verbatim': 'Total Assets', 'page': 0},
+            'total_equity': {'value': 400.0, 'raw_verbatim': '400', 'label_verbatim': 'Total Equity', 'page': 0},
+            'total_liabilities': {'value': 600.0, 'raw_verbatim': '600', 'label_verbatim': 'Total Liabilities', 'page': 0},
+            'non_current_liabilities': {'value': 200.0, 'raw_verbatim': '200', 'label_verbatim': 'Non-current liabilities', 'page': 0},
+            'eps_basic': {'value': 0.21, 'raw_verbatim': '0.21', 'label_verbatim': 'EPS', 'page': 0},
+            'operating_cash_flow': {'value': 25.0, 'raw_verbatim': '25', 'label_verbatim': 'Operating cash flow', 'page': 0},
+        },
+    )
+    meta = {
+        'provider': 'gemini:gemini-3.1-flash-lite',
+        'context': {'page_texts': {0: page_text}, 'combined_text': page_text, 'is_image_only': False},
+        'is_image_only': False,
+    }
+    ok, msg, rep_id = verify_and_persist_tier3(
+        pdf_path='dummy.pdf',
+        company=comp,
+        fiscal_year=2025,
+        period='Q2',
+        payload=payload,
+        meta=meta,
+        existing_report_id='RECON_2025_Q2',
+        period_end_date='2025-09-30',
+        fiscal_year_end_month=3,
+    )
+    assert ok is True, msg
+    saved = get_report_by_id(rep_id or 'RECON_2025_Q2')
+    assert saved is not None
+    assert saved.revenue == 105.0
+    assert saved.net_profit == 21.0
+    assert saved.current_liabilities == 400.0
+

@@ -246,7 +246,7 @@ def verify_and_persist_tier3(
             for fname, fobj in payload.fields.items()
             if fobj.value is not None and fname not in PER_SHARE_FIELDS
         }
-        stored_for_guard = list_reports_by_symbol(symbol)
+        stored_for_guard = list_reports_by_symbol(company.symbol)
         _, mult, _ = apply_historical_unit_scale_guardrail(probe_vals, stored_for_guard, unit_multiplier=mult)
     raw_vals: Dict[str, float] = {}
     scaled_vals: Dict[str, float] = {}
@@ -403,6 +403,104 @@ def verify_and_persist_tier3(
         return False, f'ai_gate_failed:missing_required({",".join(missing_req)})', None
 
     stored_reports = list_reports_by_symbol(company.symbol)
+
+    derived_component = False
+    ta_v = scaled_vals.get('total_assets')
+    te_v = scaled_vals.get('total_equity')
+    tl_v = scaled_vals.get('total_liabilities')
+    if ta_v is not None and te_v is not None and tl_v is not None and abs((te_v + tl_v) - ta_v) <= max(1e-6, 0.015 * abs(ta_v)):
+        cl_v = scaled_vals.get('current_liabilities')
+        ncl_v = scaled_vals.get('non_current_liabilities')
+        if (cl_v is None or cl_v == 0.0) and (ncl_v is not None and ncl_v > 0.0) and tl_v > ncl_v:
+            derived_cl = tl_v - ncl_v
+            scaled_vals['current_liabilities'] = derived_cl
+            derived_component = True
+            provenance[f'{lvl_prefix}.current_liabilities'] = ValueProvenance(
+                field_name='current_liabilities',
+                pdf_path=pdf_path,
+                page_index=0,
+                printed_page_label=None,
+                source_line_text='derived:total_liabilities-non_current_liabilities',
+                bbox=[],
+                raw_text=str(derived_cl),
+                value=derived_cl,
+                unit_multiplier=mult,
+                entity_level=payload.reporting_level,
+                statement_type='financial_position',
+                period_role=f'{payload.reporting_level.lower()}_current',
+                method='derived',
+                confidence=0.9,
+            )
+        elif (ncl_v is None or ncl_v == 0.0) and (cl_v is not None and cl_v > 0.0) and tl_v > cl_v:
+            derived_ncl = tl_v - cl_v
+            scaled_vals['non_current_liabilities'] = derived_ncl
+            derived_component = True
+            provenance[f'{lvl_prefix}.non_current_liabilities'] = ValueProvenance(
+                field_name='non_current_liabilities',
+                pdf_path=pdf_path,
+                page_index=0,
+                printed_page_label=None,
+                source_line_text='derived:total_liabilities-current_liabilities',
+                bbox=[],
+                raw_text=str(derived_ncl),
+                value=derived_ncl,
+                unit_multiplier=mult,
+                entity_level=payload.reporting_level,
+                statement_type='financial_position',
+                period_role=f'{payload.reporting_level.lower()}_current',
+                method='derived',
+                confidence=0.9,
+            )
+
+    if period in ('Q2', 'Q3', 'Q4'):
+        by_yr = {
+            r.period: r
+            for r in stored_reports
+            if r.fiscal_year == fiscal_year and r.extraction_status in ('auto_verified', 'verified')
+        }
+        ann_rec = by_yr.get('Annual')
+        prior_map = {'Q2': ('Q1',), 'Q3': ('Q1', 'Q2'), 'Q4': ('Q1', 'Q2', 'Q3')}
+        prior_qs = prior_map[period]
+        if ann_rec is not None and all(q in by_yr for q in ('Q1', 'Q2', 'Q3', 'Q4') if q != period):
+            for fkey, ann_attr in (('revenue', 'revenue'), ('net_profit', 'net_profit')):
+                ann_val = getattr(ann_rec, ann_attr, None)
+                ext_val = scaled_vals.get(fkey)
+                if ann_val is None or ext_val is None:
+                    continue
+                other_vals = [getattr(by_yr[q], ann_attr, None) for q in ('Q1', 'Q2', 'Q3', 'Q4') if q != period]
+                prior_vals = [getattr(by_yr[q], ann_attr, None) for q in prior_qs]
+                if any(v is None for v in other_vals) or any(v is None for v in prior_vals):
+                    continue
+                raw_sum = float(ext_val) + sum(float(v) for v in other_vals if v is not None)
+                tol = max(1e-6, 0.02 * abs(float(ann_val)))
+                if abs(raw_sum - float(ann_val)) > tol:
+                    prior_sum = sum(float(v) for v in prior_vals if v is not None)
+                    standalone_val = float(ext_val) - prior_sum
+                    adj_sum = standalone_val + sum(float(v) for v in other_vals if v is not None)
+                    if abs(adj_sum - float(ann_val)) <= tol:
+                        scaled_vals[fkey] = standalone_val
+                        if fkey == 'net_profit':
+                            scaled_vals['profit_for_period'] = standalone_val
+                        provenance[f'{lvl_prefix}.{fkey}'] = ValueProvenance(
+                            field_name=fkey,
+                            pdf_path=pdf_path,
+                            page_index=0,
+                            printed_page_label=None,
+                            source_line_text='derived:ytd_minus_prior_quarters',
+                            bbox=[],
+                            raw_text=str(standalone_val),
+                            value=standalone_val,
+                            unit_multiplier=mult,
+                            entity_level=payload.reporting_level,
+                            statement_type='comprehensive_income',
+                            period_role=f'{payload.reporting_level.lower()}_current',
+                            method='derived',
+                            confidence=0.9,
+                        )
+
+    if derived_component:
+        meta = {**meta, 'derived_component': True}
+
     issues, _ = run_validation_suite(
         group_current=scaled_vals if payload.reporting_level == 'Group' else {},
         group_comparative={},

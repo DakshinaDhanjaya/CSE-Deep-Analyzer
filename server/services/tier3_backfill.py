@@ -594,9 +594,9 @@ def run_tier3_ai_backfill(
                 return
 
         ai_cfg = get_ai_control_settings()
-        req_conc = max(1, min(8, int(ai_cfg.get('concurrency') or 4)))
+        req_conc = max(1, min(5, int(ai_cfg.get('concurrency') or 5)))
         active_ready_count = sum(1 for k in keys if k['enabled'] and k['last_status'] != 'invalid_key')
-        effective_workers = max(1, min(req_conc, active_ready_count, len(candidates)))
+        effective_workers = min(5, max(1, min(req_conc, active_ready_count, len(candidates))))
         with _tier3_lock:
             _tier3_status['active_workers'] = effective_workers
         abort_event = threading.Event()
