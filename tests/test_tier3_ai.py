@@ -244,7 +244,7 @@ def test_http_413_rotates_to_next_key_without_locking_out_groq(memory_db):
 
     save_ai_control_settings({'provider_order': ['groq', 'gemini', 'openrouter'], 'smart_vision_routing': False})
     g = add_api_key(provider='groq', label='Groq 413', api_key='gsk_413Key1234', priority=1)
-    add_api_key(provider='gemini', label='Gemini Backup', api_key='AQ.Ab8RN6Backup413', model='gemini-3.5-flash-lite', priority=1)
+    add_api_key(provider='gemini', label='Gemini Backup', api_key='AQ.Ab8RN6Backup413', model='gemini-2.5-flash-lite', priority=1)
 
     fake_ctx = {
         'pages': [0],
@@ -265,7 +265,7 @@ def test_http_413_rotates_to_next_key_without_locking_out_groq(memory_db):
          patch('server.extraction.tier3_ai._call_gemini', return_value=(_base_payload(), 100, {})):
         payload, meta = extract_with_tier3_ai('dummy.pdf', 'TEST.N0000', 2026, 'Q1')
         assert payload is not None
-        assert meta['provider'] == 'gemini:gemini-3.5-flash-lite'
+        assert meta['provider'] == 'gemini:gemini-2.5-flash-lite'
         groq_row = next(x for x in list_api_keys_masked() if x['id'] == g['id'])
         assert groq_row['last_status'] == 'ready'
         assert groq_row['cooldown_until'] is None
@@ -287,7 +287,7 @@ def test_gate4_violation_triggers_one_shot_group_retry(memory_db, tmp_path):
 
     with patch(
         'server.extraction.tier3_verifier.extract_with_tier3_ai',
-        return_value=(group_payload, {'provider': 'gemini:gemini-3.5-flash-lite', 'context': ctx, 'is_image_only': False}),
+        return_value=(group_payload, {'provider': 'gemini:gemini-2.5-flash-lite', 'context': ctx, 'is_image_only': False}),
     ) as retry_mock:
         ok, msg, rep_id = verify_and_persist_tier3(
             pdf_path=str(pdf_file),
@@ -343,7 +343,7 @@ def test_groq_reasoning_effort_low_and_400_rotation(memory_db):
 
     save_ai_control_settings({'provider_order': ['groq', 'gemini', 'openrouter'], 'smart_vision_routing': False})
     g = add_api_key(provider='groq', label='Groq 400', api_key='gsk_400Key1234', priority=1)
-    add_api_key(provider='gemini', label='Gemini Backup', api_key='AQ.Ab8RN6Backup400', model='gemini-3.5-flash-lite', priority=1)
+    add_api_key(provider='gemini', label='Gemini Backup', api_key='AQ.Ab8RN6Backup400', model='gemini-2.5-flash-lite', priority=1)
     fake_ctx = {'pages': [0], 'page_texts': {0: 'Revenue 100'}, 'combined_text': 'Revenue 100', 'is_image_only': False, 'page_images': {}, 'located': None}
 
     def fail_400(*args, **kwargs):
@@ -356,7 +356,7 @@ def test_groq_reasoning_effort_low_and_400_rotation(memory_db):
          patch('server.extraction.tier3_ai._call_gemini', return_value=(_base_payload(), 100, {})):
         payload, meta = extract_with_tier3_ai('dummy.pdf', 'TEST.N0000', 2026, 'Q1')
         assert payload is not None
-        assert meta['provider'] == 'gemini:gemini-3.5-flash-lite'
+        assert meta['provider'] == 'gemini:gemini-2.5-flash-lite'
         groq_row = next(x for x in list_api_keys_masked() if x['id'] == g['id'])
         assert groq_row['last_status'] == 'ready'
 
@@ -379,7 +379,7 @@ def test_gemini_no_thinking_config_and_response_mime_fallback():
     }
 
     with patch('server.extraction.tier3_ai.requests.post', side_effect=[r_bad, r_ok]) as post_mock:
-        payload, toks, _ = _call_gemini('AQ.Test', 'gemini-3.5-flash-lite', 'prompt')
+        payload, toks, _ = _call_gemini('AQ.Test', 'gemini-2.5-flash-lite', 'prompt')
         assert payload.reporting_level == 'Group'
         assert toks == 90
         assert post_mock.call_count == 2
@@ -433,7 +433,7 @@ def test_deterministic_total_liabilities_derivation_when_omitted_or_ungrounded(m
         fiscal_year=2026,
         period='Annual',
         payload=payload,
-        meta={'provider': 'gemini:gemini-3.5-flash-lite', 'is_image_only': False, 'context': {'page_texts': texts, 'combined_text': '\n'.join(texts.values())}},
+        meta={'provider': 'gemini:gemini-2.5-flash-lite', 'is_image_only': False, 'context': {'page_texts': texts, 'combined_text': '\n'.join(texts.values())}},
     )
     assert ok is True
     assert rep_id is not None
@@ -449,7 +449,7 @@ def test_prefer_stronger_model_order_on_gate4_retry(memory_db):
 
     save_ai_control_settings({'provider_order': ['groq', 'gemini', 'openrouter'], 'smart_vision_routing': False})
     add_api_key(provider='groq', label='Groq 20B', api_key='gsk_20bKey1234', model='openai/gpt-oss-20b', priority=1)
-    add_api_key(provider='gemini', label='Gemini 3.5', api_key='AQ.Ab8RN6Strong1234', model='gemini-3.5-flash-lite', priority=1)
+    add_api_key(provider='gemini', label='Gemini 3.5', api_key='AQ.Ab8RN6Strong1234', model='gemini-2.5-flash-lite', priority=1)
 
     fake_ctx = {'pages': [0], 'page_texts': {0: 'Revenue 100'}, 'combined_text': 'Revenue 100', 'is_image_only': False, 'page_images': {}, 'located': None}
     with patch('server.extraction.tier3_ai.select_statement_pages', return_value=fake_ctx), \
@@ -459,7 +459,7 @@ def test_prefer_stronger_model_order_on_gate4_retry(memory_db):
         assert payload is not None
         assert gem_mock.call_count == 1
         assert groq_mock.call_count == 0
-        assert meta['provider'] == 'gemini:gemini-3.5-flash-lite'
+        assert meta['provider'] == 'gemini:gemini-2.5-flash-lite'
 
 
 def test_guaranteed_three_statement_page_selection_and_provider_budgets(tmp_path):
@@ -508,7 +508,7 @@ def test_vision_fallback_on_missing_required(memory_db, tmp_path):
 
     with patch(
         'server.extraction.tier3_verifier.extract_with_tier3_ai',
-        return_value=(full_payload, {'provider': 'gemini:gemini-3.5-flash-lite', 'context': ctx, 'is_image_only': True}),
+        return_value=(full_payload, {'provider': 'gemini:gemini-2.5-flash-lite', 'context': ctx, 'is_image_only': True}),
     ) as vis_mock:
         ok, msg, rep_id = verify_and_persist_tier3(
             pdf_path=str(pdf_file),
@@ -555,7 +555,7 @@ def test_dash_placeholder_normalization_and_non_bank_finance_fallback(memory_db)
         fiscal_year=2026,
         period='Q1',
         payload=p,
-        meta={'provider': 'gemini:gemini-3.5-flash-lite', 'is_image_only': False, 'context': {'page_texts': texts, 'combined_text': '\n'.join(texts.values())}},
+        meta={'provider': 'gemini:gemini-2.5-flash-lite', 'is_image_only': False, 'context': {'page_texts': texts, 'combined_text': '\n'.join(texts.values())}},
     )
     assert ok is True
     assert rep_id is not None
@@ -745,7 +745,7 @@ def test_dash_nil_grounding_and_partial_db_merge_fallback(memory_db):
         fiscal_year=2025,
         period='Q1',
         payload=payload_partial,
-        meta={'provider': 'gemini:gemini-3.5-flash-lite', 'is_image_only': False, 'context': {'page_texts': page_texts, 'combined_text': page_texts[0]}},
+        meta={'provider': 'gemini:gemini-2.5-flash-lite', 'is_image_only': False, 'context': {'page_texts': page_texts, 'combined_text': page_texts[0]}},
         existing_report_id=None,
     )
     assert ok is True, msg

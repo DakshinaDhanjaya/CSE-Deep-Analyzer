@@ -52,7 +52,7 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState('actionable');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
-  const [viewMode, setViewMode] = useState<'screener' | 'fundamentals' | 'gemini'>('screener');
+  const [viewMode, setViewMode] = useState<'screener' | 'fundamentals'>('screener');
   const [screenerTableMode, setScreenerTableMode] = useState<'overview' | 'fundamentals' | 'trader'>(() => {
     try {
       const saved = localStorage.getItem('cse_screener_view_mode');
@@ -79,7 +79,6 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
     }
   };
   const [fundamentals, setFundamentals] = useState<any[]>([]);
-  const [geminiRows, setGeminiRows] = useState<any[]>([]);
   const [reconciliation, setReconciliation] = useState<any>(null);
   const [pipelineLoading, setPipelineLoading] = useState(false);
 
@@ -121,15 +120,11 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
   useEffect(() => {
     if (viewMode === 'screener') return;
     setPipelineLoading(true);
-    const url =
-      viewMode === 'fundamentals'
-        ? `/api/pipelines/fundamentals${search.trim() ? `?search=${encodeURIComponent(search.trim())}` : ''}`
-        : `/api/pipelines/gemini-extractions${search.trim() ? `?symbol=${encodeURIComponent(search.trim())}` : ''}`;
+    const url = `/api/pipelines/fundamentals${search.trim() ? `?search=${encodeURIComponent(search.trim())}` : ''}`;
     fetch(url)
       .then((r) => r.json())
       .then((d) => {
-        if (viewMode === 'fundamentals') setFundamentals(Array.isArray(d.items) ? d.items : []);
-        else setGeminiRows(Array.isArray(d.items) ? d.items : []);
+        setFundamentals(Array.isArray(d.items) ? d.items : []);
       })
       .catch(() => null)
       .finally(() => setPipelineLoading(false));
@@ -471,7 +466,6 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
           [
             { id: 'screener', label: 'Quantitative Screener' },
             { id: 'fundamentals', label: 'CSE + TradingView Ratios' },
-            { id: 'gemini', label: 'Gemini PDF Extractions' },
           ] as const
         ).map((tab) => (
           <button
@@ -533,45 +527,6 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                     <td className="px-3 py-2 text-center text-[10px]">
                       {f.db_rating ? <StatusBadge variant={getRatingBadgeVariant(f.db_rating)}>{f.db_rating}</StatusBadge> : '-'}
                     </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {viewMode === 'gemini' && (
-        <div className={`${t.card} overflow-x-auto`}>
-          <table className="w-full text-left border-collapse">
-            <thead className={`${t.tableHeader} text-[10px] font-bold uppercase`}>
-              <tr>
-                <th className="px-3 py-2.5">Symbol</th>
-                <th className="px-3 py-2.5">Period</th>
-                <th className="px-3 py-2.5">Units</th>
-                <th className="px-3 py-2.5 text-right">Revenue</th>
-                <th className="px-3 py-2.5 text-right">Net Profit</th>
-                <th className="px-3 py-2.5 text-right">Total Assets</th>
-                <th className="px-3 py-2.5 text-right">Total Equity</th>
-                <th className="px-3 py-2.5 text-right">Basic EPS</th>
-              </tr>
-            </thead>
-            <tbody className={`divide-y ${t.divider} text-[11px] font-mono tabular-nums`}>
-              {pipelineLoading ? (
-                <tr><td colSpan={8} className={`px-4 py-8 text-center ${t.muted}`}>Loading Gemini extractions...</td></tr>
-              ) : geminiRows.length === 0 ? (
-                <tr><td colSpan={8} className={`px-4 py-8 text-center ${t.muted}`}>No Gemini extractions saved yet.</td></tr>
-              ) : (
-                geminiRows.map((g) => (
-                  <tr key={g.id} className={t.tableRowHover}>
-                    <td className="px-3 py-2 font-bold text-blue-500">{g.symbol}</td>
-                    <td className="px-3 py-2">{g.report_period || '-'}</td>
-                    <td className="px-3 py-2">{g.units_scale || '-'}</td>
-                    <td className="px-3 py-2 text-right">{g.revenue != null ? Number(g.revenue).toLocaleString() : '-'}</td>
-                    <td className="px-3 py-2 text-right">{g.net_profit != null ? Number(g.net_profit).toLocaleString() : '-'}</td>
-                    <td className="px-3 py-2 text-right">{g.total_assets != null ? Number(g.total_assets).toLocaleString() : '-'}</td>
-                    <td className="px-3 py-2 text-right">{g.total_equity != null ? Number(g.total_equity).toLocaleString() : '-'}</td>
-                    <td className="px-3 py-2 text-right">{g.basic_eps != null ? Number(g.basic_eps).toFixed(2) : '-'}</td>
                   </tr>
                 ))
               )}

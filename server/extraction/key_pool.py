@@ -12,13 +12,19 @@ from ..db.connection import get_db, transaction
 from ..services.error_logger import log_system_error
 
 PROVIDER_DEFAULTS: Dict[str, Dict[str, Any]] = {
-    'gemini': {'model': 'gemini-3.5-flash-lite', 'daily_request_limit': 250, 'rpm_limit': 10},
+    'gemini': {'model': 'gemini-2.5-flash-lite', 'daily_request_limit': 250, 'rpm_limit': 10},
     'groq': {'model': 'openai/gpt-oss-120b', 'daily_request_limit': 1000, 'rpm_limit': 30},
     'openrouter': {'model': 'google/gemini-2.0-flash-exp:free', 'daily_request_limit': 200, 'rpm_limit': 20},
 }
 
 DEPRECATED_MODEL_MAP: Dict[str, str] = {
-    'gemini-2.5-flash': 'gemini-3.5-flash-lite',
+    'gemini-2.5-flash': 'gemini-2.5-flash-lite',
+    'gemini-3.5-flash-lite': 'gemini-2.5-flash-lite',
+    'gemini-3.6-flash': 'gemini-2.5-flash-lite',
+    'gemini-3.8-flash': 'gemini-2.5-flash-lite',
+    'gemini-3.1-flash-lite': 'gemini-2.5-flash-lite',
+    'gemini-2.0-flash': 'gemini-2.5-flash-lite',
+    'gemini-1.5-flash': 'gemini-2.5-flash-lite',
     'llama-3.3-70b-versatile': 'openai/gpt-oss-120b',
 }
 

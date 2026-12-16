@@ -59,7 +59,7 @@ TIER3_FIELD_NAMES = (
     'dividends_paid',
 )
 
-GEMINI_MODELS = ('gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.1-flash-lite')
+GEMINI_MODELS = ('gemini-2.5-flash-lite', 'gemini-2.5-pro')
 GROQ_MODELS = ('openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b')
 OPENROUTER_MODELS = ('google/gemini-2.0-flash-exp:free', 'meta-llama/llama-3.3-70b-instruct:free')
 
@@ -536,32 +536,39 @@ def _call_gemini(
                     'data': base64.b64encode(img_bytes).decode('ascii'),
                 }
             })
-    endpoint = f'https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent'
     gen_cfg: Dict[str, Any] = {
         'responseMimeType': 'application/json',
         'temperature': 0.0,
         'maxOutputTokens': 4096,
     }
-    resp = requests.post(
-        endpoint,
-        headers={'x-goog-api-key': api_key, 'Content-Type': 'application/json'},
-        json={
-            'contents': [{'parts': parts}],
-            'generationConfig': gen_cfg,
-        },
-        timeout=60,
-    )
-    if resp.status_code == 400:
-        gen_cfg_fallback = {k: v for k, v in gen_cfg.items() if k != 'responseMimeType'}
+    candidate_models = [model_name] + [m for m in GEMINI_MODELS if m != model_name]
+    resp = None
+    for idx, active_model in enumerate(candidate_models):
+        endpoint = f'https://generativelanguage.googleapis.com/v1beta/models/{active_model}:generateContent'
         resp = requests.post(
             endpoint,
             headers={'x-goog-api-key': api_key, 'Content-Type': 'application/json'},
             json={
                 'contents': [{'parts': parts}],
-                'generationConfig': gen_cfg_fallback,
+                'generationConfig': gen_cfg,
             },
             timeout=60,
         )
+        if resp.status_code == 400:
+            gen_cfg_fallback = {k: v for k, v in gen_cfg.items() if k != 'responseMimeType'}
+            resp = requests.post(
+                endpoint,
+                headers={'x-goog-api-key': api_key, 'Content-Type': 'application/json'},
+                json={
+                    'contents': [{'parts': parts}],
+                    'generationConfig': gen_cfg_fallback,
+                },
+                timeout=60,
+            )
+        if resp.status_code == 404 and idx + 1 < len(candidate_models):
+            continue
+        break
+    assert resp is not None
     resp_headers = dict(resp.headers)
     if resp.status_code >= 400:
         msg = resp.text[:240]
@@ -653,11 +660,11 @@ def extract_with_tier3_ai(
     if prefer_stronger:
         def _strength_rank(krec: Dict[str, Any]) -> int:
             m = str(krec.get('model') or '').lower()
-            if 'gemini-3.5-flash-lite' in m or 'gemini-3.6-flash' in m or 'gemini-3.8-flash' in m:
+            if 'gemini-2.5-pro' in m or 'gemini-2.5-flash-lite' in m:
                 return 0
             if 'gpt-oss-120b' in m:
                 return 1
-            if '20b' in m or '3.1-flash-lite' in m:
+            if '20b' in m:
                 return 3
             return 2
         ordered_keys = sorted(ordered_keys, key=_strength_rank)

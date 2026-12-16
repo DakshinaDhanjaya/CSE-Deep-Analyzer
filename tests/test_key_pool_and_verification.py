@@ -198,7 +198,7 @@ def test_deprecated_model_migration_live_models_and_thinking_json_strip(memory_d
     record_key_error(old_q['id'], 400, 'Model decommissioned')
 
     migrated = {x['id']: x for x in list_api_keys_masked()}
-    assert migrated[old_g['id']]['model'] == 'gemini-3.5-flash-lite'
+    assert migrated[old_g['id']]['model'] == 'gemini-2.5-flash-lite'
     assert migrated[old_g['id']]['last_status'] == 'ready'
     assert migrated[old_g['id']]['last_error'] is None
     assert migrated[old_q['id']]['model'] == 'openai/gpt-oss-120b'
@@ -211,14 +211,14 @@ def test_deprecated_model_migration_live_models_and_thinking_json_strip(memory_d
     mock_get.status_code = 200
     mock_get.json.return_value = {
         'models': [
-            {'name': 'models/gemini-3.5-flash-lite', 'supportedGenerationMethods': ['generateContent']},
+            {'name': 'models/gemini-2.5-flash-lite', 'supportedGenerationMethods': ['generateContent']},
             {'name': 'models/embedding-001', 'supportedGenerationMethods': ['embedContent']},
         ]
     }
     with patch('server.extraction.key_pool.requests.get', return_value=mock_get) as get_mock:
         live = fetch_live_models_for_key(old_g['id'])
         assert live['ok'] is True
-        assert live['models'] == ['gemini-3.5-flash-lite']
+        assert live['models'] == ['gemini-2.5-flash-lite']
         assert get_mock.call_args.kwargs['headers']['x-goog-api-key'] == 'AQ.Ab8RN6OldGeminiKey1234'
 
     parsed = _extract_json_object('<think>reasoning tokens</think>\n```json\n{"reporting_level": "Group"}\n```')
@@ -271,7 +271,7 @@ def test_gemini_503_same_key_backup_model_fallback(memory_db):
         provider='gemini',
         label='Gemini Failover',
         api_key='AQ.Ab8RN6Failover1234',
-        model='gemini-3.5-flash-lite',
+        model='gemini-2.5-flash-lite',
         priority=1,
     )
     fake_ctx = {
@@ -286,7 +286,7 @@ def test_gemini_503_same_key_backup_model_fallback(memory_db):
 
     def fake_call_gemini(secret, model_name, prompt, page_images=None):
         calls.append(model_name)
-        if model_name == 'gemini-3.5-flash-lite':
+        if model_name == 'gemini-2.5-flash-lite':
             err = RuntimeError('HTTP 503: UNAVAILABLE')
             setattr(err, 'status_code', 503)
             raise err
@@ -297,8 +297,8 @@ def test_gemini_503_same_key_backup_model_fallback(memory_db):
          patch('server.extraction.tier3_ai._call_gemini', side_effect=fake_call_gemini):
         payload, meta = extract_with_tier3_ai('dummy.pdf', 'TEST.N0000', 2026, 'Q1')
         assert payload is not None
-        assert calls == ['gemini-3.5-flash-lite', 'gemini-3.6-flash']
-        assert meta['provider'] == 'gemini:gemini-3.6-flash'
+        assert calls == ['gemini-2.5-flash-lite', 'gemini-2.5-pro']
+        assert meta['provider'] == 'gemini:gemini-2.5-pro'
 
 
 def test_tier3_backfill_endpoint_transitions_state_and_explains_empty_queue(tmp_path, monkeypatch):
@@ -380,7 +380,7 @@ def test_parallel_backfill_executes_concurrently_and_recomputes_once(memory_db, 
     def fake_extract(pdf_path, symbol, fiscal_year, period, **kwargs):
         thread_ids.add(threading.get_ident())
         return Tier3ExtractionPayload(reporting_level='Group', unit_multiplier=1000, period_months=3, cf_months=3), {
-            'provider': 'gemini:gemini-3.5-flash-lite',
+            'provider': 'gemini:gemini-2.5-flash-lite',
             'key_label': 'Gem P1',
             'context': {'page_texts': {}, 'combined_text': '', 'is_image_only': False},
         }
@@ -437,8 +437,8 @@ def test_hard_quota_auto_disable_failover_and_reenable(memory_db):
     from server.extraction.tier3_ai import Tier3ExtractionPayload, extract_with_tier3_ai
 
     save_ai_control_settings({'provider_order': ['gemini', 'groq', 'openrouter'], 'smart_vision_routing': False})
-    k1 = add_api_key(provider='gemini', label='Gem Daily', api_key='AQ.Ab8RN6Daily1111', model='gemini-3.5-flash-lite', priority=1)
-    k2 = add_api_key(provider='gemini', label='Gem Backup', api_key='AQ.Ab8RN6Backup2222', model='gemini-3.5-flash-lite', priority=2)
+    k1 = add_api_key(provider='gemini', label='Gem Daily', api_key='AQ.Ab8RN6Daily1111', model='gemini-2.5-flash-lite', priority=1)
+    k2 = add_api_key(provider='gemini', label='Gem Backup', api_key='AQ.Ab8RN6Backup2222', model='gemini-2.5-flash-lite', priority=2)
     k_tpm = add_api_key(provider='groq', label='Groq TPM', api_key='gsk_TpmOnly3333', priority=1)
 
     record_key_error(k_tpm['id'], 429, 'Rate limit reached for tokens per minute (TPM). Please try again in 12s.')

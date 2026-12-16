@@ -1077,7 +1077,7 @@ class _GeminiHttpError(RuntimeError):
 
 def _call_gemini_grounded(key_row: Dict[str, Any], prompt: str) -> Tuple[Dict[str, Any], int, Dict[str, Any]]:
     api_key = str(key_row.get('api_key') or '')
-    model = str(key_row.get('model') or 'gemini-3.5-flash-lite')
+    model = str(key_row.get('model') or 'gemini-2.5-flash-lite')
     endpoint = f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent'
     headers = {'x-goog-api-key': api_key, 'Content-Type': 'application/json'}
     grounded_payload = {
