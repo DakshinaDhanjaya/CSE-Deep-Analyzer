@@ -7,7 +7,7 @@ coverage/
 .env*
 !.env.example
 .data/
-data/
+/data/
 analytics/export/
 *.db*
 .venv/

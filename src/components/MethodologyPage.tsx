@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { BookOpen, CheckCircle, RefreshCw, Save } from 'lucide-react';
 import type { AppSettings, CalibrationRecord, Rating } from '../types.js';
 import DisclaimerBanner from './DisclaimerBanner.js';
+import MethodologyRulebook from './MethodologyRulebook.js';
 import { getBadgeClass, useThemeTokens } from '../theme.js';
 import { PageHeader, PageShell, StatusBadge } from './ui/PagePrimitives.js';
 
@@ -489,6 +490,8 @@ export default function MethodologyPage() {
           )}
         </div>
       </div>
+
+      <MethodologyRulebook />
     </PageShell>
   );
 }
