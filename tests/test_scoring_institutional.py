@@ -370,3 +370,186 @@ def test_recompute_financial_sectors_accrual_and_graham_ncavps_exclusions():
         'graham margin of safety' not in (d.label or '').lower() and 'ncavps' not in (d.label or '').lower()
         for d in ins_sc.drivers.negative + ins_sc.drivers.positive
     )
+
+
+def test_non_voting_canonical_n0000_report_resolution():
+    from server.services.recompute import _resolve_effective_reports
+
+    stale_x = [
+        ReportRecord(
+            id='x-2024', symbol='NTB.X0000', fiscal_year=2024, period='Annual', level='Group',
+            revenue=1_000_000_000.0, net_profit=100_000_000.0, eps=10.0, status='valid', units_source='extracted',
+        )
+    ]
+    fresh_n = [
+        ReportRecord(
+            id='n-2026', symbol='NTB.N0000', fiscal_year=2026, period='Annual', level='Group',
+            revenue=2_000_000_000.0, net_profit=250_000_000.0, eps=25.0, status='valid', units_source='extracted',
+        )
+    ]
+    resolved = _resolve_effective_reports('NTB.X0000', stale_x, reports_cache={'NTB.N0000': fresh_n})
+    assert resolved is fresh_n
+    assert resolved[0].fiscal_year == 2026
+
+
+def test_macro_headwind_exemption_for_high_conviction_safe_stocks():
+    from server.services.calibration import apply_institutional_rating_gates
+
+    rating_exempt, note_exempt = apply_institutional_rating_gates(
+        composite=74.0,
+        rating_eligible=True,
+        data_source='db',
+        confidence='High',
+        safety_tier='Safe',
+        valuation_score=75.0,
+        quality_score=72.0,
+        momentum_score=52.0,
+        mos_pct=25.0,
+        macro_impact_score=-14.5,
+        macro_stance='Headwind',
+        flags=[],
+        red_flags=[],
+        scored_pillars=['valuation', 'quality', 'growth', 'momentum'],
+    )
+    assert rating_exempt == 'Buy'
+    assert note_exempt != 'Capped at Hold: Macro Headwind'
+
+    rating_low_mos, note_low_mos = apply_institutional_rating_gates(
+        composite=74.0,
+        rating_eligible=True,
+        data_source='db',
+        confidence='High',
+        safety_tier='Safe',
+        valuation_score=75.0,
+        quality_score=72.0,
+        momentum_score=52.0,
+        mos_pct=15.0,
+        macro_impact_score=-14.5,
+        macro_stance='Headwind',
+        flags=[],
+        red_flags=[],
+        scored_pillars=['valuation', 'quality', 'growth', 'momentum'],
+    )
+    assert rating_low_mos == 'Hold'
+    assert note_low_mos == 'Capped at Hold: Macro Headwind'
+
+    rating_caution, note_caution = apply_institutional_rating_gates(
+        composite=74.0,
+        rating_eligible=True,
+        data_source='db',
+        confidence='High',
+        safety_tier='Caution',
+        valuation_score=75.0,
+        quality_score=72.0,
+        momentum_score=52.0,
+        mos_pct=25.0,
+        macro_impact_score=-14.5,
+        macro_stance='Headwind',
+        flags=[],
+        red_flags=[],
+        scored_pillars=['valuation', 'quality', 'growth', 'momentum'],
+    )
+    assert rating_caution == 'Hold'
+
+
+def test_paper_profit_trap_and_telecom_working_capital_nuance():
+    plantation_comp = CompanyRecord(
+        symbol='BALA.N0000', name='Balan Plantations', sector='Food, Beverage & Tobacco',
+        quantity_issued=100_000_000.0, market_cap=5_000_000_000.0,
+    )
+    rep_strong_cfo = ReportRecord(
+        id='bala-2026', symbol='BALA.N0000', fiscal_year=2026, period='Annual', level='Group',
+        revenue=4_000_000_000.0, gross_profit=1_200_000_000.0, ebit=900_000_000.0,
+        profit_before_tax=850_000_000.0, fair_value_gains=500_000_000.0,
+        net_profit=700_000_000.0, eps=7.0, shares_outstanding=100_000_000.0,
+        operating_cash_flow=665_000_000.0,
+        total_assets=10_000_000_000.0, current_assets=2_200_000_000.0, current_liabilities=1_000_000_000.0,
+        total_equity=7_000_000_000.0, retained_earnings=4_000_000_000.0, total_liabilities=3_000_000_000.0,
+        total_debt=500_000_000.0, status='valid', units_source='extracted',
+    )
+    sc_strong = compute_stock_score(
+        ScoringInput(company=plantation_comp, reports=[rep_strong_cfo], prices=_make_prices(close=50.0), settings=AppSettings(), nowIso='2026-12-14T00:00:00Z')
+    )
+    assert 'Paper-Profit Trap' not in sc_strong.flags
+
+    rep_weak_cfo = rep_strong_cfo.model_copy(update={'operating_cash_flow': 150_000_000.0})
+    sc_weak = compute_stock_score(
+        ScoringInput(company=plantation_comp, reports=[rep_weak_cfo], prices=_make_prices(close=50.0), settings=AppSettings(), nowIso='2026-12-14T00:00:00Z')
+    )
+    assert 'Paper-Profit Trap' in sc_weak.flags
+
+    telecom_comp = CompanyRecord(
+        symbol='DIAL.N0000', name='Dialog Axiata', sector='Telecommunication Services',
+        quantity_issued=1_000_000_000.0, market_cap=45_000_000_000.0,
+    )
+    rep_telecom = ReportRecord(
+        id='dial-2026', symbol='DIAL.N0000', fiscal_year=2026, period='Annual', level='Group',
+        revenue=100_000_000_000.0, gross_profit=40_000_000_000.0, ebit=15_000_000_000.0,
+        interest_expense=3_000_000_000.0, profit_before_tax=12_000_000_000.0,
+        net_profit=10_000_000_000.0, eps=10.0, shares_outstanding=1_000_000_000.0,
+        operating_cash_flow=23_800_000_000.0,
+        total_assets=120_000_000_000.0, current_assets=20_000_000_000.0, current_liabilities=40_000_000_000.0,
+        total_equity=30_000_000_000.0, retained_earnings=5_000_000_000.0, total_liabilities=90_000_000_000.0,
+        total_debt=28_000_000_000.0, status='valid', units_source='extracted',
+    )
+    sc_tel = compute_stock_score(
+        ScoringInput(company=telecom_comp, reports=[rep_telecom], prices=_make_prices(close=45.0), settings=AppSettings(), nowIso='2026-12-14T00:00:00Z')
+    )
+    assert 'Altman Distress Zone' not in sc_tel.flags
+    assert 'Tight Liquidity (CR < 1.0x)' not in sc_tel.drivers.red_flags
+
+
+def test_pb_asset_floor_fallback_when_eps_negative():
+    from server.db.pipelines import compute_fair_value_and_risk
+
+    fv_n = compute_fair_value_and_risk(
+        price=45.0,
+        sector='Consumer Services',
+        db_metrics={'debt_equity': 0.8},
+        report={
+            'symbol': 'HOTEL.N0000',
+            'eps': -2.5,
+            'total_equity': 10_000_000_000.0,
+            'shares_outstanding': 100_000_000.0,
+            'period': 'Annual',
+            'period_type': 'annual',
+        },
+        tv={},
+        symbol='HOTEL.N0000',
+    )
+    assert fv_n['fair_value'] == 60.0
+    assert fv_n['valuation_models']['pb_asset_floor']['value'] == 60.0
+
+    fv_x = compute_fair_value_and_risk(
+        price=40.0,
+        sector='Consumer Services',
+        db_metrics={'debt_equity': 0.8},
+        report={
+            'symbol': 'HOTEL.X0000',
+            'eps': -2.5,
+            'total_equity': 10_000_000_000.0,
+            'shares_outstanding': 100_000_000.0,
+            'period': 'Annual',
+            'period_type': 'annual',
+        },
+        tv={},
+        symbol='HOTEL.X0000',
+    )
+    assert fv_x['fair_value'] == 51.0
+
+    fv_high_de = compute_fair_value_and_risk(
+        price=45.0,
+        sector='Consumer Services',
+        db_metrics={'debt_equity': 2.5},
+        report={
+            'symbol': 'HOTEL.N0000',
+            'eps': -2.5,
+            'total_equity': 10_000_000_000.0,
+            'shares_outstanding': 100_000_000.0,
+            'period': 'Annual',
+            'period_type': 'annual',
+        },
+        tv={},
+        symbol='HOTEL.N0000',
+    )
+    assert fv_high_de['fair_value'] is None

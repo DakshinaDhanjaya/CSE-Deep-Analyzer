@@ -58,10 +58,22 @@ def _resolve_effective_reports(
 ) -> List[Any]:
     if not is_ordinary_equity_symbol(symbol):
         return own_reports
+    sib = ordinary_sibling_symbol(symbol)
+    if symbol.endswith('.X0000') and sib:
+        if reports_cache is not None:
+            sib_reports = reports_cache.get(sib)
+            if sib_reports is None:
+                sib_reports = list_reports_by_symbol(sib)
+                reports_cache[sib] = sib_reports
+        else:
+            sib_reports = list_reports_by_symbol(sib)
+        if sib_reports:
+            sib_bundle = select_scoring_reports(sib_reports)
+            if sib_bundle.latest_annual_or_ttm is not None:
+                return sib_reports
     own_bundle = select_scoring_reports(own_reports)
     if own_bundle.latest_annual_or_ttm is not None:
         return own_reports
-    sib = ordinary_sibling_symbol(symbol)
     if not sib:
         return own_reports
     if reports_cache is not None:

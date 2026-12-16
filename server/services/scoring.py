@@ -588,7 +588,7 @@ def compute_stock_score(inp: ScoringInput) -> ScoreRecord:
         paper_profit_ratio = compute_paper_profit_ratio(latest.fair_value_gains, latest.profit_before_tax)
         if paper_profit_ratio is not None:
             quality_metrics['paper_profit_pct'] = to_fixed(paper_profit_ratio * 100.0, 1)
-            if paper_profit_ratio > 0.50:
+            if paper_profit_ratio > 0.50 and cash_conversion is not None and cash_conversion < 0.50:
                 flags.append('Paper-Profit Trap')
             elif paper_profit_ratio > 0.30:
                 flags.append('Paper-Profit Caution')
@@ -801,7 +801,15 @@ def compute_stock_score(inp: ScoringInput) -> ScoreRecord:
                         )
                     )
                     if altman < 1.1:
-                        flags.append('Altman Distress Zone')
+                        telecom_cash_healthy = (
+                            sector_model == 'telecom_utilities'
+                            and cash_conversion is not None
+                            and cash_conversion >= 1.5
+                            and roe is not None
+                            and roe > 0
+                        )
+                        if not telecom_cash_healthy:
+                            flags.append('Altman Distress Zone')
 
     growth_metrics: Dict[str, Optional[Union[float, str]]] = {}
     if len(annual) >= 2 and 1 <= (annual[0].fiscal_year - annual[1].fiscal_year) <= 2:

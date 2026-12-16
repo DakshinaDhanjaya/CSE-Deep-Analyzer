@@ -523,9 +523,11 @@ def get_latest_usable_reports_map() -> Dict[str, Dict[str, Any]]:
     out: Dict[str, Dict[str, Any]] = {}
     for sym in candidate_symbols:
         bundle = bundle_cache.get(sym)
-        if (bundle is None or bundle.latest_annual_or_ttm is None) and is_ordinary_equity_symbol(sym):
+        if is_ordinary_equity_symbol(sym):
             sib = ordinary_sibling_symbol(sym)
-            if sib and sib in bundle_cache and bundle_cache[sib].latest_annual_or_ttm is not None:
+            if sym.endswith('.X0000') and sib and sib in bundle_cache and bundle_cache[sib].latest_annual_or_ttm is not None:
+                bundle = bundle_cache[sib]
+            elif (bundle is None or bundle.latest_annual_or_ttm is None) and sib and sib in bundle_cache and bundle_cache[sib].latest_annual_or_ttm is not None:
                 bundle = bundle_cache[sib]
         if bundle is None:
             continue
@@ -885,6 +887,21 @@ def compute_fair_value_and_risk(
 
     valuation_confidence = 'normal'
     valuation_guard_reason: Optional[str] = None
+    if not contributing_pairs and eff_bvps is not None and eff_bvps > 0:
+        de_ratio = _to_float(metrics.get('debt_equity'))
+        if de_ratio is None and rep_eq is not None and rep_eq > 0:
+            tot_liab = _to_float(rep.get('total_liabilities'))
+            if tot_liab is not None:
+                de_ratio = tot_liab / rep_eq
+        if de_ratio is None or de_ratio < 2.0:
+            pb_floor_val = round(eff_bvps * 0.60, 2)
+            models['pb_asset_floor'] = {
+                'value': pb_floor_val,
+                'source': bvps_source or 'DB',
+            }
+            contributing_pairs.append((float(pb_floor_val), str(bvps_source or 'DB')))
+            valuation_guard_reason = 'Normalized P/B Asset Floor (0.60x BVPS)'
+
     if len(contributing_pairs) >= 2:
         raw_med = float(statistics.median([p[0] for p in contributing_pairs]))
         trimmed = [p for p in contributing_pairs if p[0] <= 4.0 * raw_med]

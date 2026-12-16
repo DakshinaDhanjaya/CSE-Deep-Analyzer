@@ -226,7 +226,13 @@ def apply_institutional_rating_gates(
         return 'Hold', 'Capped at Hold: Weak Momentum'
 
     m_score = float(macro_impact_score) if macro_impact_score is not None else 0.0
-    if macro_stance == 'Headwind' or round(m_score) <= -12:
+    macro_headwind_exempt = (
+        safety_tier in ('Safe', 'Moderate')
+        and comp >= 70.0
+        and mos_pct is not None
+        and float(mos_pct) >= 20.0
+    )
+    if (macro_stance == 'Headwind' or round(m_score) <= -12) and not macro_headwind_exempt:
         return 'Hold', 'Capped at Hold: Macro Headwind'
 
     if confidence == 'Low':
