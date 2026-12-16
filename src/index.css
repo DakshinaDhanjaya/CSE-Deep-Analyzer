@@ -156,3 +156,99 @@ html.dark .border-red-200,
 html.dark .border-red-300 {
   border-color: rgba(248, 113, 113, 0.4) !important;
 }
+
+/* ==========================================================================
+   Apple visionOS / macOS Liquid Glass Design System (html.liquid-glass)
+   ========================================================================== */
+
+html.liquid-glass.dark body,
+html.liquid-glass.dark .glass-page-bg {
+  background-color: #050914 !important;
+  background-image:
+    radial-gradient(62% 52% at 14% 8%, rgba(29, 78, 216, 0.24) 0%, transparent 65%),
+    radial-gradient(50% 48% at 86% 12%, rgba(2, 132, 199, 0.18) 0%, transparent 62%),
+    radial-gradient(58% 55% at 52% 92%, rgba(67, 56, 202, 0.20) 0%, transparent 68%) !important;
+  background-attachment: fixed;
+}
+
+html.liquid-glass:not(.dark) body,
+html.liquid-glass:not(.dark) .glass-page-bg {
+  background-color: #eef3fb !important;
+  background-image:
+    radial-gradient(60% 50% at 15% 10%, rgba(59, 130, 246, 0.14) 0%, transparent 64%),
+    radial-gradient(48% 46% at 88% 14%, rgba(14, 165, 233, 0.12) 0%, transparent 60%),
+    radial-gradient(55% 50% at 50% 90%, rgba(99, 102, 241, 0.09) 0%, transparent 66%) !important;
+  background-attachment: fixed;
+}
+
+html.liquid-glass.dark .glass-header {
+  background-color: rgba(9, 14, 28, 0.64) !important;
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  border-bottom-color: rgba(255, 255, 255, 0.12) !important;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.16), 0 10px 30px -12px rgba(0, 0, 0, 0.65);
+}
+
+html.liquid-glass:not(.dark) .glass-header {
+  background-color: rgba(255, 255, 255, 0.72) !important;
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  border-bottom-color: rgba(255, 255, 255, 0.75) !important;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.9), 0 10px 26px -14px rgba(15, 23, 42, 0.15);
+}
+
+html.liquid-glass.dark .glass-surface {
+  background-color: rgba(15, 23, 42, 0.56) !important;
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.22), 0 18px 40px -18px rgba(0, 0, 0, 0.65);
+}
+
+html.liquid-glass:not(.dark) .glass-surface {
+  background-color: rgba(255, 255, 255, 0.68) !important;
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  border-color: rgba(255, 255, 255, 0.78) !important;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.92), 0 14px 32px -16px rgba(15, 23, 42, 0.14);
+}
+
+html.liquid-glass.dark .glass-subsurface {
+  background-color: rgba(15, 23, 42, 0.42) !important;
+  backdrop-filter: blur(14px) saturate(165%);
+  -webkit-backdrop-filter: blur(14px) saturate(165%);
+  border-color: rgba(255, 255, 255, 0.10) !important;
+}
+
+html.liquid-glass:not(.dark) .glass-subsurface {
+  background-color: rgba(248, 250, 252, 0.58) !important;
+  backdrop-filter: blur(14px) saturate(165%);
+  -webkit-backdrop-filter: blur(14px) saturate(165%);
+  border-color: rgba(255, 255, 255, 0.70) !important;
+}
+
+html.liquid-glass.dark .glass-input,
+html.liquid-glass.dark select.glass-input,
+html.liquid-glass.dark input.glass-input {
+  background-color: rgba(11, 17, 32, 0.56) !important;
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+html.liquid-glass:not(.dark) .glass-input,
+html.liquid-glass:not(.dark) select.glass-input,
+html.liquid-glass:not(.dark) input.glass-input {
+  background-color: rgba(255, 255, 255, 0.76) !important;
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  border-color: rgba(148, 163, 184, 0.35) !important;
+}
+
+html.liquid-glass.dark .glass-row-hover:hover {
+  background-color: rgba(255, 255, 255, 0.05) !important;
+}
+
+html.liquid-glass:not(.dark) .glass-row-hover:hover {
+  background-color: rgba(59, 130, 246, 0.06) !important;
+}

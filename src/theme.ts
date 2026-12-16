@@ -30,19 +30,21 @@ export interface ThemeTokens {
 export function getThemeTokens(isDark: boolean): ThemeTokens {
   return {
     isDark,
-    pageBg: isDark ? 'bg-[#0B0F19] text-slate-100' : 'bg-slate-50 text-slate-900',
+    pageBg: isDark
+      ? 'glass-page-bg bg-[#0B0F19] text-slate-100'
+      : 'glass-page-bg bg-slate-50 text-slate-900',
     card: isDark
-      ? 'bg-slate-900/80 border border-slate-700/70 rounded-xl'
-      : 'bg-white border border-slate-200 rounded-xl shadow-sm',
+      ? 'glass-surface bg-slate-900/80 border border-slate-700/70 rounded-xl'
+      : 'glass-surface bg-white border border-slate-200 rounded-xl shadow-sm',
     subCard: isDark
-      ? 'bg-slate-950/60 border border-slate-800/80 rounded-lg'
-      : 'bg-slate-50 border border-slate-200/80 rounded-lg',
+      ? 'glass-subsurface bg-slate-950/60 border border-slate-800/80 rounded-lg'
+      : 'glass-subsurface bg-slate-50 border border-slate-200/80 rounded-lg',
     cardHeader: isDark
-      ? 'bg-slate-950/60 border-b border-slate-800/80'
-      : 'bg-slate-50/90 border-b border-slate-200',
+      ? 'glass-subsurface bg-slate-950/60 border-b border-slate-800/80'
+      : 'glass-subsurface bg-slate-50/90 border-b border-slate-200',
     input: isDark
-      ? 'bg-slate-950/80 border border-slate-700 text-slate-100 placeholder-slate-500 rounded-lg focus:border-blue-500 focus:outline-none'
-      : 'bg-white border border-slate-300 text-slate-900 placeholder-slate-400 rounded-lg focus:border-blue-500 focus:outline-none',
+      ? 'glass-input bg-slate-950/80 border border-slate-700 text-slate-100 placeholder-slate-500 rounded-lg focus:border-blue-500 focus:outline-none'
+      : 'glass-input bg-white border border-slate-300 text-slate-900 placeholder-slate-400 rounded-lg focus:border-blue-500 focus:outline-none',
     microLabel: isDark
       ? 'text-[11px] font-semibold uppercase tracking-wider text-slate-400'
       : 'text-[11px] font-semibold uppercase tracking-wider text-slate-500',
@@ -64,7 +66,7 @@ export function getThemeTokens(isDark: boolean): ThemeTokens {
     tableHeader: isDark
       ? 'bg-slate-950/80 text-slate-400 border-b border-slate-800/80'
       : 'bg-slate-50 text-slate-500 border-b border-slate-200',
-    tableRowHover: isDark ? 'hover:bg-slate-800/50' : 'hover:bg-blue-50/50',
+    tableRowHover: isDark ? 'glass-row-hover hover:bg-slate-800/50' : 'glass-row-hover hover:bg-blue-50/50',
     divider: isDark ? 'divide-slate-800/80' : 'divide-slate-200',
     border: isDark ? 'border-slate-800/80' : 'border-slate-200',
   };

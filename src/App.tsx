@@ -13,6 +13,7 @@ import {
   LayoutDashboard,
   Moon,
   RefreshCw,
+  Sparkles,
   Sun,
   Tags,
 } from 'lucide-react';
@@ -54,6 +55,7 @@ interface NavEntry {
 
 const NAV_STATE_KEY = 'cse_nav_state';
 const NAV_HISTORY_KEY = 'cse_nav_history';
+const LIQUID_GLASS_KEY = 'cse_liquid_glass';
 const VALID_TABS = new Set<NavTab>([
   'dashboard',
   'explorer',
@@ -135,9 +137,25 @@ export default function App() {
   });
   const [navHistory, setNavHistory] = useState<NavEntry[]>(() => readInitialNavHistory());
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isGlassTheme, setIsGlassTheme] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(LIQUID_GLASS_KEY) !== 'false';
+    } catch {
+      return true;
+    }
+  });
   const [theme, toggleTheme] = useTheme();
   const isDark = theme === 'dark';
   const t = getThemeTokens(isDark);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('liquid-glass', isGlassTheme);
+    try {
+      window.localStorage.setItem(LIQUID_GLASS_KEY, String(isGlassTheme));
+    } catch {
+      return;
+    }
+  }, [isGlassTheme]);
 
   useEffect(() => {
     try {
@@ -255,10 +273,18 @@ export default function App() {
     ? `Back to ${prevTabLabel}${prevEntry.symbol ? ` (${prevEntry.symbol})` : ''} · Alt+Left`
     : 'No previous page';
 
+  const toolbarBtnClass = isGlassTheme
+    ? isDark
+      ? 'bg-white/[0.08] hover:bg-white/[0.14] active:bg-white/[0.09] backdrop-blur-2xl backdrop-saturate-[185%] border border-white/20 hover:border-white/30 text-slate-100 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.35),0_8px_24px_-6px_rgba(0,0,0,0.55)]'
+      : 'bg-white/75 hover:bg-white/90 active:bg-white/80 backdrop-blur-2xl backdrop-saturate-[185%] border border-white/80 hover:border-slate-300 text-slate-800 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.9),0_8px_20px_-6px_rgba(15,23,42,0.16)]'
+    : isDark
+      ? 'bg-slate-800/90 hover:bg-slate-700 active:bg-slate-800 border border-slate-700 text-slate-200'
+      : 'bg-white hover:bg-slate-100 active:bg-slate-50 border border-slate-300 text-slate-700';
+
   return (
     <div className={`h-screen overflow-hidden font-sans flex flex-col ${t.pageBg}`}>
       <nav
-        className={`border-b backdrop-blur px-4 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 shrink-0 ${
+        className={`glass-header border-b backdrop-blur px-4 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 shrink-0 ${
           isDark
             ? 'bg-[#0B0F19]/95 border-slate-800/80 text-slate-100'
             : 'bg-white/95 border-slate-200 text-slate-900 shadow-sm'
@@ -272,13 +298,14 @@ export default function App() {
             aria-label={prevTooltip}
             title={prevTooltip}
             className={cn(
-              'inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-medium backdrop-blur-xl backdrop-saturate-150 transition-all duration-200 ease-out active:scale-[0.96]',
-              isDark
-                ? 'bg-white/[0.07] hover:bg-white/[0.13] active:bg-white/[0.09] border border-white/15 hover:border-white/25 text-slate-100 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.32),0_8px_20px_-6px_rgba(0,0,0,0.55)]'
-                : 'bg-slate-900/[0.05] hover:bg-slate-900/[0.10] active:bg-slate-900/[0.08] border border-slate-900/15 hover:border-slate-900/25 text-slate-800 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.8),0_6px_16px_-6px_rgba(15,23,42,0.18)]',
+              'relative inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-medium transition-all duration-200 ease-out active:scale-[0.96]',
+              toolbarBtnClass,
               !prevEntry && 'opacity-40 pointer-events-none'
             )}
           >
+            {isGlassTheme && (
+              <span className="pointer-events-none absolute inset-x-2.5 top-0 h-px bg-gradient-to-r from-transparent via-white/45 to-transparent rounded-full" />
+            )}
             <ChevronLeft size={14} className="-ml-0.5" />
             <span>Back</span>
           </button>
@@ -288,13 +315,13 @@ export default function App() {
             aria-label="Refresh current view (Alt+R)"
             title="Refresh current view (Alt+R)"
             className={cn(
-              'group relative inline-flex items-center justify-center rounded-full p-2 backdrop-blur-xl backdrop-saturate-150 transition-all duration-200 ease-out active:scale-[0.95]',
-              isDark
-                ? 'text-slate-100 bg-white/[0.07] hover:bg-white/[0.13] active:bg-white/[0.09] border border-white/15 hover:border-white/25 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.32),0_8px_20px_-6px_rgba(0,0,0,0.55)]'
-                : 'text-slate-800 bg-slate-900/[0.05] hover:bg-slate-900/[0.10] active:bg-slate-900/[0.08] border border-slate-900/15 hover:border-slate-900/25 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.8),0_6px_16px_-6px_rgba(15,23,42,0.18)]'
+              'group relative inline-flex items-center justify-center rounded-full p-2 transition-all duration-200 ease-out active:scale-[0.95]',
+              toolbarBtnClass
             )}
           >
-            <span className="pointer-events-none absolute inset-x-2 top-0 h-px bg-gradient-to-r from-transparent via-white/45 to-transparent rounded-full" />
+            {isGlassTheme && (
+              <span className="pointer-events-none absolute inset-x-2 top-0 h-px bg-gradient-to-r from-transparent via-white/45 to-transparent rounded-full" />
+            )}
             <RefreshCw
               size={13}
               className={cn(
@@ -311,19 +338,40 @@ export default function App() {
           </h1>
         </div>
 
-        <button
-          type="button"
-          onClick={toggleTheme}
-          aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-          title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-          className={`order-2 2xl:order-3 ml-auto shrink-0 p-1.5 rounded-lg border transition-colors ${
-            isDark
-              ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-              : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
-          }`}
-        >
-          {isDark ? <Sun size={15} /> : <Moon size={15} />}
-        </button>
+        <div className="order-2 2xl:order-3 ml-auto shrink-0 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIsGlassTheme((prev) => !prev)}
+            aria-pressed={isGlassTheme}
+            title={isGlassTheme ? 'Disable Apple Liquid Glass UI' : 'Enable Apple Liquid Glass UI'}
+            className={cn(
+              'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-semibold transition-all duration-200',
+              isGlassTheme
+                ? isDark
+                  ? 'bg-sky-500/20 border border-sky-400/40 text-sky-200 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.28)] hover:bg-sky-500/30'
+                  : 'bg-sky-500/15 border border-sky-500/35 text-sky-700 hover:bg-sky-500/25'
+                : isDark
+                  ? 'bg-slate-800 border border-slate-700 text-slate-400 hover:bg-slate-700 hover:text-slate-200'
+                  : 'bg-slate-100 border border-slate-200 text-slate-600 hover:bg-slate-200'
+            )}
+          >
+            <Sparkles size={13} className={isGlassTheme ? 'text-sky-400' : ''} />
+            <span>{isGlassTheme ? 'Glass: On' : 'Glass'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            className={`p-1.5 rounded-lg border transition-colors ${
+              isDark
+                ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            {isDark ? <Sun size={15} /> : <Moon size={15} />}
+          </button>
+        </div>
 
         <div className="order-3 2xl:order-2 w-full 2xl:w-auto 2xl:flex-1 flex flex-wrap 2xl:flex-nowrap items-center 2xl:justify-center gap-1 min-w-0 text-xs font-semibold uppercase tracking-wide">
           {navItems.map((item) => {
