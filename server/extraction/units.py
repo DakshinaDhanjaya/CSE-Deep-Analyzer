@@ -1,5 +1,6 @@
 import re
-from typing import Dict, List, Optional, Tuple
+import statistics
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 import pymupdf
 from ..models import UnitDetectionResult, UnitMultiplier
 from ..services.units import detect_unit_multiplier, multiplier_to_unit_label
@@ -232,3 +233,128 @@ def verify_units_with_anchors(
             return header_multiplier, 'extracted', anchor, True
 
     return header_multiplier, 'extracted', anchor, False
+
+
+_GUARDRAIL_BS_CF_FIELDS = (
+    'total_assets',
+    'total_liabilities',
+    'total_equity',
+    'current_assets',
+    'current_liabilities',
+    'long_term_debt',
+    'retained_earnings',
+    'operating_cash_flow',
+    'cash_at_end',
+    'investing_cash_flow',
+    'financing_cash_flow',
+    'capex',
+    'free_cash_flow',
+    'non_current_liabilities',
+    'equity_attributable_to_parent',
+    'non_controlling_interest',
+    'stated_capital',
+    'short_term_debt',
+    'lease_liabilities',
+    'total_debt',
+    'inventories',
+    'trade_receivables',
+)
+_GUARDRAIL_IS_FIELDS = (
+    'revenue',
+    'net_profit',
+    'profit_for_period',
+    'interest_expense',
+    'ebit',
+    'operating_profit',
+    'gross_profit',
+    'profit_attributable_to_parent',
+    'results_from_operating_activities',
+    'profit_before_tax',
+    'net_interest_income',
+    'cost_of_sales',
+    'income_tax_expense',
+    'finance_income',
+    'depreciation_amortization',
+    'fair_value_gains',
+    'dividends_paid',
+    'impairment_charges',
+)
+
+
+def _rec_val(rec: Any, key: str) -> Any:
+    if isinstance(rec, dict):
+        return rec.get(key)
+    return getattr(rec, key, None)
+
+
+def apply_historical_unit_scale_guardrail(
+    values: Dict[str, Any],
+    stored_reports: Sequence[Any],
+    unit_multiplier: Optional[int] = None,
+) -> Tuple[Dict[str, Any], int, bool]:
+    """Promote RS. (1x) extraction to RS. '000 (1000x) when equity/assets are ~1,000x below historical median."""
+    eff_mult = int(unit_multiplier if unit_multiplier is not None else (values.get('units_multiplier') or 1))
+    if eff_mult != 1 or not stored_reports:
+        return dict(values), eff_mult, False
+
+    def _hist_median(field: str) -> Optional[float]:
+        validated = [
+            float(_rec_val(r, field))
+            for r in stored_reports
+            if (
+                (_rec_val(r, 'status') == 'valid' or _rec_val(r, 'extraction_status') == 'auto_verified')
+                and int(_rec_val(r, 'units_multiplier') or 1) >= 1000
+                and _rec_val(r, field) is not None
+                and float(_rec_val(r, field)) > 0
+            )
+        ]
+        if validated:
+            return statistics.median(validated)
+        fallback = [
+            float(_rec_val(r, field))
+            for r in stored_reports
+            if (
+                int(_rec_val(r, 'units_multiplier') or 1) >= 1000
+                and _rec_val(r, field) is not None
+                and float(_rec_val(r, field)) > 0
+            )
+        ]
+        return statistics.median(fallback) if fallback else None
+
+    med_eq = _hist_median('total_equity')
+    med_as = _hist_median('total_assets')
+    med_rev = _hist_median('revenue')
+
+    eq = values.get('total_equity')
+    as_ = values.get('total_assets')
+    eq_ratio = (med_eq / float(eq)) if (med_eq and eq is not None and float(eq) > 0) else None
+    as_ratio = (med_as / float(as_)) if (med_as and as_ is not None and float(as_) > 0) else None
+
+    mismatch_1000x = bool(
+        (eq_ratio is not None and 400.0 <= eq_ratio <= 2500.0)
+        or (as_ratio is not None and 400.0 <= as_ratio <= 2500.0)
+    )
+    if not mismatch_1000x:
+        return dict(values), eff_mult, False
+
+    out = dict(values)
+    for col in _GUARDRAIL_BS_CF_FIELDS:
+        if out.get(col) is not None:
+            out[col] = float(out[col]) * 1000.0
+
+    rev = out.get('revenue')
+    scale_is = True
+    if med_rev and rev is not None and float(rev) > 0 and (med_rev / float(rev)) < 100.0:
+        scale_is = False
+    if scale_is:
+        for col in _GUARDRAIL_IS_FIELDS:
+            if out.get(col) is not None:
+                out[col] = float(out[col]) * 1000.0
+
+    if 'units_multiplier' in out:
+        out['units_multiplier'] = 1000
+    if 'units_source' in out:
+        out['units_source'] = 'auto'
+    if 'needs_unit_confirmation' in out:
+        out['needs_unit_confirmation'] = 0
+    return out, 1000, True

@@ -254,7 +254,19 @@ def upsert_report(data: Dict[str, Any]) -> Tuple[ReportRecord, bool]:
     else:
         verified_at = None
 
-    params = _normalize_params({**data, 'symbol': canon}, report_id, status, verified_at, created_at)
+    from ..extraction.units import apply_historical_unit_scale_guardrail
+
+    guarded_data = dict(data)
+    if int(guarded_data.get('units_multiplier') or 1) == 1:
+        stored_for_guard = list_reports_by_symbol(canon)
+        guarded_data, _, _ = apply_historical_unit_scale_guardrail(
+            guarded_data,
+            stored_for_guard,
+            unit_multiplier=int(guarded_data.get('units_multiplier') or 1),
+        )
+        status = guarded_data.get('status') or status
+
+    params = _normalize_params({**guarded_data, 'symbol': canon}, report_id, status, verified_at, created_at)
     with transaction(db):
         db.execute(
             """INSERT INTO reports (

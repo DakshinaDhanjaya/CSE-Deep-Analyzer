@@ -995,6 +995,25 @@ def extract_pdf(
         if primary.get(req_field) is None and req_field not in effective_missing:
             effective_missing.append(req_field)
 
+    if eff_mult == 1 and stored_reports:
+        from .units import apply_historical_unit_scale_guardrail
+
+        guarded_cur, guarded_mult, promoted = apply_historical_unit_scale_guardrail(
+            group_cur,
+            stored_reports,
+            unit_multiplier=eff_mult,
+        )
+        if promoted:
+            group_cur = guarded_cur
+            eff_mult = guarded_mult
+            mult = guarded_mult
+            if company_cur:
+                company_cur, _, _ = apply_historical_unit_scale_guardrail(
+                    company_cur,
+                    stored_reports,
+                    unit_multiplier=1,
+                )
+
     comp_fp_col = next((c for c in flat_fp_cols if c.period_role == 'comparative'), None)
     issues, val_inputs = run_validation_suite(
         group_current=group_cur,

@@ -237,7 +237,17 @@ def verify_and_persist_tier3(
     if g4_err:
         return False, f'ai_gate_failed:{g4_err}', None
 
+    from .units import apply_historical_unit_scale_guardrail
+
     mult = int(payload.unit_multiplier)
+    if mult == 1:
+        probe_vals = {
+            fname: float(fobj.value)
+            for fname, fobj in payload.fields.items()
+            if fobj.value is not None and fname not in PER_SHARE_FIELDS
+        }
+        stored_for_guard = list_reports_by_symbol(symbol)
+        _, mult, _ = apply_historical_unit_scale_guardrail(probe_vals, stored_for_guard, unit_multiplier=mult)
     raw_vals: Dict[str, float] = {}
     scaled_vals: Dict[str, float] = {}
     provenance: Dict[str, ValueProvenance] = {}
