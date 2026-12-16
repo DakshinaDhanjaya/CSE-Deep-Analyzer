@@ -27,9 +27,19 @@ import { getBadgeClass, useThemeTokens } from '../theme.js';
 import CompanySearchInput from './CompanySearchInput.js';
 import { KpiCard, PageHeader, PageShell, StatusBadge } from './ui/PagePrimitives.js';
 
-const MODEL_PRESETS: Record<'gemini' | 'groq' | 'openrouter', string[]> = {
-  gemini: ['gemini-2.5-flash-lite', 'gemini-2.5-pro'],
-  groq: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'],
+type AiProvider = 'gemini' | 'groq' | 'openrouter' | 'cerebras' | 'mistral' | 'sambanova';
+
+const PROVIDER_DISPLAY: Record<AiProvider, string> = {
+  gemini: 'Gemini',
+  openrouter: 'OpenRouter',
+  groq: 'Groq',
+  cerebras: 'Cerebras',
+  mistral: 'Mistral',
+  sambanova: 'SambaNova',
+};
+
+const MODEL_PRESETS: Record<AiProvider, string[]> = {
+  gemini: ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemma-3-27b-it', 'gemini-2.5-pro'],
   openrouter: [
     'openrouter/free',
     'google/gemma-4-31b-it:free',
@@ -37,7 +47,32 @@ const MODEL_PRESETS: Record<'gemini' | 'groq' | 'openrouter', string[]> = {
     'nvidia/nemotron-3-ultra-550b-a55b:free',
     'z-ai/glm-5.3:free',
   ],
+  groq: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'qwen/qwen3-32b', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b'],
+  cerebras: ['llama-3.3-70b', 'llama3.1-8b'],
+  mistral: ['mistral-small-latest', 'open-mistral-nemo'],
+  sambanova: ['Meta-Llama-3.3-70B-Instruct', 'Meta-Llama-3.1-8B-Instruct'],
 };
+
+function detectProviderFromKey(rawKey: string): AiProvider | null {
+  const k = rawKey.trim();
+  if (k.startsWith('AIza')) return 'gemini';
+  if (k.startsWith('sk-or-')) return 'openrouter';
+  if (k.startsWith('gsk_')) return 'groq';
+  if (k.startsWith('csk-')) return 'cerebras';
+  return null;
+}
+
+function nextSequentialLabel(provider: AiProvider, existingKeys: ApiKeyPoolItem[]): string {
+  const display = PROVIDER_DISPLAY[provider];
+  let maxIdx = 0;
+  const matches = existingKeys.filter((k) => k.provider === provider);
+  for (const k of matches) {
+    const m = /#(\d+)\s*$/.exec(k.label || '');
+    if (m) maxIdx = Math.max(maxIdx, Number(m[1]));
+  }
+  if (maxIdx === 0 && matches.length > 0) maxIdx = matches.length;
+  return `${display} Key #${maxIdx + 1}`;
+}
 
 function formatDuration(secs: number | null | undefined): string {
   const s = Math.max(0, Math.round(Number(secs || 0)));
@@ -74,12 +109,13 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
 
   const [apiKeys, setApiKeys] = useState<ApiKeyPoolItem[]>([]);
   const [aiSettings, setAiSettings] = useState<AiControlSettings | null>(null);
-  const [newProvider, setNewProvider] = useState<'gemini' | 'groq' | 'openrouter'>('groq');
+  const [newProvider, setNewProvider] = useState<AiProvider>('gemini');
+  const [providerManual, setProviderManual] = useState(false);
   const [newLabel, setNewLabel] = useState('');
+  const [labelEdited, setLabelEdited] = useState(false);
   const [newKey, setNewKey] = useState('');
-  const [newModel, setNewModel] = useState('openai/gpt-oss-120b');
+  const [newModel, setNewModel] = useState(MODEL_PRESETS.gemini[0]);
   const [useCustomAddModel, setUseCustomAddModel] = useState(false);
-  const [newDailyLimit, setNewDailyLimit] = useState(1000);
   const [newPriority, setNewPriority] = useState(1);
   const [testingKeyId, setTestingKeyId] = useState<number | null>(null);
   const [savingAiCfg, setSavingAiCfg] = useState(false);
@@ -122,7 +158,11 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
       if (sumRes.ok) setVerSummary(await sumRes.json());
       if (keysRes.ok) {
         const kd = await keysRes.json();
-        setApiKeys(Array.isArray(kd.items) ? kd.items : []);
+        const items: ApiKeyPoolItem[] = Array.isArray(kd.items) ? kd.items : [];
+        setApiKeys(items);
+        if (!labelEdited) {
+          setNewLabel((curr) => curr || nextSequentialLabel(newProvider, items));
+        }
       }
       if (setRes.ok) setAiSettings(await setRes.json());
     } catch {
@@ -192,10 +232,9 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           provider: newProvider,
-          label: newLabel.trim() || `${newProvider.toUpperCase()} Key`,
+          label: newLabel.trim(),
           api_key: newKey.trim(),
           model: newModel,
-          daily_request_limit: newDailyLimit,
           priority: newPriority,
         }),
       });
@@ -203,7 +242,9 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
       if (!res.ok || d.error) throw new Error(d.error || 'Failed to add key');
       setNewKey('');
       setNewLabel('');
-      setNotice(`Added ${d.item.label} (${d.item.masked_key}).`);
+      setLabelEdited(false);
+      setProviderManual(false);
+      setNotice(`Added ${d.item.label} (${d.item.masked_key}) — RPD Auto (${d.item.daily_request_limit}).`);
       fetchAiCenterData();
       fetchTier3Status();
     } catch (err: any) {
@@ -813,26 +854,35 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
                 <select
                   value={newProvider}
                   onChange={(e) => {
-                    const p = e.target.value as 'gemini' | 'groq' | 'openrouter';
+                    const p = e.target.value as AiProvider;
+                    setProviderManual(true);
                     setNewProvider(p);
                     setNewModel(MODEL_PRESETS[p][0]);
                     setUseCustomAddModel(false);
-                    setNewDailyLimit(p === 'groq' ? 1000 : p === 'gemini' ? 250 : 200);
+                    if (!labelEdited) {
+                      setNewLabel(nextSequentialLabel(p, apiKeys));
+                    }
                   }}
                   className={`w-full ${t.input} px-2 py-1.5`}
                 >
-                  <option value="groq">Groq (Free Fast)</option>
-                  <option value="gemini">Google Gemini (Vision + Text)</option>
+                  <option value="gemini">Google Gemini (Free)</option>
                   <option value="openrouter">OpenRouter (:free)</option>
+                  <option value="groq">Groq (Free Fast)</option>
+                  <option value="cerebras">Cerebras (Free)</option>
+                  <option value="mistral">Mistral (Free)</option>
+                  <option value="sambanova">SambaNova (Free)</option>
                 </select>
               </div>
               <div>
-                <label className={`block text-[10px] font-bold uppercase ${t.textMuted} mb-1`}>Label</label>
+                <label className={`block text-[10px] font-bold uppercase ${t.textMuted} mb-1`}>Label (Auto)</label>
                 <input
                   type="text"
                   value={newLabel}
-                  onChange={(e) => setNewLabel(e.target.value)}
-                  placeholder="e.g. Groq Key #1"
+                  onChange={(e) => {
+                    setLabelEdited(true);
+                    setNewLabel(e.target.value);
+                  }}
+                  placeholder={nextSequentialLabel(newProvider, apiKeys)}
                   className={`w-full ${t.input} px-2 py-1.5`}
                 />
               </div>
@@ -841,13 +891,29 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
                 <input
                   type="password"
                   value={newKey}
-                  onChange={(e) => setNewKey(e.target.value)}
-                  placeholder="Paste API key..."
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setNewKey(val);
+                    if (!providerManual) {
+                      const detected = detectProviderFromKey(val);
+                      if (detected && detected !== newProvider) {
+                        setNewProvider(detected);
+                        setNewModel(MODEL_PRESETS[detected][0]);
+                        setUseCustomAddModel(false);
+                        if (!labelEdited) {
+                          setNewLabel(nextSequentialLabel(detected, apiKeys));
+                        }
+                      } else if (!labelEdited && !newLabel) {
+                        setNewLabel(nextSequentialLabel(newProvider, apiKeys));
+                      }
+                    }
+                  }}
+                  placeholder="Paste API key (auto-detects provider)..."
                   className={`w-full ${t.input} px-2 py-1.5`}
                 />
               </div>
               <div>
-                <label className={`block text-[10px] font-bold uppercase ${t.textMuted} mb-1`}>Model</label>
+                <label className={`block text-[10px] font-bold uppercase ${t.textMuted} mb-1`}>Free Model</label>
                 {useCustomAddModel ? (
                   <div className="flex gap-1">
                     <input
@@ -890,21 +956,15 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
                 )}
               </div>
               <div>
-                <label className={`block text-[10px] font-bold uppercase ${t.textMuted} mb-1`}>Daily Limit / Prio</label>
-                <div className="flex gap-1">
-                  <input
-                    type="number"
-                    value={newDailyLimit}
-                    onChange={(e) => setNewDailyLimit(Number(e.target.value))}
-                    className={`w-2/3 ${t.input} px-2 py-1.5`}
-                  />
-                  <input
-                    type="number"
-                    value={newPriority}
-                    onChange={(e) => setNewPriority(Number(e.target.value))}
-                    className={`w-1/3 ${t.input} px-2 py-1.5`}
-                  />
-                </div>
+                <label className={`block text-[10px] font-bold uppercase ${t.textMuted} mb-1`}>Priority (RPD Auto)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={newPriority}
+                  onChange={(e) => setNewPriority(Number(e.target.value))}
+                  className={`w-full ${t.input} px-2 py-1.5`}
+                />
               </div>
               <button
                 type="submit"
@@ -1008,10 +1068,20 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
                                 </button>
                               </div>
                             )}
+                            {k.auto_rotated_from && (
+                              <div className={`text-[9px] mt-1 ${t.isDark ? 'text-amber-400' : 'text-amber-700'}`}>
+                                Auto-rotated from {k.auto_rotated_from}
+                              </div>
+                            )}
                           </td>
-                          <td className="px-2.5 py-2 min-w-[140px]">
-                            <div className={`flex justify-between text-[10px] ${t.textSecondary}`}>
-                              <span>{used}/{limit} req</span>
+                          <td className="px-2.5 py-2 min-w-[155px]">
+                            <div className={`flex justify-between items-center text-[10px] ${t.textSecondary}`}>
+                              <span className="inline-flex items-center gap-1">
+                                {used}/{limit} req
+                                <span className={`px-1 rounded text-[8px] font-bold uppercase ${getBadgeClass('blue', t.isDark)}`}>
+                                  Auto
+                                </span>
+                              </span>
                               <span>{k.tokens_today.toLocaleString()} tok</span>
                             </div>
                             <div className={`h-1.5 ${t.isDark ? 'bg-slate-800' : 'bg-slate-100'} rounded-full overflow-hidden mt-0.5`}>

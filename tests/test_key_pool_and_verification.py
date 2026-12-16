@@ -186,7 +186,7 @@ def test_deprecated_model_migration_live_models_and_thinking_json_strip(memory_d
         provider='gemini',
         label='Old Gemini',
         api_key='AQ.Ab8RN6OldGeminiKey1234',
-        model='gemini-2.5-flash',
+        model='gemini-1.5-flash',
     )
     old_q = add_api_key(
         provider='groq',
@@ -587,4 +587,80 @@ def test_openrouter_deprecated_free_slug_migration_fetch_filter_and_404_fallback
         assert payload is not None
         assert or_calls == ['some/retired-custom-model:free', 'openrouter/free']
         assert meta['provider'] == 'openrouter:openrouter/free'
+
+
+def test_duplicate_key_409_auto_naming_intra_key_rotation_and_rpd_calibration(memory_db):
+    from unittest.mock import patch
+    from fastapi.testclient import TestClient
+    from server.app import create_app
+    from server.extraction.key_pool import DuplicateApiKeyError, save_ai_control_settings
+    from server.extraction.tier3_ai import Tier3ExtractionPayload, extract_with_tier3_ai
+
+    k1 = add_api_key(provider='auto', label='', api_key='AIzaSyAutoDetectOne123', priority=1)
+    assert k1['provider'] == 'gemini'
+    assert k1['label'] == 'Gemini Key #1'
+    assert k1['daily_request_limit'] == 1000
+
+    k2 = add_api_key(provider='gemini', label='', api_key='AIzaSyAutoDetectTwo456', priority=2)
+    assert k2['label'] == 'Gemini Key #2'
+
+    try:
+        add_api_key(provider='gemini', label='Dup', api_key='  AIzaSyAutoDetectOne123  ')
+        raise AssertionError('Expected DuplicateApiKeyError')
+    except DuplicateApiKeyError as exc:
+        assert 'Gemini Key #1' in str(exc)
+
+    client = TestClient(create_app())
+    res_dup = client.post(
+        '/api/extraction/ai-keys',
+        json={'provider': 'gemini', 'label': '', 'api_key': 'AIzaSyAutoDetectOne123'},
+    )
+    assert res_dup.status_code == 409
+    assert 'Gemini Key #1' in res_dup.json()['error']
+
+    save_ai_control_settings({'provider_order': ['gemini', 'groq', 'openrouter'], 'smart_vision_routing': False})
+    memory_db.execute('UPDATE api_key_pool SET enabled = 0 WHERE id = ?', (k2['id'],))
+    memory_db.commit()
+
+    fake_ctx = {
+        'pages': [0],
+        'page_texts': {0: 'Revenue 100'},
+        'combined_text': 'Revenue 100',
+        'is_image_only': False,
+        'page_images': {},
+        'located': None,
+    }
+    gem_calls = []
+
+    def fake_gem_rotate(secret, model_name, prompt, page_images=None):
+        gem_calls.append(model_name)
+        if model_name == 'gemini-2.5-flash-lite':
+            err = RuntimeError('HTTP 429: RESOURCE_EXHAUSTED quota exceeded')
+            setattr(err, 'status_code', 429)
+            raise err
+        return (
+            Tier3ExtractionPayload(reporting_level='Group', unit_multiplier=1000, period_months=3, cf_months=3),
+            110,
+            {'x-ratelimit-limit-requests-day': '250'},
+        )
+
+    with patch('server.extraction.tier3_ai.select_statement_pages', return_value=fake_ctx), \
+         patch('server.extraction.tier3_ai._call_gemini', side_effect=fake_gem_rotate):
+        payload, meta = extract_with_tier3_ai('dummy.pdf', 'TEST.N0000', 2026, 'Q1')
+        assert payload is not None
+        assert gem_calls == ['gemini-2.5-flash-lite', 'gemini-2.5-flash']
+        assert meta['provider'] == 'gemini:gemini-2.5-flash'
+
+    k1_after = next(x for x in list_api_keys_masked() if x['id'] == k1['id'])
+    assert k1_after['enabled'] is True
+    assert k1_after['model'] == 'gemini-2.5-flash'
+    assert k1_after['auto_rotated_from'] == 'gemini-2.5-flash-lite'
+    assert k1_after['daily_request_limit'] == 250
+
+    record_key_success(k1['id'], tokens_used=50, headers={})
+    memory_db.execute('UPDATE api_key_pool SET requests_today = 251 WHERE id = ?', (k1['id'],))
+    memory_db.commit()
+    record_key_success(k1['id'], tokens_used=50, headers={})
+    k1_expanded = next(x for x in list_api_keys_masked() if x['id'] == k1['id'])
+    assert k1_expanded['daily_request_limit'] >= 500
 

@@ -11,19 +11,113 @@ import requests
 from ..db.connection import get_db, transaction
 from ..services.error_logger import log_system_error
 
-PROVIDER_DEFAULTS: Dict[str, Dict[str, Any]] = {
-    'gemini': {'model': 'gemini-2.5-flash-lite', 'daily_request_limit': 250, 'rpm_limit': 10},
-    'groq': {'model': 'openai/gpt-oss-120b', 'daily_request_limit': 1000, 'rpm_limit': 30},
-    'openrouter': {'model': 'openrouter/free', 'daily_request_limit': 200, 'rpm_limit': 20},
+class DuplicateApiKeyError(ValueError):
+    pass
+
+
+PROVIDER_DISPLAY_NAMES: Dict[str, str] = {
+    'gemini': 'Gemini',
+    'openrouter': 'OpenRouter',
+    'groq': 'Groq',
+    'cerebras': 'Cerebras',
+    'mistral': 'Mistral',
+    'sambanova': 'SambaNova',
 }
 
+FREE_MODELS_BY_PROVIDER: Dict[str, List[str]] = {
+    'gemini': ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemma-3-27b-it', 'gemini-2.5-pro'],
+    'openrouter': [
+        'openrouter/free',
+        'google/gemma-4-31b-it:free',
+        'google/gemma-4-26b-a4b-it:free',
+        'nvidia/nemotron-3-ultra-550b-a55b:free',
+        'z-ai/glm-5.3:free',
+    ],
+    'groq': ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'qwen/qwen3-32b'],
+    'cerebras': ['llama-3.3-70b', 'llama3.1-8b'],
+    'mistral': ['mistral-small-latest', 'open-mistral-nemo'],
+    'sambanova': ['Meta-Llama-3.3-70B-Instruct', 'Meta-Llama-3.1-8B-Instruct'],
+}
+
+MODEL_RPD_DEFAULTS: Dict[str, int] = {
+    'gemini-2.5-flash-lite': 1000,
+    'gemini-2.5-flash': 250,
+    'gemini-2.0-flash': 1500,
+    'gemma-3-27b-it': 14400,
+    'gemini-2.5-pro': 100,
+    'openrouter/free': 50,
+    'llama-3.3-70b-versatile': 1000,
+    'llama-3.1-8b-instant': 1000,
+    'qwen/qwen3-32b': 1000,
+    'openai/gpt-oss-120b': 1000,
+    'openai/gpt-oss-20b': 1000,
+    'llama-3.3-70b': 14400,
+    'llama3.1-8b': 14400,
+    'mistral-small-latest': 1000,
+    'open-mistral-nemo': 1000,
+    'Meta-Llama-3.3-70B-Instruct': 1000,
+    'Meta-Llama-3.1-8B-Instruct': 1000,
+}
+
+RPD_TIER_BOUNDS = (50, 100, 250, 500, 1000, 1500, 5000, 14400)
+
+PROVIDER_DEFAULTS: Dict[str, Dict[str, Any]] = {
+    'gemini': {'model': 'gemini-2.5-flash-lite', 'daily_request_limit': 1000, 'rpm_limit': 10},
+    'groq': {'model': 'openai/gpt-oss-120b', 'daily_request_limit': 1000, 'rpm_limit': 30},
+    'openrouter': {'model': 'openrouter/free', 'daily_request_limit': 50, 'rpm_limit': 20},
+    'cerebras': {'model': 'llama-3.3-70b', 'daily_request_limit': 14400, 'rpm_limit': 30},
+    'mistral': {'model': 'mistral-small-latest', 'daily_request_limit': 1000, 'rpm_limit': 15},
+    'sambanova': {'model': 'Meta-Llama-3.3-70B-Instruct', 'daily_request_limit': 1000, 'rpm_limit': 20},
+}
+
+
+def detect_provider_from_key(api_key: str) -> Optional[str]:
+    clean = (api_key or '').strip()
+    if clean.startswith('AIza'):
+        return 'gemini'
+    if clean.startswith('sk-or-'):
+        return 'openrouter'
+    if clean.startswith('gsk_'):
+        return 'groq'
+    if clean.startswith('csk-'):
+        return 'cerebras'
+    return None
+
+
+def get_default_rpd_for_model(provider: str, model: str) -> int:
+    clean = (model or '').strip()
+    if clean in MODEL_RPD_DEFAULTS:
+        return MODEL_RPD_DEFAULTS[clean]
+    if provider == 'openrouter' and ':free' in clean:
+        return 50
+    return int(PROVIDER_DEFAULTS.get(provider, {}).get('daily_request_limit', 1000))
+
+
+def _next_sequential_label(db: Any, provider: str) -> str:
+    display = PROVIDER_DISPLAY_NAMES.get(provider, provider.title())
+    rows = db.execute('SELECT label FROM api_key_pool WHERE provider = ?', (provider,)).fetchall()
+    max_idx = 0
+    pat = re.compile(r'#(\d+)\s*$')
+    for r in rows:
+        m = pat.search(str(r['label'] or ''))
+        if m:
+            max_idx = max(max_idx, int(m.group(1)))
+    if max_idx == 0 and rows:
+        max_idx = len(rows)
+    return f'{display} Key #{max_idx + 1}'
+
+
+def _ensure_key_pool_columns(db: Any) -> None:
+    cols = {r[1] for r in db.execute('PRAGMA table_info(api_key_pool)').fetchall()}
+    for col in ('exhausted_models_json', 'exhausted_models_date', 'auto_rotated_from'):
+        if col not in cols:
+            db.execute(f'ALTER TABLE api_key_pool ADD COLUMN {col} TEXT')
+
 DEPRECATED_MODEL_MAP: Dict[str, str] = {
-    'gemini-2.5-flash': 'gemini-2.5-flash-lite',
     'gemini-3.5-flash-lite': 'gemini-2.5-flash-lite',
     'gemini-3.6-flash': 'gemini-2.5-flash-lite',
     'gemini-3.8-flash': 'gemini-2.5-flash-lite',
     'gemini-3.1-flash-lite': 'gemini-2.5-flash-lite',
-    'gemini-2.0-flash': 'gemini-2.5-flash-lite',
     'gemini-1.5-flash': 'gemini-2.5-flash-lite',
     'llama-3.3-70b-versatile': 'openai/gpt-oss-120b',
     'meta-llama/llama-3.3-70b-instruct:free': 'openrouter/free',
@@ -166,15 +260,16 @@ def _migrate_deprecated_models() -> None:
 def _reset_stale_daily_counters() -> None:
     _migrate_deprecated_models()
     db = get_db()
+    _ensure_key_pool_columns(db)
     today = _utc_today()
     rows = db.execute(
-        'SELECT id, usage_date, last_status, cooldown_until FROM api_key_pool'
+        'SELECT id, usage_date, exhausted_models_date, last_status, cooldown_until FROM api_key_pool'
     ).fetchall()
     now_iso = _now_iso()
     to_reset: List[int] = []
     to_uncooldown: List[int] = []
     for r in rows:
-        if r['usage_date'] != today:
+        if r['usage_date'] != today or (r['exhausted_models_date'] and r['exhausted_models_date'] != today):
             to_reset.append(r['id'])
         elif r['last_status'] in ('rate_limited', 'error') and r['cooldown_until'] and r['cooldown_until'] <= now_iso:
             to_uncooldown.append(r['id'])
@@ -186,6 +281,8 @@ def _reset_stale_daily_counters() -> None:
                     UPDATE api_key_pool
                     SET requests_today = 0, tokens_today = 0,
                         remaining_requests_header = NULL, remaining_tokens_header = NULL,
+                        exhausted_models_json = NULL, exhausted_models_date = NULL,
+                        auto_rotated_from = NULL,
                         cooldown_until = NULL,
                         last_status = CASE WHEN last_status = 'invalid_key' THEN 'invalid_key' ELSE 'ready' END,
                         usage_date = ?
@@ -228,13 +325,30 @@ def add_api_key(
     daily_request_limit: Optional[int] = None,
     rpm_limit: Optional[int] = None,
 ) -> Dict[str, Any]:
-    prov = provider.strip().lower()
+    clean_key = (api_key or '').strip()
+    if not clean_key:
+        raise ValueError('API key is required')
+    prov = (provider or '').strip().lower()
+    if not prov or prov == 'auto':
+        prov = detect_provider_from_key(clean_key) or ''
     if prov not in PROVIDER_DEFAULTS:
         raise ValueError(f'Unsupported provider: {provider}')
     defs = PROVIDER_DEFAULTS[prov]
     now_iso = _now_iso()
     today = _utc_today()
     db = get_db()
+    _ensure_key_pool_columns(db)
+    dup = db.execute(
+        'SELECT id, label FROM api_key_pool WHERE TRIM(api_key) = ? LIMIT 1',
+        (clean_key,),
+    ).fetchone()
+    if dup is not None:
+        raise DuplicateApiKeyError(f"This API key is already registered as '{dup['label']}'.")
+
+    clean_model = (model or defs['model']).strip()
+    clean_label = (label or '').strip() or _next_sequential_label(db, prov)
+    eff_rpd = int(daily_request_limit) if daily_request_limit is not None else get_default_rpd_for_model(prov, clean_model)
+
     with transaction(db):
         cur = db.execute(
             """
@@ -246,11 +360,11 @@ def add_api_key(
             """,
             (
                 prov,
-                label.strip() or f'{prov.title()} Key',
-                api_key.strip(),
-                (model or defs['model']).strip(),
+                clean_label,
+                clean_key,
+                clean_model,
                 int(priority),
-                int(daily_request_limit or defs['daily_request_limit']),
+                eff_rpd,
                 int(rpm_limit or defs['rpm_limit']),
                 today,
                 now_iso,
@@ -525,7 +639,9 @@ def record_key_success(
     hdrs = headers or {}
     rem_req = _parse_int_header(hdrs, 'x-ratelimit-remaining-requests')
     rem_tok = _parse_int_header(hdrs, 'x-ratelimit-remaining-tokens')
-    lim_req = _parse_int_header(hdrs, 'x-ratelimit-limit-requests')
+    lim_req = _parse_int_header(hdrs, 'x-ratelimit-limit-requests-day') or _parse_int_header(
+        hdrs, 'x-ratelimit-limit-requests'
+    )
     lim_tok = _parse_int_header(hdrs, 'x-ratelimit-limit-tokens')
 
     new_status = 'ready'
@@ -548,6 +664,10 @@ def record_key_success(
                 remaining_tokens_header = COALESCE(?, remaining_tokens_header),
                 limit_requests_header = COALESCE(?, limit_requests_header),
                 limit_tokens_header = COALESCE(?, limit_tokens_header),
+                daily_request_limit = CASE
+                    WHEN ? IS NOT NULL AND ? > 0 THEN ?
+                    ELSE daily_request_limit
+                END,
                 last_status = ?,
                 last_error = ?,
                 cooldown_until = ?,
@@ -561,6 +681,9 @@ def record_key_success(
                 rem_tok,
                 lim_req,
                 lim_tok,
+                lim_req,
+                lim_req,
+                lim_req,
                 new_status,
                 new_err,
                 cooldown_until,
@@ -573,7 +696,13 @@ def record_key_success(
             'SELECT requests_today, daily_request_limit FROM api_key_pool WHERE id = ?',
             (key_id,),
         ).fetchone()
-        if row and row['daily_request_limit'] and row['requests_today'] >= row['daily_request_limit']:
+        if row and row['daily_request_limit'] and row['requests_today'] > row['daily_request_limit'] and lim_req is None:
+            next_bound = next((b for b in RPD_TIER_BOUNDS if b >= int(row['requests_today'])), int(row['requests_today']) * 2)
+            db.execute(
+                'UPDATE api_key_pool SET daily_request_limit = ? WHERE id = ?',
+                (next_bound, key_id),
+            )
+        elif row and row['daily_request_limit'] and row['requests_today'] >= row['daily_request_limit'] and rem_req == 0:
             db.execute(
                 """
                 UPDATE api_key_pool
@@ -585,6 +714,65 @@ def record_key_success(
                 """,
                 (f'Daily limit reached ({row["requests_today"]}/{row["daily_request_limit"]}) @ {now_iso}', key_id),
             )
+
+
+def rotate_key_to_next_free_model(
+    key_id: int,
+    exhausted_model: str,
+    status_code: Optional[int] = None,
+    error_msg: str = '',
+) -> Optional[str]:
+    db = get_db()
+    _ensure_key_pool_columns(db)
+    today = _utc_today()
+    row = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
+    if row is None:
+        return None
+    prov = str(row['provider'] or '').lower()
+    free_list = list(FREE_MODELS_BY_PROVIDER.get(prov, []))
+    if not free_list:
+        return None
+
+    exhausted_list: List[str] = []
+    if row['exhausted_models_date'] == today and row['exhausted_models_json']:
+        try:
+            parsed = json.loads(row['exhausted_models_json'])
+            if isinstance(parsed, list):
+                exhausted_list = [str(x) for x in parsed]
+        except Exception:
+            exhausted_list = []
+
+    if exhausted_model and exhausted_model not in exhausted_list:
+        exhausted_list.append(exhausted_model)
+
+    next_model = next((m for m in free_list if m not in exhausted_list), None)
+    if next_model is None:
+        with transaction(db):
+            db.execute(
+                'UPDATE api_key_pool SET exhausted_models_json = ?, exhausted_models_date = ? WHERE id = ?',
+                (json.dumps(exhausted_list), today, key_id),
+            )
+        return None
+
+    new_rpd = get_default_rpd_for_model(prov, next_model)
+    note = f'Auto-rotated from {exhausted_model} -> {next_model}'
+    with transaction(db):
+        db.execute(
+            """
+            UPDATE api_key_pool
+            SET model = ?,
+                daily_request_limit = ?,
+                exhausted_models_json = ?,
+                exhausted_models_date = ?,
+                auto_rotated_from = ?,
+                last_status = 'ready',
+                cooldown_until = NULL,
+                last_error = ?
+            WHERE id = ?
+            """,
+            (next_model, new_rpd, json.dumps(exhausted_list), today, exhausted_model, note[:240], key_id),
+        )
+    return next_model
 
 
 def _is_hard_quota_exhausted(error_text: str, key_row: Optional[Any] = None) -> bool:
@@ -644,6 +832,11 @@ def record_key_error(
         enabled_val = 0
         cooldown_until = None
         stored_error = f'[{now_iso}] {error_msg}'[:240]
+        if key_row is not None and (key_row['requests_today'] or 0) > 0:
+            r_today = int(key_row['requests_today'])
+            if (key_row['daily_request_limit'] or 0) > r_today:
+                with transaction(db):
+                    db.execute('UPDATE api_key_pool SET daily_request_limit = ? WHERE id = ?', (r_today, key_id))
     elif status_code == 413 or '413' in low or 'too large' in low or 'payload too large' in low:
         new_status = 'ready'
         cooldown_until = None
@@ -739,11 +932,14 @@ def test_api_key(key_id: int) -> Dict[str, Any]:
             toks = int((j.get('usageMetadata') or {}).get('totalTokenCount') or 5)
             record_key_success(key_id, tokens_used=toks, headers=dict(resp.headers))
         else:
-            endpoint = (
-                'https://api.groq.com/openai/v1/chat/completions'
-                if prov == 'groq'
-                else 'https://openrouter.ai/api/v1/chat/completions'
-            )
+            endpoint_map = {
+                'groq': 'https://api.groq.com/openai/v1/chat/completions',
+                'openrouter': 'https://openrouter.ai/api/v1/chat/completions',
+                'cerebras': 'https://api.cerebras.ai/v1/chat/completions',
+                'mistral': 'https://api.mistral.ai/v1/chat/completions',
+                'sambanova': 'https://api.sambanova.ai/v1/chat/completions',
+            }
+            endpoint = endpoint_map.get(prov, 'https://openrouter.ai/api/v1/chat/completions')
             headers = {'Authorization': f'Bearer {secret}', 'Content-Type': 'application/json'}
             resp = requests.post(
                 endpoint,
@@ -764,6 +960,23 @@ def test_api_key(key_id: int) -> Dict[str, Any]:
                 return {'ok': False, 'key': _serialize_key_row(updated), 'error': last_err, 'last_error': last_err}
             toks = int((resp.json().get('usage') or {}).get('total_tokens') or 5)
             record_key_success(key_id, tokens_used=toks, headers=dict(resp.headers))
+            if prov == 'openrouter':
+                try:
+                    k_resp = requests.get(
+                        'https://openrouter.ai/api/v1/key',
+                        headers={'Authorization': f'Bearer {secret}'},
+                        timeout=10,
+                    )
+                    if k_resp.status_code == 200:
+                        kdata = k_resp.json().get('data') or {}
+                        is_free = kdata.get('is_free_tier', True)
+                        lim = kdata.get('limit')
+                        lim_rem = kdata.get('limit_remaining')
+                        cal_rpd = 1000 if (is_free is False or (lim is not None and float(lim) >= 10) or (lim_rem is not None and float(lim_rem) >= 10)) else 50
+                        with transaction(db):
+                            db.execute('UPDATE api_key_pool SET daily_request_limit = ? WHERE id = ?', (cal_rpd, key_id))
+                except Exception:
+                    pass
         updated = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
         return {'ok': True, 'key': _serialize_key_row(updated), 'last_error': None}
     except Exception as exc:
@@ -792,19 +1005,24 @@ def fetch_live_models_for_key(key_id: int) -> Dict[str, Any]:
                 err = f'HTTP {resp.status_code}: {_extract_http_error_message(resp)}'
                 return {'ok': False, 'provider': prov, 'models': [], 'error': err}
             raw_models = resp.json().get('models') or []
-            models = [
+            live_set = {
                 str(m.get('name', '')).removeprefix('models/')
                 for m in raw_models
                 if 'generateContent' in (m.get('supportedGenerationMethods') or [])
                 and m.get('name')
-            ]
-            return {'ok': True, 'provider': prov, 'models': sorted(set(models))}
+            }
+            allowed_free = FREE_MODELS_BY_PROVIDER['gemini']
+            models = [m for m in allowed_free if m in live_set] or [m for m in sorted(live_set) if 'flash' in m or 'gemma' in m]
+            return {'ok': True, 'provider': prov, 'models': models}
 
-        endpoint = (
-            'https://api.groq.com/openai/v1/models'
-            if prov == 'groq'
-            else 'https://openrouter.ai/api/v1/models'
-        )
+        models_url_map = {
+            'groq': 'https://api.groq.com/openai/v1/models',
+            'openrouter': 'https://openrouter.ai/api/v1/models',
+            'cerebras': 'https://api.cerebras.ai/v1/models',
+            'mistral': 'https://api.mistral.ai/v1/models',
+            'sambanova': 'https://api.sambanova.ai/v1/models',
+        }
+        endpoint = models_url_map.get(prov, 'https://openrouter.ai/api/v1/models')
         resp = requests.get(
             endpoint,
             headers={'Authorization': f'Bearer {secret}'},
@@ -830,7 +1048,9 @@ def fetch_live_models_for_key(key_id: int) -> Dict[str, Any]:
             else:
                 ids = ['openrouter/free'] + unique_free
         else:
-            ids = sorted(set(str(m['id']) for m in raw_data if m.get('id')))
+            live_set = {str(m['id']) for m in raw_data if m.get('id')}
+            allowed_free = FREE_MODELS_BY_PROVIDER.get(prov, [])
+            ids = [m for m in allowed_free if m in live_set] or allowed_free or sorted(live_set)
         return {'ok': True, 'provider': prov, 'models': ids}
     except Exception as exc:
         return {'ok': False, 'provider': prov, 'models': [], 'error': str(exc)[:240]}

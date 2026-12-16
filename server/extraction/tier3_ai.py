@@ -14,6 +14,7 @@ from .key_pool import (
     get_soonest_cooldown_info,
     record_key_error,
     record_key_success,
+    rotate_key_to_next_free_model,
     select_ordered_keys,
 )
 from .locate import locate_statements
@@ -707,61 +708,98 @@ def extract_with_tier3_ai(
             used_model = model
             active_prompt = prompt_compact if prov == 'groq' else prompt_large
             with acquire_key_slot(kid, prov):
-                if prov == 'gemini':
+                for _rot_attempt in range(6):
                     try:
-                        payload, toks, hdrs = _call_gemini(secret, model, active_prompt, page_images=page_images)
-                    except Exception as gexc:
-                        g_sc = getattr(gexc, 'status_code', None)
-                        g_low = str(gexc).lower()
-                        if g_sc == 503 or '503' in g_low or 'unavailable' in g_low or 'high demand' in g_low:
-                            backups = [m for m in GEMINI_MODELS if m != model]
-                            if backups:
-                                used_model = backups[0]
+                        if prov == 'gemini':
+                            try:
                                 payload, toks, hdrs = _call_gemini(secret, used_model, active_prompt, page_images=page_images)
-                            else:
-                                raise
-                        else:
-                            raise
-                    record_key_success(kid, tokens_used=toks, headers=hdrs)
-                elif prov == 'groq':
-                    payload, toks, hdrs = _call_openai_compat(
-                        'https://api.groq.com/openai/v1/chat/completions',
-                        secret,
-                        model,
-                        active_prompt,
-                    )
-                    record_key_success(kid, tokens_used=toks, headers=hdrs)
-                else:
-                    or_candidates = [model] + [m for m in OPENROUTER_MODELS if m != model]
-                    last_or_exc: Optional[Exception] = None
-                    for or_idx, or_model in enumerate(or_candidates):
-                        try:
-                            used_model = or_model
+                            except Exception as gexc:
+                                g_sc = getattr(gexc, 'status_code', None)
+                                g_low = str(gexc).lower()
+                                if g_sc == 503 or '503' in g_low or 'unavailable' in g_low or 'high demand' in g_low:
+                                    backups = [m for m in GEMINI_MODELS if m != used_model]
+                                    if backups:
+                                        used_model = backups[0]
+                                        payload, toks, hdrs = _call_gemini(secret, used_model, active_prompt, page_images=page_images)
+                                    else:
+                                        raise
+                                else:
+                                    raise
+                            record_key_success(kid, tokens_used=toks, headers=hdrs)
+                        elif prov in ('groq', 'cerebras', 'mistral', 'sambanova'):
+                            ep_map = {
+                                'groq': 'https://api.groq.com/openai/v1/chat/completions',
+                                'cerebras': 'https://api.cerebras.ai/v1/chat/completions',
+                                'mistral': 'https://api.mistral.ai/v1/chat/completions',
+                                'sambanova': 'https://api.sambanova.ai/v1/chat/completions',
+                            }
                             payload, toks, hdrs = _call_openai_compat(
-                                'https://openrouter.ai/api/v1/chat/completions',
+                                ep_map[prov],
                                 secret,
-                                or_model,
+                                used_model,
                                 active_prompt,
-                                extra_headers={'HTTP-Referer': 'https://localhost', 'X-Title': 'CSE Analyst Desktop'},
                             )
-                            last_or_exc = None
-                            break
-                        except Exception as orexc:
-                            last_or_exc = orexc
-                            or_sc = getattr(orexc, 'status_code', None)
-                            or_low = str(orexc).lower()
-                            is_missing = (
-                                or_sc == 404
-                                or '404' in or_low
-                                or 'unavailable for free' in or_low
-                                or 'no endpoints found' in or_low
+                            record_key_success(kid, tokens_used=toks, headers=hdrs)
+                        else:
+                            or_candidates = [used_model] + [m for m in OPENROUTER_MODELS if m != used_model]
+                            last_or_exc: Optional[Exception] = None
+                            for or_idx, or_model in enumerate(or_candidates):
+                                try:
+                                    used_model = or_model
+                                    payload, toks, hdrs = _call_openai_compat(
+                                        'https://openrouter.ai/api/v1/chat/completions',
+                                        secret,
+                                        or_model,
+                                        active_prompt,
+                                        extra_headers={'HTTP-Referer': 'https://localhost', 'X-Title': 'CSE Analyst Desktop'},
+                                    )
+                                    last_or_exc = None
+                                    break
+                                except Exception as orexc:
+                                    last_or_exc = orexc
+                                    or_sc = getattr(orexc, 'status_code', None)
+                                    or_low = str(orexc).lower()
+                                    is_missing = (
+                                        or_sc == 404
+                                        or '404' in or_low
+                                        or 'unavailable for free' in or_low
+                                        or 'no endpoints found' in or_low
+                                    )
+                                    if is_missing and or_idx + 1 < len(or_candidates):
+                                        continue
+                                    raise
+                            if last_or_exc is not None:
+                                raise last_or_exc
+                            record_key_success(kid, tokens_used=toks, headers=hdrs)
+                        break
+                    except Exception as rot_exc:
+                        rot_sc = getattr(rot_exc, 'status_code', None)
+                        rot_low = str(rot_exc).lower()
+                        is_per_minute = any(
+                            k in rot_low
+                            for k in ('tokens per minute', 'tpm', 'rpm', 'requests per minute', 'try again in')
+                        )
+                        is_quota = (
+                            (
+                                rot_sc == 429
+                                or '429' in rot_low
+                                or 'resource_exhausted' in rot_low
+                                or 'quota' in rot_low
+                                or 'daily limit' in rot_low
                             )
-                            if is_missing and or_idx + 1 < len(or_candidates):
+                            and not is_per_minute
+                        )
+                        if is_quota:
+                            next_free = rotate_key_to_next_free_model(
+                                kid,
+                                used_model,
+                                status_code=rot_sc,
+                                error_msg=str(rot_exc),
+                            )
+                            if next_free:
+                                used_model = next_free
                                 continue
-                            raise
-                    if last_or_exc is not None:
-                        raise last_or_exc
-                    record_key_success(kid, tokens_used=toks, headers=hdrs)
+                        raise
             if delay > 0:
                 time.sleep(delay)
             return payload, {

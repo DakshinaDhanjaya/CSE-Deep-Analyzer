@@ -560,7 +560,7 @@ export interface AppSettings {
 
 export interface ApiKeyPoolItem {
   id: number;
-  provider: 'gemini' | 'groq' | 'openrouter';
+  provider: 'gemini' | 'groq' | 'openrouter' | 'cerebras' | 'mistral' | 'sambanova';
   label: string;
   masked_key: string;
   model: string;
@@ -578,6 +578,7 @@ export interface ApiKeyPoolItem {
   last_status: string;
   last_error: string | null;
   last_used_at: string | null;
+  auto_rotated_from?: string | null;
 }
 
 export interface AiControlSettings {

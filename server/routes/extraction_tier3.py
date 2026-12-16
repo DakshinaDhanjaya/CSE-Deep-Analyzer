@@ -3,6 +3,7 @@ from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from ..extraction.key_pool import (
+    DuplicateApiKeyError,
     add_api_key,
     cleanup_disabled_keys,
     delete_api_key,
@@ -69,6 +70,7 @@ async def get_ai_keys():
 
 
 @router.post('/ai-keys')
+@ai_keys_router.post('/keys')
 async def create_ai_key(body: AddApiKeyBody):
     try:
         created = add_api_key(
@@ -81,6 +83,8 @@ async def create_ai_key(body: AddApiKeyBody):
             rpm_limit=body.rpm_limit,
         )
         return {'item': created}
+    except DuplicateApiKeyError as exc:
+        return JSONResponse(status_code=409, content={'error': str(exc)})
     except ValueError as exc:
         return JSONResponse(status_code=400, content={'error': str(exc)})
 
@@ -127,6 +131,7 @@ async def remove_ai_key(key_id: int):
 
 
 @router.post('/ai-keys/{key_id}/test')
+@ai_keys_router.post('/keys/{key_id}/test')
 async def ping_ai_key(key_id: int):
     try:
         return test_api_key(key_id)
