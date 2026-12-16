@@ -24,6 +24,7 @@ import type {
   VerificationSummary,
 } from '../types.js';
 import { getBadgeClass, useThemeTokens } from '../theme.js';
+import CompanySearchInput from './CompanySearchInput.js';
 import { KpiCard, PageHeader, PageShell, StatusBadge } from './ui/PagePrimitives.js';
 
 const MODEL_PRESETS: Record<'gemini' | 'groq' | 'openrouter', string[]> = {
@@ -1169,13 +1170,17 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
                 Verification Explorer — {verBucket.toUpperCase()} ({verTotal.toLocaleString()})
               </div>
               <div className="flex flex-wrap gap-2 items-center text-xs font-mono">
-                <input
-                  type="text"
+                <CompanySearchInput
+                  mode="filter"
                   value={verSearch}
-                  onChange={(e) => setVerSearch(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && fetchVerReports()}
+                  onChange={setVerSearch}
+                  onSelect={(sym) => {
+                    setVerSearch(sym);
+                  }}
+                  onSubmit={() => fetchVerReports()}
                   placeholder="Search symbol/year..."
-                  className={`${t.input} px-2 py-1`}
+                  className="w-48"
+                  inputClassName={`${t.input} py-1`}
                 />
                 <select
                   value={verErrorCode}
@@ -1274,13 +1279,19 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
                   <option value="qualitative_scan">qualitative_scan</option>
                   <option value="key_pool">key_pool</option>
                 </select>
-                <input
-                  type="text"
+                <CompanySearchInput
+                  mode="select"
                   value={errTicker}
-                  onChange={(e) => setErrTicker(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && fetchErrorLogs()}
+                  onChange={setErrTicker}
+                  onSelect={(sym) => {
+                    setErrTicker(sym);
+                  }}
+                  onSubmit={() => fetchErrorLogs()}
                   placeholder="Ticker..."
-                  className={`${t.input} px-2 py-1 w-24`}
+                  showIcon={false}
+                  uppercase
+                  className="w-32"
+                  inputClassName={`${t.input} py-1`}
                 />
                 <button
                   type="button"
@@ -1475,16 +1486,15 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
 
       <div className={`${t.card} overflow-hidden`}>
         <div className={`p-3 ${t.cardHeader} flex flex-wrap items-center justify-between gap-3`}>
-          <div className={`flex items-center gap-2 ${t.input} px-2.5 py-1.5 w-full sm:w-72`}>
-            <Search size={14} className={t.textMuted} />
-            <input
-              type="text"
-              placeholder="Filter symbol, company, sector..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="text-xs font-mono outline-none bg-transparent w-full"
-            />
-          </div>
+          <CompanySearchInput
+            mode="filter"
+            value={search}
+            onChange={setSearch}
+            onSelect={(sym) => setSearch(sym)}
+            placeholder="Filter symbol, company, sector..."
+            className="w-full sm:w-72"
+            inputClassName={`${t.input} py-1.5`}
+          />
           <div className="flex flex-wrap gap-1">
             {(
               [

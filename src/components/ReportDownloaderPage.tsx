@@ -32,6 +32,7 @@ import type {
   ReorganizePlanResponse,
 } from '../types.js';
 import { getBadgeClass, useThemeTokens } from '../theme.js';
+import CompanySearchInput from './CompanySearchInput.js';
 import { KpiCard, PageHeader, PageShell, StatusBadge } from './ui/PagePrimitives.js';
 
 const DEFAULT_CONFIG: DownloadScopeConfig = {
@@ -636,16 +637,15 @@ export default function ReportDownloaderPage() {
             {config.who_mode === 'companies' && (
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
-                  <div className="relative flex-1 max-w-sm">
-                    <Search size={13} className={`absolute left-2.5 top-2 ${t.textMuted}`} />
-                    <input
-                      type="text"
-                      value={companySearch}
-                      onChange={(e) => setCompanySearch(e.target.value)}
-                      placeholder="Search symbol or company name..."
-                      className={`w-full ${t.input} pl-8 pr-3 py-1.5 text-[11px] font-mono`}
-                    />
-                  </div>
+                  <CompanySearchInput
+                    mode="filter"
+                    value={companySearch}
+                    onChange={setCompanySearch}
+                    onSelect={(sym) => setCompanySearch(sym)}
+                    placeholder="Search symbol or company name..."
+                    className="flex-1 max-w-sm"
+                    inputClassName={`${t.input} py-1.5 text-[11px]`}
+                  />
                   <button
                     onClick={() =>
                       setConfig((prev) => ({

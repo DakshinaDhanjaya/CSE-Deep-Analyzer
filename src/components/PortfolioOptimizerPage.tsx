@@ -33,6 +33,7 @@ import {
   YAxis,
 } from 'recharts';
 import { getChartTheme, useTheme } from '../lib/theme.js';
+import CompanySearchInput from './CompanySearchInput.js';
 
 interface PortfolioOptimizerPageProps {
   onSelectSymbol: (symbol: string) => void;
@@ -942,12 +943,16 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
               >
                 Load My Saved Portfolio
               </button>
-              <input
-                type="text"
+              <CompanySearchInput
+                mode="select"
+                uppercase
+                showIcon={false}
                 value={newSym}
-                onChange={(e) => setNewSym(e.target.value.toUpperCase())}
+                onChange={setNewSym}
+                onSelect={(sym) => setNewSym(sym)}
                 placeholder="Symbol (e.g. HNB.N0000)"
-                className={`${inputCls} text-[11px] w-40`}
+                className="w-44"
+                inputClassName={`${inputCls} text-[11px]`}
               />
               <input
                 type="number"

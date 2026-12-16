@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { Activity, AlertTriangle, Award, ChevronDown, ChevronRight, Download, ExternalLink, Info, RefreshCw, Search, ShieldAlert, Sparkles } from 'lucide-react';
 import type { ScreenerRow } from '../types.js';
 import DisclaimerBanner from './DisclaimerBanner.js';
+import CompanySearchInput from './CompanySearchInput.js';
 import { getBadgeClass, useThemeTokens } from '../theme.js';
 import {
   getMacroBadgeVariant,
@@ -585,19 +586,17 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
       <div className={`${t.card} p-3.5 grid grid-cols-1 md:grid-cols-8 gap-2.5 items-end`}>
         <div className="md:col-span-2">
           <label className={`block mb-1 ${t.microLabel}`}>Search</label>
-          <div className={`flex items-center px-2.5 py-1.5 ${t.input}`}>
-            <Search size={14} className={`mr-2 ${t.muted}`} />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') fetchScreener();
-              }}
-              placeholder="Symbol, name, sector..."
-              className="w-full text-xs font-mono bg-transparent outline-none"
-            />
-          </div>
+          <CompanySearchInput
+            mode="filter"
+            value={search}
+            onChange={setSearch}
+            onSelect={(sym) => {
+              setSearch(sym);
+            }}
+            onSubmit={() => fetchScreener()}
+            placeholder="Symbol, name, sector..."
+            inputClassName={`py-1.5 ${t.input}`}
+          />
         </div>
 
         <div>

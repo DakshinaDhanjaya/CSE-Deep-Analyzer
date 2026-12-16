@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Search, Activity, AlertCircle, CheckCircle, Sparkles, X } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, Tooltip as RechartsTooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import ReportExtractor from './ReportExtractor.js';
+import CompanySearchInput from './CompanySearchInput.js';
 import SignalView from './SignalView.js';
 import TradingViewTechnicalChart, {
   DEFAULT_INDICATOR_CONFIG,
@@ -422,38 +423,18 @@ export default function CompanyExplorer({
       />
 
       <div className="relative z-20">
-        <div className={`flex items-center ${t.card} p-2 focus-within:ring-2 focus-within:ring-blue-500/40 transition-shadow`}>
-          <Search size={16} className={`${t.textMuted} mr-2 ml-1`} />
-          <input
-            type="text"
-            placeholder="Search company symbol... (e.g. COMB.N0000, HAYL.N0000)"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') selectCompany(search, activeTab, true);
-            }}
-            className={`flex-1 bg-transparent border-none outline-none text-sm font-mono ${t.textPrimary} ${
-              t.isDark ? 'placeholder:text-slate-500' : 'placeholder:text-slate-400'
-            }`}
-          />
-        </div>
-        {filtered.length > 0 && search !== selectedSymbol && (
-          <div className={`absolute top-full left-0 w-full mt-1 ${t.card} shadow-xl overflow-hidden divide-y ${t.divider}`}>
-            {filtered.map((c) => (
-              <button
-                key={c.symbol}
-                onClick={() => selectCompany(c.symbol, activeTab, true)}
-                className={`w-full text-left px-3 py-2 ${t.tableRowHover} transition-colors flex justify-between items-center`}
-              >
-                <div>
-                  <span className={`font-bold font-mono ${t.isDark ? 'text-blue-400' : 'text-blue-600'}`}>{c.symbol}</span>
-                  <span className={`${t.textSecondary} ml-2 text-[11px] uppercase truncate`}>{c.name}</span>
-                </div>
-                <span className={`text-[10px] ${t.textMuted} font-bold uppercase`}>{c.sector}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        <CompanySearchInput
+          mode="select"
+          value={search}
+          onChange={setSearch}
+          onSelect={(sym) => selectCompany(sym, activeTab, true)}
+          onSubmit={(val) => selectCompany(val, activeTab, true)}
+          companies={companies}
+          placeholder="Search company symbol or name... (e.g. COMB.N0000, Sampath)"
+          inputClassName={`${t.card} py-2.5 pr-8 text-sm focus:ring-2 focus:ring-blue-500/40 transition-shadow ${t.textPrimary} ${
+            t.isDark ? 'placeholder:text-slate-500' : 'placeholder:text-slate-400'
+          }`}
+        />
       </div>
 
       {!selectedSymbol && (

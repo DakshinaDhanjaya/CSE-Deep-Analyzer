@@ -4,6 +4,7 @@ import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import type { HoldingItem, PortfolioAlert, WatchlistItem } from '../types.js';
 import { getChartTheme, useTheme } from '../lib/theme.js';
 import { getBadgeClass, getThemeTokens } from '../theme.js';
+import CompanySearchInput from './CompanySearchInput.js';
 import {
   getMacroBadgeVariant,
   getRatingBadgeVariant,
@@ -234,13 +235,16 @@ export default function PortfolioPage({ onSelectSymbol }: PortfolioPageProps) {
           >
             <div>
               <label className={`block mb-1 ${t.microLabel}`}>Symbol</label>
-              <input
-                type="text"
+              <CompanySearchInput
+                mode="select"
                 required
+                uppercase
+                showIcon={false}
                 placeholder="JKH.N0000"
                 value={symbol}
-                onChange={(e) => setSymbol(e.target.value)}
-                className={`w-full px-2.5 py-1.5 text-xs font-mono ${t.input}`}
+                onChange={setSymbol}
+                onSelect={(sym) => setSymbol(sym)}
+                inputClassName={`py-1.5 ${t.input}`}
               />
             </div>
             <div>
@@ -421,12 +425,16 @@ export default function PortfolioPage({ onSelectSymbol }: PortfolioPageProps) {
         <div className={`${t.cardHeader} px-4 py-3 flex flex-wrap justify-between items-center gap-2`}>
           <h3 className={`text-xs font-bold uppercase ${t.heading}`}>Watchlist</h3>
           <form onSubmit={handleAddWatchlist} className="flex gap-2">
-            <input
-              type="text"
+            <CompanySearchInput
+              mode="select"
+              uppercase
+              showIcon={false}
               placeholder="Add symbol..."
               value={watchSymbol}
-              onChange={(e) => setWatchSymbol(e.target.value)}
-              className={`px-2.5 py-1.5 text-xs font-mono ${t.input}`}
+              onChange={setWatchSymbol}
+              onSelect={(sym) => setWatchSymbol(sym)}
+              className="w-44"
+              inputClassName={`py-1.5 ${t.input}`}
             />
             <button
               type="submit"
