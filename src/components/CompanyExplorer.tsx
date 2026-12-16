@@ -1501,55 +1501,87 @@ export default function CompanyExplorer({
                                   </div>
                                 </>
                               )}
-                              <div className="col-span-2 pt-2">
-                                <div className={`${t.subCard} p-3 flex justify-between items-center`}>
-                                  <div>
-                                    <p className={`text-[10px] ${t.textSecondary} font-bold uppercase flex items-center gap-1.5`}>
-                                      Graham Number (Fair Value)
-                                      {fairValueSummary?.used_core_earnings && (
-                                        <span
-                                          className={`px-1 text-[8px] font-bold uppercase rounded ${getBadgeClass('amber', t.isDark)}`}
-                                          title={`Core (ex-one-off) earnings applied${fairValueSummary.core_pe != null ? ` | Core P/E: ${fairValueSummary.core_pe}x` : ''}`}
-                                        >
-                                          CORE FV
-                                        </span>
+                              {(() => {
+                                const rawSector = String(
+                                  symbolInfo.sectorName ||
+                                    symbolInfo.sector ||
+                                    macroImpact?.sector ||
+                                    companies.find((c) => c.symbol === selectedSymbol)?.sector ||
+                                    ''
+                                )
+                                  .trim()
+                                  .toLowerCase();
+                                const isFinancialSector = [
+                                  'banks',
+                                  'diversified financials',
+                                  'insurance',
+                                ].includes(rawSector);
+                                return (
+                                  <div className="col-span-2 pt-2">
+                                    <div className={`${t.subCard} p-3 flex justify-between items-center gap-3`}>
+                                      <div>
+                                        <p className={`text-[10px] ${t.textSecondary} font-bold uppercase flex items-center gap-1.5 flex-wrap`}>
+                                          Graham Number (Fair Value)
+                                          {isFinancialSector ? (
+                                            <StatusBadge variant="slate" className="text-[8px]">
+                                              SECTOR EXCLUDED
+                                            </StatusBadge>
+                                          ) : (
+                                            <>
+                                              {fairValueSummary?.used_core_earnings && (
+                                                <span
+                                                  className={`px-1 text-[8px] font-bold uppercase rounded ${getBadgeClass('amber', t.isDark)}`}
+                                                  title={`Core (ex-one-off) earnings applied${fairValueSummary.core_pe != null ? ` | Core P/E: ${fairValueSummary.core_pe}x` : ''}`}
+                                                >
+                                                  CORE FV
+                                                </span>
+                                              )}
+                                              {fairValueSummary?.valuation_guard_reason && (
+                                                <span
+                                                  className={`px-1 text-[8px] font-bold uppercase rounded ${getBadgeClass('red', t.isDark)}`}
+                                                  title={fairValueSummary.valuation_guard_reason}
+                                                >
+                                                  VAL CAPPED
+                                                </span>
+                                              )}
+                                              {grahamSource && (
+                                                <StatusBadge variant="blue" className="text-[8px]">
+                                                  {grahamSource}
+                                                </StatusBadge>
+                                              )}
+                                            </>
+                                          )}
+                                        </p>
+                                        <p className={`text-[9px] ${t.textMuted} font-mono mt-0.5 max-w-[260px]`}>
+                                          {isFinancialSector
+                                            ? 'Not applicable for Financial Sector (valued via Excess ROE & DDM)'
+                                            : grahamReason
+                                              ? `${grahamReason}${effBvpsVal != null ? ` · TV BVPS: Rs. ${effBvpsVal.toFixed(2)}` : ''}${tvRoe != null ? ` · TV ROE: ${tvRoe.toFixed(1)}%` : ''}`
+                                              : 'SQRT(22.5 × EPS × BVPS)'}
+                                        </p>
+                                      </div>
+                                      {isFinancialSector ? (
+                                        <p className={`text-2xl font-mono font-bold ${t.textMuted}`}>N/A</p>
+                                      ) : (
+                                        <p className={`text-2xl font-mono font-bold ${t.isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                                          Rs. {displayGraham > 0 ? displayGraham.toFixed(2) : 'N/A'}
+                                        </p>
                                       )}
-                                      {fairValueSummary?.valuation_guard_reason && (
-                                        <span
-                                          className={`px-1 text-[8px] font-bold uppercase rounded ${getBadgeClass('red', t.isDark)}`}
-                                          title={fairValueSummary.valuation_guard_reason}
-                                        >
-                                          VAL CAPPED
-                                        </span>
-                                      )}
-                                      {grahamSource && (
-                                        <StatusBadge variant="blue" className="text-[8px]">
-                                          {grahamSource}
+                                    </div>
+                                    {!isFinancialSector && displayGraham > 0 && refPrice && (
+                                      <div className="mt-2 text-right">
+                                        <StatusBadge variant={refPrice < displayGraham ? 'emerald' : 'red'}>
+                                          {refPrice < displayGraham
+                                            ? (((displayGraham - refPrice) / refPrice) * 100).toFixed(1) +
+                                              '% UNDERVALUED'
+                                            : (((refPrice - displayGraham) / displayGraham) * 100).toFixed(1) +
+                                              '% OVERVALUED'}
                                         </StatusBadge>
-                                      )}
-                                    </p>
-                                    <p className={`text-[9px] ${t.textMuted} font-mono mt-0.5 max-w-[240px]`}>
-                                      {grahamReason
-                                        ? `${grahamReason}${effBvpsVal != null ? ` · TV BVPS: Rs. ${effBvpsVal.toFixed(2)}` : ''}${tvRoe != null ? ` · TV ROE: ${tvRoe.toFixed(1)}%` : ''}`
-                                        : 'SQRT(22.5 × EPS × BVPS)'}
-                                    </p>
+                                      </div>
+                                    )}
                                   </div>
-                                  <p className={`text-2xl font-mono font-bold ${t.isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
-                                    Rs. {displayGraham > 0 ? displayGraham.toFixed(2) : 'N/A'}
-                                  </p>
-                                </div>
-                                {displayGraham > 0 && refPrice && (
-                                  <div className="mt-2 text-right">
-                                    <StatusBadge variant={refPrice < displayGraham ? 'emerald' : 'red'}>
-                                      {refPrice < displayGraham
-                                        ? (((displayGraham - refPrice) / refPrice) * 100).toFixed(1) +
-                                          '% UNDERVALUED'
-                                        : (((refPrice - displayGraham) / displayGraham) * 100).toFixed(1) +
-                                          '% OVERVALUED'}
-                                    </StatusBadge>
-                                  </div>
-                                )}
-                              </div>
+                                );
+                              })()}
                             </div>
                           </div>
                         </div>
