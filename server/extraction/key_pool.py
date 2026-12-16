@@ -3,6 +3,7 @@ import math
 import os
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -109,9 +110,12 @@ def _next_sequential_label(db: Any, provider: str) -> str:
 
 def _ensure_key_pool_columns(db: Any) -> None:
     cols = {r[1] for r in db.execute('PRAGMA table_info(api_key_pool)').fetchall()}
-    for col in ('exhausted_models_json', 'exhausted_models_date', 'auto_rotated_from'):
+    for col in ('exhausted_models_json', 'exhausted_models_date', 'auto_rotated_from', 'last_tested_at'):
         if col not in cols:
             db.execute(f'ALTER TABLE api_key_pool ADD COLUMN {col} TEXT')
+
+
+AUTO_QUOTA_STATUSES = ('quota_exhausted', 'exhausted', 'cooldown')
 
 DEPRECATED_MODEL_MAP: Dict[str, str] = {
     'gemini-3.5-flash-lite': 'gemini-2.5-flash-lite',
@@ -263,32 +267,66 @@ def _reset_stale_daily_counters() -> None:
     _ensure_key_pool_columns(db)
     today = _utc_today()
     rows = db.execute(
-        'SELECT id, usage_date, exhausted_models_date, last_status, cooldown_until FROM api_key_pool'
+        'SELECT id, provider, model, enabled, daily_request_limit, usage_date, exhausted_models_date, auto_rotated_from, last_status, cooldown_until FROM api_key_pool'
     ).fetchall()
     now_iso = _now_iso()
-    to_reset: List[int] = []
+    to_reset: List[Any] = []
     to_uncooldown: List[int] = []
     for r in rows:
         if r['usage_date'] != today or (r['exhausted_models_date'] and r['exhausted_models_date'] != today):
-            to_reset.append(r['id'])
+            to_reset.append(r)
         elif r['last_status'] in ('rate_limited', 'error') and r['cooldown_until'] and r['cooldown_until'] <= now_iso:
             to_uncooldown.append(r['id'])
     if to_reset or to_uncooldown:
         with transaction(db):
-            for kid in to_reset:
+            for r in to_reset:
+                kid = r['id']
+                prov = r['provider']
+                status = str(r['last_status'] or '')
+                is_auto_quota = status in AUTO_QUOTA_STATUSES
+                is_manual_disabled = (not bool(r['enabled'])) and not is_auto_quota and status != 'invalid_key'
+
+                if is_auto_quota:
+                    new_enabled = 1
+                    new_status = 'ready'
+                    clear_err = True
+                elif is_manual_disabled:
+                    new_enabled = 0
+                    new_status = 'disabled'
+                    clear_err = False
+                elif status == 'invalid_key':
+                    new_enabled = int(r['enabled'])
+                    new_status = 'invalid_key'
+                    clear_err = False
+                else:
+                    new_enabled = int(r['enabled'])
+                    new_status = 'ready'
+                    clear_err = status in ('rate_limited', 'error')
+
+                if r['auto_rotated_from']:
+                    restored_model = PROVIDER_DEFAULTS.get(prov, {}).get('model') or r['model']
+                    restored_rpd = get_default_rpd_for_model(prov, restored_model)
+                else:
+                    restored_model = r['model']
+                    restored_rpd = int(r['daily_request_limit'] or get_default_rpd_for_model(prov, restored_model))
+
                 db.execute(
                     """
                     UPDATE api_key_pool
-                    SET requests_today = 0, tokens_today = 0,
+                    SET enabled = ?,
+                        model = ?,
+                        daily_request_limit = ?,
+                        requests_today = 0, tokens_today = 0,
                         remaining_requests_header = NULL, remaining_tokens_header = NULL,
                         exhausted_models_json = NULL, exhausted_models_date = NULL,
                         auto_rotated_from = NULL,
                         cooldown_until = NULL,
-                        last_status = CASE WHEN last_status = 'invalid_key' THEN 'invalid_key' ELSE 'ready' END,
+                        last_status = ?,
+                        last_error = CASE WHEN ? THEN NULL ELSE last_error END,
                         usage_date = ?
                     WHERE id = ?
                     """,
-                    (today, kid),
+                    (new_enabled, restored_model, restored_rpd, new_status, 1 if clear_err else 0, today, kid),
                 )
             for kid in to_uncooldown:
                 db.execute(
@@ -388,7 +426,21 @@ def update_api_key(key_id: int, updates: Dict[str, Any]) -> Optional[Dict[str, A
             db.execute(f'UPDATE api_key_pool SET {sets} WHERE id = ?', vals)
             if clean.get('enabled') == 1:
                 db.execute(
-                    "UPDATE api_key_pool SET last_status = 'ready', cooldown_until = NULL WHERE id = ? AND last_status = 'quota_exhausted'",
+                    """
+                    UPDATE api_key_pool
+                    SET last_status = 'ready', cooldown_until = NULL, last_error = NULL
+                    WHERE id = ? AND last_status IN ('quota_exhausted', 'exhausted', 'cooldown', 'disabled')
+                    """,
+                    (key_id,),
+                )
+            elif clean.get('enabled') == 0:
+                db.execute(
+                    """
+                    UPDATE api_key_pool
+                    SET last_status = CASE WHEN last_status = 'invalid_key' THEN 'invalid_key' ELSE 'disabled' END,
+                        cooldown_until = NULL
+                    WHERE id = ?
+                    """,
                     (key_id,),
                 )
     row = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
@@ -397,15 +449,38 @@ def update_api_key(key_id: int, updates: Dict[str, Any]) -> Optional[Dict[str, A
 
 def reenable_quota_exhausted_keys() -> int:
     db = get_db()
+    _ensure_key_pool_columns(db)
+    rows = db.execute(
+        "SELECT id, provider, model, daily_request_limit, auto_rotated_from FROM api_key_pool WHERE last_status IN ('quota_exhausted', 'exhausted', 'cooldown')"
+    ).fetchall()
+    if not rows:
+        return 0
     with transaction(db):
-        cur = db.execute(
-            """
-            UPDATE api_key_pool
-            SET enabled = 1, last_status = 'ready', cooldown_until = NULL, last_error = NULL
-            WHERE last_status = 'quota_exhausted'
-            """
-        )
-        return int(cur.rowcount or 0)
+        for r in rows:
+            prov = r['provider']
+            if r['auto_rotated_from']:
+                restored_model = PROVIDER_DEFAULTS.get(prov, {}).get('model') or r['model']
+                restored_rpd = get_default_rpd_for_model(prov, restored_model)
+            else:
+                restored_model = r['model']
+                restored_rpd = int(r['daily_request_limit'] or get_default_rpd_for_model(prov, restored_model))
+            db.execute(
+                """
+                UPDATE api_key_pool
+                SET enabled = 1,
+                    model = ?,
+                    daily_request_limit = ?,
+                    last_status = 'ready',
+                    cooldown_until = NULL,
+                    last_error = NULL,
+                    exhausted_models_json = NULL,
+                    exhausted_models_date = NULL,
+                    auto_rotated_from = NULL
+                WHERE id = ?
+                """,
+                (restored_model, restored_rpd, r['id']),
+            )
+    return len(rows)
 
 
 def delete_api_key(key_id: int) -> bool:
@@ -901,14 +976,11 @@ def record_key_error(
         )
 
 
-def test_api_key(key_id: int) -> Dict[str, Any]:
-    db = get_db()
-    row = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
-    if row is None:
-        raise ValueError(f'Key {key_id} not found')
-    prov = row['provider']
-    secret = row['api_key']
-    model = row['model']
+def _probe_key_http(target: Dict[str, Any]) -> Dict[str, Any]:
+    key_id = int(target['id'])
+    prov = str(target['provider'])
+    secret = str(target['api_key'])
+    model = str(target['model'])
 
     try:
         if prov == 'gemini':
@@ -924,66 +996,227 @@ def test_api_key(key_id: int) -> Dict[str, Any]:
             )
             if resp.status_code >= 400:
                 short_msg = _extract_http_error_message(resp)
-                last_err = f'HTTP {resp.status_code}: {short_msg}'[:240]
-                record_key_error(key_id, resp.status_code, last_err, dict(resp.headers))
-                updated = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
-                return {'ok': False, 'key': _serialize_key_row(updated), 'error': last_err, 'last_error': last_err}
+                return {
+                    'id': key_id,
+                    'ok': False,
+                    'status_code': resp.status_code,
+                    'tokens_used': 0,
+                    'headers': dict(resp.headers),
+                    'error': f'HTTP {resp.status_code}: {short_msg}'[:240],
+                    'cal_rpd': None,
+                }
             j = resp.json()
             toks = int((j.get('usageMetadata') or {}).get('totalTokenCount') or 5)
-            record_key_success(key_id, tokens_used=toks, headers=dict(resp.headers))
-        else:
-            endpoint_map = {
-                'groq': 'https://api.groq.com/openai/v1/chat/completions',
-                'openrouter': 'https://openrouter.ai/api/v1/chat/completions',
-                'cerebras': 'https://api.cerebras.ai/v1/chat/completions',
-                'mistral': 'https://api.mistral.ai/v1/chat/completions',
-                'sambanova': 'https://api.sambanova.ai/v1/chat/completions',
+            return {
+                'id': key_id,
+                'ok': True,
+                'status_code': resp.status_code,
+                'tokens_used': toks,
+                'headers': dict(resp.headers),
+                'error': None,
+                'cal_rpd': None,
             }
-            endpoint = endpoint_map.get(prov, 'https://openrouter.ai/api/v1/chat/completions')
-            headers = {'Authorization': f'Bearer {secret}', 'Content-Type': 'application/json'}
-            resp = requests.post(
-                endpoint,
-                headers=headers,
-                json={
-                    'model': model,
-                    'max_tokens': 5,
-                    'temperature': 0.0,
-                    'messages': [{'role': 'user', 'content': 'Reply OK'}],
-                },
-                timeout=20,
-            )
-            if resp.status_code >= 400:
-                short_msg = _extract_http_error_message(resp)
-                last_err = f'HTTP {resp.status_code}: {short_msg}'[:240]
-                record_key_error(key_id, resp.status_code, last_err, dict(resp.headers))
-                updated = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
-                return {'ok': False, 'key': _serialize_key_row(updated), 'error': last_err, 'last_error': last_err}
-            toks = int((resp.json().get('usage') or {}).get('total_tokens') or 5)
-            record_key_success(key_id, tokens_used=toks, headers=dict(resp.headers))
-            if prov == 'openrouter':
-                try:
-                    k_resp = requests.get(
-                        'https://openrouter.ai/api/v1/key',
-                        headers={'Authorization': f'Bearer {secret}'},
-                        timeout=10,
-                    )
-                    if k_resp.status_code == 200:
-                        kdata = k_resp.json().get('data') or {}
-                        is_free = kdata.get('is_free_tier', True)
-                        lim = kdata.get('limit')
-                        lim_rem = kdata.get('limit_remaining')
-                        cal_rpd = 1000 if (is_free is False or (lim is not None and float(lim) >= 10) or (lim_rem is not None and float(lim_rem) >= 10)) else 50
-                        with transaction(db):
-                            db.execute('UPDATE api_key_pool SET daily_request_limit = ? WHERE id = ?', (cal_rpd, key_id))
-                except Exception:
-                    pass
+
+        endpoint_map = {
+            'groq': 'https://api.groq.com/openai/v1/chat/completions',
+            'openrouter': 'https://openrouter.ai/api/v1/chat/completions',
+            'cerebras': 'https://api.cerebras.ai/v1/chat/completions',
+            'mistral': 'https://api.mistral.ai/v1/chat/completions',
+            'sambanova': 'https://api.sambanova.ai/v1/chat/completions',
+        }
+        endpoint = endpoint_map.get(prov, 'https://openrouter.ai/api/v1/chat/completions')
+        headers = {'Authorization': f'Bearer {secret}', 'Content-Type': 'application/json'}
+        resp = requests.post(
+            endpoint,
+            headers=headers,
+            json={
+                'model': model,
+                'max_tokens': 5,
+                'temperature': 0.0,
+                'messages': [{'role': 'user', 'content': 'Reply OK'}],
+            },
+            timeout=20,
+        )
+        if resp.status_code >= 400:
+            short_msg = _extract_http_error_message(resp)
+            return {
+                'id': key_id,
+                'ok': False,
+                'status_code': resp.status_code,
+                'tokens_used': 0,
+                'headers': dict(resp.headers),
+                'error': f'HTTP {resp.status_code}: {short_msg}'[:240],
+                'cal_rpd': None,
+            }
+        toks = int((resp.json().get('usage') or {}).get('total_tokens') or 5)
+        cal_rpd: Optional[int] = None
+        if prov == 'openrouter':
+            try:
+                k_resp = requests.get(
+                    'https://openrouter.ai/api/v1/key',
+                    headers={'Authorization': f'Bearer {secret}'},
+                    timeout=10,
+                )
+                if k_resp.status_code == 200:
+                    kdata = k_resp.json().get('data') or {}
+                    is_free = kdata.get('is_free_tier', True)
+                    lim = kdata.get('limit')
+                    lim_rem = kdata.get('limit_remaining')
+                    cal_rpd = 1000 if (is_free is False or (lim is not None and float(lim) >= 10) or (lim_rem is not None and float(lim_rem) >= 10)) else 50
+            except Exception:
+                pass
+        return {
+            'id': key_id,
+            'ok': True,
+            'status_code': resp.status_code,
+            'tokens_used': toks,
+            'headers': dict(resp.headers),
+            'error': None,
+            'cal_rpd': cal_rpd,
+        }
+    except Exception as exc:
+        return {
+            'id': key_id,
+            'ok': False,
+            'status_code': None,
+            'tokens_used': 0,
+            'headers': {},
+            'error': str(exc)[:240],
+            'cal_rpd': None,
+        }
+
+
+def _apply_probe_result(db: Any, probe: Dict[str, Any], *, log_error: bool = True) -> Dict[str, Any]:
+    key_id = int(probe['id'])
+    now_iso = _now_iso()
+    if probe['ok']:
+        record_key_success(key_id, tokens_used=int(probe.get('tokens_used') or 5), headers=probe.get('headers') or {})
+        with transaction(db):
+            if probe.get('cal_rpd') is not None:
+                db.execute(
+                    'UPDATE api_key_pool SET daily_request_limit = ?, last_tested_at = ? WHERE id = ?',
+                    (int(probe['cal_rpd']), now_iso, key_id),
+                )
+            else:
+                db.execute('UPDATE api_key_pool SET last_tested_at = ? WHERE id = ?', (now_iso, key_id))
         updated = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
         return {'ok': True, 'key': _serialize_key_row(updated), 'last_error': None}
-    except Exception as exc:
-        last_err = str(exc)[:240]
-        record_key_error(key_id, None, last_err)
-        updated = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
-        return {'ok': False, 'key': _serialize_key_row(updated), 'error': last_err, 'last_error': last_err}
+
+    last_err = str(probe.get('error') or 'Unknown error')[:240]
+    record_key_error(key_id, probe.get('status_code'), last_err, probe.get('headers') or {}, log_error=log_error)
+    with transaction(db):
+        db.execute('UPDATE api_key_pool SET last_tested_at = ? WHERE id = ?', (now_iso, key_id))
+    updated = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
+    return {'ok': False, 'key': _serialize_key_row(updated), 'error': last_err, 'last_error': last_err}
+
+
+def test_api_key(key_id: int) -> Dict[str, Any]:
+    db = get_db()
+    _ensure_key_pool_columns(db)
+    row = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
+    if row is None:
+        raise ValueError(f'Key {key_id} not found')
+    probe = _probe_key_http(dict(row))
+    return _apply_probe_result(db, probe, log_error=True)
+
+
+def enable_and_verify_all_keys(include_manual: bool = True, exhausted_only: bool = False) -> Dict[str, Any]:
+    _reset_stale_daily_counters()
+    db = get_db()
+    _ensure_key_pool_columns(db)
+    rows = db.execute('SELECT * FROM api_key_pool ORDER BY priority ASC, id ASC').fetchall()
+
+    targets: List[Dict[str, Any]] = []
+    for r in rows:
+        status = str(r['last_status'] or '')
+        is_auto_quota = status in AUTO_QUOTA_STATUSES
+        is_manual_disabled = (not bool(r['enabled'])) and not is_auto_quota
+
+        if not include_manual and is_manual_disabled:
+            continue
+        if exhausted_only:
+            is_unhealthy = status in ('quota_exhausted', 'exhausted', 'cooldown', 'rate_limited', 'error') or (
+                include_manual and not bool(r['enabled'])
+            )
+            if not is_unhealthy:
+                continue
+        targets.append(dict(r))
+
+    if not targets:
+        return {
+            'total_checked': 0,
+            'ready_count': 0,
+            'exhausted_count': 0,
+            'error_count': 0,
+            'results': [],
+        }
+
+    with transaction(db):
+        for t in targets:
+            prov = str(t['provider'])
+            if t.get('auto_rotated_from'):
+                restored_model = PROVIDER_DEFAULTS.get(prov, {}).get('model') or t['model']
+                restored_rpd = get_default_rpd_for_model(prov, restored_model)
+            else:
+                restored_model = t['model']
+                restored_rpd = int(t.get('daily_request_limit') or get_default_rpd_for_model(prov, restored_model))
+            t['model'] = restored_model
+            t['daily_request_limit'] = restored_rpd
+            db.execute(
+                """
+                UPDATE api_key_pool
+                SET enabled = 1,
+                    model = ?,
+                    daily_request_limit = ?,
+                    last_status = 'ready',
+                    last_error = NULL,
+                    cooldown_until = NULL,
+                    exhausted_models_json = NULL,
+                    exhausted_models_date = NULL,
+                    auto_rotated_from = NULL
+                WHERE id = ?
+                """,
+                (restored_model, restored_rpd, int(t['id'])),
+            )
+
+    workers = min(8, max(1, len(targets)))
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        probes = list(executor.map(_probe_key_http, targets))
+
+    results: List[Dict[str, Any]] = []
+    ready_count = 0
+    exhausted_count = 0
+    error_count = 0
+
+    for probe in probes:
+        outcome = _apply_probe_result(db, probe, log_error=False)
+        key_data = outcome['key']
+        final_status = str(key_data.get('last_status') or '')
+        if outcome['ok'] and final_status == 'ready':
+            ready_count += 1
+        elif final_status in ('quota_exhausted', 'rate_limited', 'exhausted', 'cooldown'):
+            exhausted_count += 1
+        else:
+            error_count += 1
+        results.append({
+            'id': key_data['id'],
+            'label': key_data['label'],
+            'provider': key_data['provider'],
+            'model': key_data['model'],
+            'ok': outcome['ok'],
+            'last_status': final_status,
+            'last_error': outcome.get('last_error'),
+            'daily_request_limit': key_data.get('daily_request_limit'),
+            'key': key_data,
+        })
+
+    return {
+        'total_checked': len(results),
+        'ready_count': ready_count,
+        'exhausted_count': exhausted_count,
+        'error_count': error_count,
+        'results': results,
+    }
 
 
 def fetch_live_models_for_key(key_id: int) -> Dict[str, Any]:

@@ -73,6 +73,7 @@ def create_app(serve_static: bool = False) -> FastAPI:
     app.include_router(pipelines.router)
     app.include_router(extraction_tier3.router)
     app.include_router(extraction_tier3.ai_keys_router)
+    app.include_router(extraction_tier3.keys_router)
     app.include_router(qualitative.router)
 
     if serve_static or os.environ.get('CSE_SERVE_STATIC') == '1':

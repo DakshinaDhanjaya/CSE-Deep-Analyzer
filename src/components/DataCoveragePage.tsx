@@ -18,6 +18,7 @@ import {
 import type {
   AiControlSettings,
   ApiKeyPoolItem,
+  BulkVerifyKeysResponse,
   CompanyCoverageRow,
   IngestionStatusResponse,
   VerificationReportItem,
@@ -118,6 +119,7 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
   const [useCustomAddModel, setUseCustomAddModel] = useState(false);
   const [newPriority, setNewPriority] = useState(1);
   const [testingKeyId, setTestingKeyId] = useState<number | null>(null);
+  const [verifyingAllMode, setVerifyingAllMode] = useState<'all' | 'exhausted' | null>(null);
   const [savingAiCfg, setSavingAiCfg] = useState(false);
   const [liveModelsByKey, setLiveModelsByKey] = useState<Record<number, string[]>>({});
   const [fetchingModelsKeyId, setFetchingModelsKeyId] = useState<number | null>(null);
@@ -280,6 +282,39 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
       setError(err.message || 'Key test failed');
     } finally {
       setTestingKeyId(null);
+    }
+  };
+
+  const handleBulkVerifyKeys = async (exhaustedOnly: boolean) => {
+    setVerifyingAllMode(exhaustedOnly ? 'exhausted' : 'all');
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch('/api/keys/enable-and-verify-all', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ include_manual: true, exhausted_only: exhaustedOnly }),
+      });
+      const d: BulkVerifyKeysResponse & { error?: string; detail?: string } = await res.json();
+      if (!res.ok) throw new Error(d.error || d.detail || `HTTP ${res.status} verifying keys`);
+      if (Array.isArray(d.items)) {
+        setApiKeys(d.items);
+      }
+      if (d.total_checked === 0) {
+        setNotice(exhaustedOnly ? 'No exhausted or failed keys to re-check.' : 'No API keys configured to verify.');
+      } else {
+        const parts: string[] = [];
+        if (d.exhausted_count > 0) parts.push(`${d.exhausted_count} still quota-limited`);
+        if (d.error_count > 0) parts.push(`${d.error_count} failed`);
+        const suffix = parts.length > 0 ? ` (${parts.join(', ')})` : '';
+        setNotice(`${d.ready_count} / ${d.total_checked} keys enabled & READY${suffix}`);
+      }
+      fetchAiCenterData();
+      fetchTier3Status();
+    } catch (err: any) {
+      setError(err.message || 'Bulk key verification failed');
+    } finally {
+      setVerifyingAllMode(null);
     }
   };
 
@@ -800,27 +835,29 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
                 <Key size={15} className={t.isDark ? 'text-blue-400' : 'text-blue-600'} />
                 AI Provider &amp; Multi-Key Auto-Rotation Pool
               </div>
-              <div className="flex flex-wrap gap-2">
-                {apiKeys.some((k) => k.last_status === 'quota_exhausted') && (
+              <div className="flex flex-wrap items-center gap-2">
+                {apiKeys.length > 0 && (
                   <button
                     type="button"
-                    onClick={async () => {
-                      setError(null);
-                      setNotice(null);
-                      try {
-                        const res = await fetch('/api/ai/keys/reenable-exhausted', { method: 'POST' });
-                        const d = await res.json();
-                        if (!res.ok) throw new Error(d.error || 'Failed to re-enable keys');
-                        setNotice(`Re-enabled ${d.reenabled ?? 0} quota-disabled key(s).`);
-                        fetchAiCenterData();
-                        fetchTier3Status();
-                      } catch (err: any) {
-                        setError(err.message || 'Failed to re-enable keys');
-                      }
-                    }}
-                    className={`px-2.5 py-1 ${getBadgeClass('amber', t.isDark)} text-[10px] font-bold uppercase rounded-lg hover:opacity-90`}
+                    onClick={() => handleBulkVerifyKeys(false)}
+                    disabled={verifyingAllMode !== null}
+                    className={`px-3 py-1.5 ${t.primaryBtn} text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5 disabled:opacity-60`}
+                    title="Re-enable all keys, restore primary free models, and run parallel live API checks"
                   >
-                    Re-enable Exhausted Keys
+                    <RefreshCw size={12} className={verifyingAllMode === 'all' ? 'animate-spin' : ''} />
+                    {verifyingAllMode === 'all' ? 'Verifying All Keys...' : 'Enable & Verify All Keys'}
+                  </button>
+                )}
+                {apiKeys.some((k) => !k.enabled || k.last_status !== 'ready') && (
+                  <button
+                    type="button"
+                    onClick={() => handleBulkVerifyKeys(true)}
+                    disabled={verifyingAllMode !== null}
+                    className={`px-2.5 py-1.5 ${getBadgeClass('amber', t.isDark)} text-[10px] font-bold uppercase rounded-lg hover:opacity-90 flex items-center gap-1.5 disabled:opacity-60`}
+                    title="Re-enable and test only exhausted, rate-limited, or failed keys"
+                  >
+                    <Zap size={12} className={verifyingAllMode === 'exhausted' ? 'animate-pulse' : ''} />
+                    {verifyingAllMode === 'exhausted' ? 'Re-checking...' : 'Re-check Exhausted'}
                   </button>
                 )}
                 {apiKeys.some((k) => !k.enabled && k.last_status !== 'quota_exhausted') && (

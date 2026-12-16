@@ -756,6 +756,12 @@ def _up_v20(db: sqlite3.Connection) -> None:
             db.execute(f'ALTER TABLE api_key_pool ADD COLUMN {col} {col_type}')
 
 
+def _up_v21(db: sqlite3.Connection) -> None:
+    cols = {r[1] for r in db.execute('PRAGMA table_info(api_key_pool)').fetchall()}
+    if 'last_tested_at' not in cols:
+        db.execute('ALTER TABLE api_key_pool ADD COLUMN last_tested_at TEXT')
+
+
 MIGRATIONS: List[Migration] = [
     Migration(version=1, name='initial_schema', up=_up_v1),
     Migration(version=2, name='seed_default_settings', up=_up_v2),
@@ -776,6 +782,7 @@ MIGRATIONS: List[Migration] = [
     Migration(version=18, name='report_qualitative_scans', up=_up_v18),
     Migration(version=19, name='system_error_logs', up=_up_v19),
     Migration(version=20, name='key_pool_model_rotation_columns', up=_up_v20),
+    Migration(version=21, name='key_pool_last_tested_at', up=_up_v21),
 ]
 
 

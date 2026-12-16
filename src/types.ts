@@ -578,7 +578,27 @@ export interface ApiKeyPoolItem {
   last_status: string;
   last_error: string | null;
   last_used_at: string | null;
+  last_tested_at?: string | null;
   auto_rotated_from?: string | null;
+}
+
+export interface BulkVerifyKeysResponse {
+  total_checked: number;
+  ready_count: number;
+  exhausted_count: number;
+  error_count: number;
+  results: Array<{
+    id: number;
+    label: string;
+    provider: string;
+    model: string;
+    ok: boolean;
+    last_status: string;
+    last_error: string | null;
+    daily_request_limit: number;
+    key: ApiKeyPoolItem;
+  }>;
+  items?: ApiKeyPoolItem[];
 }
 
 export interface AiControlSettings {

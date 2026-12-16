@@ -664,3 +664,135 @@ def test_duplicate_key_409_auto_naming_intra_key_rotation_and_rpd_calibration(me
     k1_expanded = next(x for x in list_api_keys_masked() if x['id'] == k1['id'])
     assert k1_expanded['daily_request_limit'] >= 500
 
+
+def test_bulk_enable_and_verify_all_keys_parallel_summary_and_manual_preservation(memory_db):
+    from fastapi.testclient import TestClient
+    from server.app import create_app
+    from server.extraction.key_pool import enable_and_verify_all_keys
+
+    k_auto = add_api_key(
+        provider='gemini',
+        label='Auto Exhausted Gemini',
+        api_key='AIzaSyAutoExhaustedKey0001',
+        model='gemini-2.5-flash',
+    )
+    memory_db.execute(
+        "UPDATE api_key_pool SET auto_rotated_from = 'gemini-2.5-flash-lite' WHERE id = ?",
+        (k_auto['id'],),
+    )
+    memory_db.commit()
+    record_key_error(
+        k_auto['id'],
+        429,
+        'You exceeded your current quota, please check your plan and billing details.',
+    )
+
+    k_manual = add_api_key(
+        provider='openrouter',
+        label='Manual Disabled OR',
+        api_key='sk-or-v1-manualdisabled0002',
+    )
+    update_api_key(k_manual['id'], {'enabled': False})
+
+    k_err = add_api_key(
+        provider='groq',
+        label='Broken Groq',
+        api_key='gsk_brokengroqkey0003',
+    )
+    record_key_error(k_err['id'], 500, 'Upstream error')
+
+    def fake_post(url, headers=None, json=None, timeout=20):
+        resp = MagicMock()
+        resp.headers = {}
+        if 'generativelanguage.googleapis.com' in url:
+            resp.status_code = 200
+            resp.json.return_value = {'usageMetadata': {'totalTokenCount': 7}}
+            return resp
+        if 'api.groq.com' in url:
+            resp.status_code = 401
+            resp.json.return_value = {'error': {'message': 'Invalid API Key'}}
+            resp.text = 'Invalid API Key'
+            return resp
+        resp.status_code = 200
+        resp.json.return_value = {'usage': {'total_tokens': 5}}
+        return resp
+
+    def fake_get(url, headers=None, timeout=10):
+        r = MagicMock()
+        r.status_code = 200
+        r.json.return_value = {'data': {'is_free_tier': True, 'limit': None, 'limit_remaining': None}}
+        return r
+
+    with patch('server.extraction.key_pool.requests.post', side_effect=fake_post), \
+         patch('server.extraction.key_pool.requests.get', side_effect=fake_get):
+        res_no_manual = enable_and_verify_all_keys(include_manual=False)
+        assert res_no_manual['total_checked'] == 2
+        assert res_no_manual['ready_count'] == 1
+        assert res_no_manual['exhausted_count'] == 0
+        assert res_no_manual['error_count'] == 1
+
+        all_after_1 = {x['id']: x for x in list_api_keys_masked()}
+        assert all_after_1[k_auto['id']]['enabled'] is True
+        assert all_after_1[k_auto['id']]['model'] == 'gemini-2.5-flash-lite'
+        assert all_after_1[k_auto['id']]['auto_rotated_from'] is None
+        assert all_after_1[k_auto['id']]['last_status'] == 'ready'
+        assert all_after_1[k_auto['id']]['last_tested_at'] is not None
+
+        assert all_after_1[k_manual['id']]['enabled'] is False
+        assert all_after_1[k_manual['id']]['last_status'] == 'disabled'
+
+        assert all_after_1[k_err['id']]['last_status'] == 'invalid_key'
+
+        client = TestClient(create_app())
+        http_res = client.post('/api/keys/enable-and-verify-all', json={'include_manual': True})
+        assert http_res.status_code == 200
+        body = http_res.json()
+        assert body['total_checked'] == 3
+        assert body['ready_count'] == 2
+        assert body['error_count'] == 1
+        all_after_2 = {x['id']: x for x in body['items']}
+        assert all_after_2[k_manual['id']]['enabled'] is True
+        assert all_after_2[k_manual['id']]['last_status'] == 'ready'
+
+
+def test_next_utc_day_auto_wakeup_quota_disabled_keys_and_preserves_manual(memory_db):
+    k_auto = add_api_key(
+        provider='gemini',
+        label='Yesterday Quota Gemini',
+        api_key='AIzaSyYesterdayQuota0001',
+        model='gemini-2.5-flash',
+    )
+    memory_db.execute(
+        """
+        UPDATE api_key_pool
+        SET enabled = 0,
+            last_status = 'quota_exhausted',
+            last_error = 'HTTP 429 quota exceeded',
+            auto_rotated_from = 'gemini-2.5-flash-lite',
+            requests_today = 250,
+            usage_date = '2020-01-01'
+        WHERE id = ?
+        """,
+        (k_auto['id'],),
+    )
+
+    k_manual = add_api_key(
+        provider='groq',
+        label='Yesterday Manual Disabled',
+        api_key='gsk_yesterdaymanual0002',
+    )
+    update_api_key(k_manual['id'], {'enabled': False})
+    memory_db.execute("UPDATE api_key_pool SET usage_date = '2020-01-01' WHERE id = ?", (k_manual['id'],))
+    memory_db.commit()
+
+    keys = {x['id']: x for x in list_api_keys_masked()}
+    assert keys[k_auto['id']]['enabled'] is True
+    assert keys[k_auto['id']]['last_status'] == 'ready'
+    assert keys[k_auto['id']]['last_error'] is None
+    assert keys[k_auto['id']]['model'] == 'gemini-2.5-flash-lite'
+    assert keys[k_auto['id']]['auto_rotated_from'] is None
+    assert keys[k_auto['id']]['requests_today'] == 0
+
+    assert keys[k_manual['id']]['enabled'] is False
+    assert keys[k_manual['id']]['last_status'] == 'disabled'
+

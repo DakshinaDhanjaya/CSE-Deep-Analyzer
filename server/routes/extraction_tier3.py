@@ -1,5 +1,5 @@
 from typing import List, Optional
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Body, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from ..extraction.key_pool import (
@@ -7,6 +7,7 @@ from ..extraction.key_pool import (
     add_api_key,
     cleanup_disabled_keys,
     delete_api_key,
+    enable_and_verify_all_keys,
     fetch_live_models_for_key,
     get_ai_control_settings,
     list_api_keys_masked,
@@ -28,6 +29,7 @@ from ..services.tier3_backfill import (
 
 router = APIRouter(prefix='/api/extraction')
 ai_keys_router = APIRouter(prefix='/api/ai')
+keys_router = APIRouter(prefix='/api')
 
 
 class AddApiKeyBody(BaseModel):
@@ -49,6 +51,12 @@ class UpdateApiKeyBody(BaseModel):
     priority: Optional[int] = None
     daily_request_limit: Optional[int] = None
     rpm_limit: Optional[int] = None
+
+
+class EnableAndVerifyAllBody(BaseModel):
+    model_config = ConfigDict(extra='ignore')
+    include_manual: bool = True
+    exhausted_only: bool = False
 
 
 class AiSettingsBody(BaseModel):
@@ -103,6 +111,20 @@ async def patch_ai_key(key_id: int, body: UpdateApiKeyBody):
 async def reenable_exhausted():
     count = reenable_quota_exhausted_keys()
     return {'reenabled': count, 'items': list_api_keys_masked()}
+
+
+@keys_router.post('/keys/enable-and-verify-all')
+@ai_keys_router.post('/keys/enable-and-verify-all')
+@router.post('/ai-keys/enable-and-verify-all')
+async def bulk_enable_and_verify_keys(
+    body: Optional[EnableAndVerifyAllBody] = Body(default=None),
+):
+    opts = body or EnableAndVerifyAllBody()
+    summary = enable_and_verify_all_keys(
+        include_manual=opts.include_manual,
+        exhausted_only=opts.exhausted_only,
+    )
+    return {**summary, 'items': list_api_keys_masked()}
 
 
 @router.get('/ai-keys/{key_id}/models')
