@@ -44,6 +44,7 @@ interface CompanyExplorerProps {
   initialTab?: ExplorerTab;
   onOpenMethodology?: () => void;
   onSymbolChange?: (symbol: string, tab: ExplorerTab) => void;
+  onSubTabChange?: (tab: ExplorerTab) => void;
 }
 
 export default function CompanyExplorer({
@@ -51,6 +52,7 @@ export default function CompanyExplorer({
   initialTab = 'overview',
   onOpenMethodology,
   onSymbolChange,
+  onSubTabChange,
 }: CompanyExplorerProps) {
   const [companies, setCompanies] = useState<Company[]>([]);
   const t = useThemeTokens();
@@ -288,10 +290,19 @@ export default function CompanyExplorer({
   };
 
   useEffect(() => {
-    if (initialSymbol) {
+    if (initialSymbol && initialSymbol !== selectedSymbol) {
       selectCompany(initialSymbol, initialTab);
+    } else if (initialTab && initialTab !== activeTab) {
+      setActiveTab(initialTab);
     }
   }, [initialSymbol, initialTab]);
+
+  const handleSubTabChange = (tab: ExplorerTab) => {
+    setActiveTab(tab);
+    if (onSubTabChange) {
+      onSubTabChange(tab);
+    }
+  };
 
   const filtered =
     search.length > 1
@@ -566,7 +577,7 @@ export default function CompanyExplorer({
             {(['overview', 'signal', 'technical', 'financials', 'ingest', 'valuation'] as ExplorerTab[]).map((tab) => (
               <button
                 key={tab}
-                onClick={() => setActiveTab(tab)}
+                onClick={() => handleSubTabChange(tab)}
                 className={`px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider rounded-lg transition-colors ${
                   activeTab === tab ? t.tabActive : t.tabInactive
                 }`}
@@ -942,7 +953,7 @@ export default function CompanyExplorer({
                 symbol={selectedSymbol}
                 onSaved={() => {
                   fetchFinancials(selectedSymbol);
-                  setActiveTab('financials');
+                  handleSubTabChange('financials');
                 }}
               />
             )}
@@ -1152,7 +1163,7 @@ export default function CompanyExplorer({
                       </p>
                       {!onlyNeedsUnitConfirm && (
                         <button
-                          onClick={() => setActiveTab('ingest')}
+                          onClick={() => handleSubTabChange('ingest')}
                           className={`mt-3 ${t.secondaryBtn} px-3 py-1 text-[10px] uppercase font-bold`}
                         >
                           Add First Report
@@ -1584,7 +1595,7 @@ export default function CompanyExplorer({
                           </p>
                           {!latest && (
                             <button
-                              onClick={() => setActiveTab('ingest')}
+                              onClick={() => handleSubTabChange('ingest')}
                               className={`${t.primaryBtn} px-4 py-2 text-[11px] font-bold uppercase tracking-wider cursor-pointer`}
                             >
                               Add Annual Report Data
