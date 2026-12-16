@@ -583,150 +583,159 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
       {viewMode === 'screener' && (
       <>
 
-      <div className={`${t.card} p-3.5 grid grid-cols-1 md:grid-cols-8 gap-2.5 items-end`}>
-        <div className="md:col-span-2">
-          <label className={`block mb-1 ${t.microLabel}`}>Search</label>
-          <CompanySearchInput
-            mode="filter"
-            value={search}
-            onChange={setSearch}
-            onSelect={(sym) => {
-              setSearch(sym);
-            }}
-            onSubmit={() => fetchScreener()}
-            placeholder="Symbol, name, sector..."
-            inputClassName={`py-1.5 ${t.input}`}
-          />
-        </div>
-
-        <div>
-          <label className={`block mb-1 ${t.microLabel}`}>Rating</label>
-          <select
-            value={rating}
-            onChange={(e) => setRating(e.target.value)}
-            className={`w-full px-2 py-1.5 text-xs font-mono ${t.input}`}
-          >
-            <option value="ALL">All Ratings</option>
-            <option value="Strong Buy">Strong Buy</option>
-            <option value="Buy">Buy</option>
-            <option value="Hold">Hold</option>
-            <option value="Sell">Sell</option>
-            <option value="Strong Sell">Strong Sell</option>
-            <option value="Technical only">Technical only (No Rating)</option>
-            <option value="Insufficient data">Insufficient data</option>
-          </select>
-        </div>
-
-        <div>
-          <label className={`block mb-1 ${t.microLabel}`}>Safety</label>
-          <select
-            value={safetyFilter}
-            onChange={(e) => setSafetyFilter(e.target.value as any)}
-            className={`w-full px-2 py-1.5 text-xs font-mono ${t.input}`}
-          >
-            <option value="ALL">All Safety</option>
-            <option value="Safe">Safe Only</option>
-            <option value="SafeModerate">Safe &amp; Moderate</option>
-            <option value="HideHighRisk">Hide High Risk</option>
-          </select>
-        </div>
-
-        <div>
-          <label className={`block mb-1 ${t.microLabel}`}>Sector</label>
-          <select
-            value={sector}
-            onChange={(e) => setSector(e.target.value)}
-            className={`w-full px-2 py-1.5 text-xs font-mono ${t.input}`}
-          >
-            <option value="ALL">All Sectors</option>
-            {sectors.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label className={`block mb-1 ${t.microLabel}`}>Min Score</label>
-          <input
-            type="number"
-            min={0}
-            max={100}
-            value={minScore}
-            onChange={(e) => setMinScore(e.target.value)}
-            placeholder="0"
-            className={`w-full px-2.5 py-1.5 text-xs font-mono ${t.input}`}
-          />
-        </div>
-
-        <div className={`flex flex-col gap-1.5 text-[10px] font-bold uppercase ${t.muted}`}>
-          <label className="flex items-center gap-1.5 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={hideIlliquid}
-              onChange={(e) => setHideIlliquid(e.target.checked)}
-            />
-            Hide Illiquid
-          </label>
-          <label className="flex items-center gap-1.5 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={hideLowConfidence}
-              onChange={(e) => setHideLowConfidence(e.target.checked)}
-            />
-            Hide Low Confidence
-          </label>
-        </div>
-
-        <div>
-          <label className={`block mb-1 ${t.microLabel}`}>Rank Mode</label>
-          <div className="inline-flex w-full gap-1 text-[10px] font-bold uppercase mb-2">
-            <button
-              type="button"
-              onClick={() => {
-                setSortBy('actionable');
-                setSortDir('desc');
+      <div className={`${t.card} p-3.5 space-y-3`}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+          <div className="sm:col-span-2 lg:col-span-4 min-w-0">
+            <label className={`block mb-1 ${t.microLabel}`}>Search</label>
+            <CompanySearchInput
+              mode="filter"
+              value={search}
+              onChange={setSearch}
+              onSelect={(sym) => {
+                setSearch(sym);
               }}
-              className={`flex-1 py-1 px-2 ${
-                sortBy === 'actionable' ? t.tabActive : t.tabInactive
-              }`}
-            >
-              Actionable First
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSortBy('composite');
-                setSortDir('desc');
-              }}
-              className={`flex-1 py-1 px-2 ${
-                sortBy === 'composite' ? t.tabActive : t.tabInactive
-              }`}
-            >
-              Score Only
-            </button>
+              onSubmit={() => fetchScreener()}
+              placeholder="Symbol, name, sector..."
+              inputClassName={`py-1.5 ${t.input}`}
+            />
           </div>
-          <label className={`block mb-1 ${t.microLabel}`}>View</label>
-          <div className="inline-flex w-full gap-1 text-[10px] font-bold uppercase">
-            {(
-              [
-                { id: 'overview', label: 'Overview' },
-                { id: 'fundamentals', label: 'Fundamentals' },
-                { id: 'trader', label: 'Trader' },
-              ] as const
-            ).map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setTableViewMode(m.id)}
-                className={`flex-1 py-1.5 px-1.5 ${
-                  screenerTableMode === m.id ? t.tabActive : t.tabInactive
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
+
+          <div className="lg:col-span-2 min-w-[125px]">
+            <label className={`block mb-1 ${t.microLabel}`}>Rating</label>
+            <select
+              value={rating}
+              onChange={(e) => setRating(e.target.value)}
+              className={`w-full px-2 py-1.5 text-xs font-mono truncate ${t.input}`}
+            >
+              <option value="ALL">All Ratings</option>
+              <option value="Strong Buy">Strong Buy</option>
+              <option value="Buy">Buy</option>
+              <option value="Hold">Hold</option>
+              <option value="Sell">Sell</option>
+              <option value="Strong Sell">Strong Sell</option>
+              <option value="Technical only">Technical only (No Rating)</option>
+              <option value="Insufficient data">Insufficient data</option>
+            </select>
+          </div>
+
+          <div className="lg:col-span-2 min-w-[125px]">
+            <label className={`block mb-1 ${t.microLabel}`}>Safety</label>
+            <select
+              value={safetyFilter}
+              onChange={(e) => setSafetyFilter(e.target.value as any)}
+              className={`w-full px-2 py-1.5 text-xs font-mono truncate ${t.input}`}
+            >
+              <option value="ALL">All Safety</option>
+              <option value="Safe">Safe Only</option>
+              <option value="SafeModerate">Safe &amp; Moderate</option>
+              <option value="HideHighRisk">Hide High Risk</option>
+            </select>
+          </div>
+
+          <div className="lg:col-span-3 min-w-[140px]">
+            <label className={`block mb-1 ${t.microLabel}`}>Sector</label>
+            <select
+              value={sector}
+              onChange={(e) => setSector(e.target.value)}
+              className={`w-full px-2 py-1.5 text-xs font-mono truncate ${t.input}`}
+            >
+              <option value="ALL">All Sectors</option>
+              {sectors.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="lg:col-span-1 min-w-[84px]">
+            <label className={`block mb-1 ${t.microLabel}`}>Min Score</label>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              value={minScore}
+              onChange={(e) => setMinScore(e.target.value)}
+              placeholder="0"
+              className={`w-full px-2.5 py-1.5 text-xs font-mono ${t.input}`}
+            />
+          </div>
+        </div>
+
+        <div className={`flex flex-wrap items-center justify-between gap-3 pt-3 border-t ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
+          <div className={`flex flex-wrap items-center gap-4 text-[10px] font-bold uppercase ${t.muted}`}>
+            <label className="inline-flex items-center gap-2 whitespace-nowrap cursor-pointer">
+              <input
+                type="checkbox"
+                checked={hideIlliquid}
+                onChange={(e) => setHideIlliquid(e.target.checked)}
+              />
+              Hide Illiquid
+            </label>
+            <label className="inline-flex items-center gap-2 whitespace-nowrap cursor-pointer">
+              <input
+                type="checkbox"
+                checked={hideLowConfidence}
+                onChange={(e) => setHideLowConfidence(e.target.checked)}
+              />
+              Hide Low Confidence
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="inline-flex items-center gap-2">
+              <span className={`${t.microLabel} whitespace-nowrap`}>Rank Mode</span>
+              <div className="inline-flex gap-1 text-[10px] font-bold uppercase">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSortBy('actionable');
+                    setSortDir('desc');
+                  }}
+                  className={`py-1 px-2.5 whitespace-nowrap ${
+                    sortBy === 'actionable' ? t.tabActive : t.tabInactive
+                  }`}
+                >
+                  Actionable First
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSortBy('composite');
+                    setSortDir('desc');
+                  }}
+                  className={`py-1 px-2.5 whitespace-nowrap ${
+                    sortBy === 'composite' ? t.tabActive : t.tabInactive
+                  }`}
+                >
+                  Score Only
+                </button>
+              </div>
+            </div>
+
+            <div className="inline-flex items-center gap-2">
+              <span className={`${t.microLabel} whitespace-nowrap`}>View</span>
+              <div className="inline-flex gap-1 text-[10px] font-bold uppercase">
+                {(
+                  [
+                    { id: 'overview', label: 'Overview' },
+                    { id: 'fundamentals', label: 'Fundamentals' },
+                    { id: 'trader', label: 'Trader' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setTableViewMode(m.id)}
+                    className={`py-1 px-2.5 whitespace-nowrap ${
+                      screenerTableMode === m.id ? t.tabActive : t.tabInactive
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       </div>

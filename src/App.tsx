@@ -140,13 +140,13 @@ export default function App() {
   return (
     <div className={`h-screen overflow-hidden font-sans flex flex-col ${t.pageBg}`}>
       <nav
-        className={`border-b backdrop-blur px-4 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0 ${
+        className={`border-b backdrop-blur px-4 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 shrink-0 ${
           isDark
             ? 'bg-[#0B0F19]/95 border-slate-800/80 text-slate-100'
             : 'bg-white/95 border-slate-200 text-slate-900 shadow-sm'
         }`}
       >
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="order-1 flex items-center gap-2.5 shrink-0">
           <button
             type="button"
             onClick={goBack}
@@ -171,7 +171,22 @@ export default function App() {
             CSE Deep Analyzer
           </h1>
         </div>
-        <div className="flex flex-wrap items-center gap-1 min-w-0 text-[11px] font-semibold uppercase tracking-wide">
+
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+          title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+          className={`order-2 2xl:order-3 ml-auto shrink-0 p-1.5 rounded-lg border transition-colors ${
+            isDark
+              ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+              : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+          }`}
+        >
+          {isDark ? <Sun size={15} /> : <Moon size={15} />}
+        </button>
+
+        <div className="order-3 2xl:order-2 w-full 2xl:w-auto 2xl:flex-1 flex flex-wrap 2xl:flex-nowrap items-center 2xl:justify-center gap-1 min-w-0 text-xs font-semibold uppercase tracking-wide">
           {navItems.map((item) => {
             const Icon = item.icon;
             return (
@@ -193,19 +208,6 @@ export default function App() {
             );
           })}
         </div>
-        <button
-          type="button"
-          onClick={toggleTheme}
-          aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-          title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-          className={`shrink-0 p-1.5 rounded-lg border transition-colors ${
-            isDark
-              ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-              : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
-          }`}
-        >
-          {isDark ? <Sun size={15} /> : <Moon size={15} />}
-        </button>
       </nav>
 
       <main className={`flex-1 overflow-y-auto min-w-0 app-scroll ${t.pageBg}`}>
