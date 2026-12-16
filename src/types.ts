@@ -493,6 +493,8 @@ export interface FairValueSummary {
   implied_eps_source?: 'DB' | 'TV Est.' | null;
   implied_bvps?: number | null;
   implied_bvps_source?: 'DB' | 'TV Est.' | null;
+  pe_ratio?: number | null;
+  pb_ratio?: number | null;
   stop_loss_atr: number | null;
   risk_per_share: number | null;
   atr_14: number | null;

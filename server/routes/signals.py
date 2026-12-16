@@ -231,6 +231,11 @@ async def get_signal(symbol: str):
         'has_needs_review_reports': any(r.extraction_status == 'needs_review' for r in reports),
         'tv_reference': tv_reference,
         'fair_value_summary': fair_value_summary,
+        'latest_price': (
+            {'close': latest_px.close, 'date': latest_px.date}
+            if latest_px
+            else None
+        ),
         'tech_confluence': tech_conf,
         'trader_radar': score_to_radar_dict(score),
         'macro_impact': {

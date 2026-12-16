@@ -75,6 +75,8 @@ export default function CompanyExplorer({
   const [techSignals, setTechSignals] = useState<any>(null);
   const [tvFundamentals, setTvFundamentals] = useState<any>(null);
   const [fairValueSummary, setFairValueSummary] = useState<FairValueSummary | null>(null);
+  const [dbLatestPrice, setDbLatestPrice] = useState<{ close: number; date: string } | null>(null);
+  const [signalReportPeriod, setSignalReportPeriod] = useState<string | null>(null);
   const [techConfluence, setTechConfluence] = useState<TechConfluence | null>(null);
   const [traderRadar, setTraderRadar] = useState<TraderRadarSummary | null>(null);
   const [macroImpact, setMacroImpact] = useState<{
@@ -121,6 +123,8 @@ export default function CompanyExplorer({
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         setFairValueSummary(d?.fair_value_summary ?? null);
+        setDbLatestPrice(d?.latest_price ?? null);
+        setSignalReportPeriod(d?.score?.report_period_used ?? null);
         setTechConfluence(d?.tech_confluence ?? null);
         setTraderRadar(d?.trader_radar ?? null);
         setMacroImpact(d?.macro_impact ? { ...d.macro_impact, sector: d?.company?.sector } : null);
@@ -161,6 +165,8 @@ export default function CompanyExplorer({
     setTechSignals(null);
     setTvFundamentals(null);
     setFairValueSummary(null);
+    setDbLatestPrice(null);
+    setSignalReportPeriod(null);
     setTechConfluence(null);
     setTraderRadar(null);
     setMacroImpact(null);
@@ -185,6 +191,8 @@ export default function CompanyExplorer({
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
           setFairValueSummary(d?.fair_value_summary ?? null);
+          setDbLatestPrice(d?.latest_price ?? null);
+          setSignalReportPeriod(d?.score?.report_period_used ?? null);
           setTechConfluence(d?.tech_confluence ?? null);
           setTraderRadar(d?.trader_radar ?? null);
           setMacroImpact(d?.macro_impact ? { ...d.macro_impact, sector: d?.company?.sector } : null);
@@ -313,7 +321,13 @@ export default function CompanyExplorer({
   })();
 
   const symbolInfo = companyInfo?.reqSymbolInfo || companyInfo || {};
-  const currentPrice = Number(symbolInfo.closingPrice ?? symbolInfo.lastTradedPrice ?? 0) || undefined;
+  const liveQuotePrice = Number(symbolInfo.closingPrice ?? symbolInfo.lastTradedPrice ?? 0) || undefined;
+  const dbClosePrice =
+    dbLatestPrice?.close != null && Number.isFinite(Number(dbLatestPrice.close)) && Number(dbLatestPrice.close) > 0
+      ? Number(dbLatestPrice.close)
+      : undefined;
+  const currentPrice = liveQuotePrice ?? dbClosePrice;
+  const usingDbCloseFallback = liveQuotePrice === undefined && dbClosePrice !== undefined;
   const isStale = Boolean(companyInfo?.stale || chartData?.stale || announcements?.stale);
 
   const handleVerifyReport = async (report: FinancialData) => {
@@ -488,6 +502,11 @@ export default function CompanyExplorer({
               <p className={`text-2xl font-bold font-mono italic ${t.isDark ? 'text-blue-400' : 'text-blue-600'}`}>
                 Rs. {currentPrice !== undefined ? currentPrice.toFixed(2) : 'N/A'}
               </p>
+              {usingDbCloseFallback && (
+                <div className={`mt-1 inline-flex items-center px-2 py-0.5 rounded border font-mono text-[10px] ${getBadgeClass('slate', t.isDark)}`}>
+                  Last Close (DB · {dbLatestPrice?.date || 'Local'})
+                </div>
+              )}
               {symbolInfo.percentageChange !== undefined && (
                 <p
                   className={`text-xs font-mono font-bold ${
@@ -718,7 +737,7 @@ export default function CompanyExplorer({
 
                 <TraderRadarCard
                   radar={traderRadar}
-                  price={companyInfo?.reqSymbolInfo?.lastTradedPrice ?? null}
+                  price={currentPrice ?? null}
                 />
 
                 {macroImpact && (
@@ -1248,13 +1267,15 @@ export default function CompanyExplorer({
                       .sort((a, b) => b.fiscal_year - a.fiscal_year);
                     const latest = annualReports[0] ?? null;
                     const refPrice =
-                      currentPrice !== undefined && Number.isFinite(currentPrice) && currentPrice > 0
-                        ? currentPrice
-                        : tvFundamentals?.tv_close != null && Number(tvFundamentals.tv_close) > 0
-                          ? Number(tvFundamentals.tv_close)
-                          : undefined;
+                      dbClosePrice !== undefined
+                        ? dbClosePrice
+                        : liveQuotePrice !== undefined
+                          ? liveQuotePrice
+                          : tvFundamentals?.tv_close != null && Number(tvFundamentals.tv_close) > 0
+                            ? Number(tvFundamentals.tv_close)
+                            : undefined;
                     const priceSource =
-                      currentPrice !== undefined && Number.isFinite(currentPrice) && currentPrice > 0
+                      dbClosePrice !== undefined || liveQuotePrice !== undefined
                         ? 'DB'
                         : tvFundamentals?.tv_close != null
                           ? 'TV Est.'
@@ -1269,14 +1290,54 @@ export default function CompanyExplorer({
                         symbolInfo.quantity ||
                         0
                       : 0;
-                    const dbEps =
+                    const annualEps =
                       latest && shares > 0
                         ? latest.eps_basic ?? (latest.net_profit != null ? latest.net_profit / shares : 0)
                         : 0;
-                    const dbPe = dbEps > 0 && refPrice ? refPrice / dbEps : 0;
-                    const dbBvps = latest && shares > 0 && latest.total_equity ? latest.total_equity / shares : 0;
-                    const dbPb = dbBvps > 0 && refPrice ? refPrice / dbBvps : 0;
-                    const dbGraham = dbEps > 0 && dbBvps > 0 ? Math.sqrt(22.5 * dbEps * dbBvps) : 0;
+                    const annualBvps = latest && shares > 0 && latest.total_equity ? latest.total_equity / shares : 0;
+
+                    const effEpsVal =
+                      fairValueSummary?.implied_eps != null
+                        ? Number(fairValueSummary.implied_eps)
+                        : annualEps !== 0
+                          ? annualEps
+                          : null;
+                    const epsSource =
+                      fairValueSummary?.implied_eps != null
+                        ? fairValueSummary.implied_eps_source ?? 'DB'
+                        : annualEps !== 0
+                          ? 'DB'
+                          : null;
+
+                    const effBvpsVal =
+                      fairValueSummary?.implied_bvps != null && Number(fairValueSummary.implied_bvps) > 0
+                        ? Number(fairValueSummary.implied_bvps)
+                        : annualBvps > 0
+                          ? annualBvps
+                          : null;
+                    const bvpsSource =
+                      fairValueSummary?.implied_bvps != null && Number(fairValueSummary.implied_bvps) > 0
+                        ? fairValueSummary.implied_bvps_source ?? 'DB'
+                        : annualBvps > 0
+                          ? 'DB'
+                          : null;
+
+                    const dbPe =
+                      fairValueSummary?.pe_ratio != null && Number(fairValueSummary.pe_ratio) > 0
+                        ? Number(fairValueSummary.pe_ratio)
+                        : effEpsVal !== null && effEpsVal > 0 && refPrice
+                          ? refPrice / effEpsVal
+                          : 0;
+                    const dbPb =
+                      fairValueSummary?.pb_ratio != null && Number(fairValueSummary.pb_ratio) > 0
+                        ? Number(fairValueSummary.pb_ratio)
+                        : effBvpsVal !== null && effBvpsVal > 0 && refPrice
+                          ? refPrice / effBvpsVal
+                          : 0;
+                    const dbGraham =
+                      effEpsVal !== null && effEpsVal > 0 && effBvpsVal !== null && effBvpsVal > 0
+                        ? Math.sqrt(22.5 * effEpsVal * effBvpsVal)
+                        : 0;
 
                     const tvPb =
                       tvFundamentals?.price_book_fq != null && Number(tvFundamentals.price_book_fq) > 0
@@ -1298,19 +1359,27 @@ export default function CompanyExplorer({
                           : 0;
 
                     const displayPe = dbPe > 0 ? dbPe : tvPe;
-                    const peSource = dbPe > 0 ? 'DB' : tvPe > 0 ? 'TV Est.' : null;
+                    const peSource =
+                      dbPe > 0
+                        ? fairValueSummary?.pe_ratio != null
+                          ? fairValueSummary.implied_eps_source ?? 'DB'
+                          : epsSource ?? 'DB'
+                        : tvPe > 0
+                          ? 'TV Est.'
+                          : null;
                     const displayPb = dbPb > 0 ? dbPb : tvPb;
-                    const pbSource = dbPb > 0 ? 'DB' : tvPb > 0 ? 'TV Est.' : null;
+                    const pbSource =
+                      dbPb > 0
+                        ? fairValueSummary?.pb_ratio != null
+                          ? fairValueSummary.implied_bvps_source ?? 'DB'
+                          : bvpsSource ?? 'DB'
+                        : tvPb > 0
+                          ? 'TV Est.'
+                          : null;
                     const displayGraham =
-                      dbGraham > 0
-                        ? dbGraham
-                        : fairValueSummary?.valuation_models.graham.value ?? 0;
+                      fairValueSummary?.valuation_models.graham.value ?? (dbGraham > 0 ? dbGraham : 0);
                     const grahamSource =
-                      dbGraham > 0
-                        ? 'DB'
-                        : fairValueSummary?.valuation_models.graham.source ?? null;
-                    const effEpsVal = dbEps !== 0 ? dbEps : fairValueSummary?.implied_eps ?? null;
-                    const effBvpsVal = dbBvps > 0 ? dbBvps : fairValueSummary?.implied_bvps ?? null;
+                      fairValueSummary?.valuation_models.graham.source ?? (dbGraham > 0 ? 'DB' : null);
                     const grahamReason =
                       displayGraham > 0
                         ? null
@@ -1354,8 +1423,13 @@ export default function CompanyExplorer({
                           </div>
 
                           <div>
-                            <h3 className={`text-[11px] font-bold uppercase ${t.textMuted} mb-2 tracking-wider border-b ${t.divider} pb-1`}>
-                              Derived Fundamentals
+                            <h3 className={`text-[11px] font-bold uppercase ${t.textMuted} mb-2 tracking-wider border-b ${t.divider} pb-1 flex items-center justify-between gap-2`}>
+                              <span>Derived Fundamentals</span>
+                              {signalReportPeriod && (
+                                <span className={`font-mono text-[10px] font-normal ${t.textMuted}`}>
+                                  {signalReportPeriod}
+                                </span>
+                              )}
                             </h3>
                             <div className="grid grid-cols-2 gap-4">
                               <div>
@@ -1387,35 +1461,27 @@ export default function CompanyExplorer({
                               <div>
                                 <p className={`text-[10px] ${t.textMuted} font-bold uppercase flex items-center gap-1.5`}>
                                   Implied EPS
-                                  {(dbEps !== 0 ? 'DB' : fairValueSummary?.implied_eps_source) && (
+                                  {epsSource && (
                                     <StatusBadge variant="blue" className="text-[8px]">
-                                      {dbEps !== 0 ? 'DB' : fairValueSummary?.implied_eps_source}
+                                      {epsSource}
                                     </StatusBadge>
                                   )}
                                 </p>
                                 <p className={`text-sm font-mono font-bold ${t.textPrimary}`}>
-                                  {dbEps !== 0
-                                    ? `Rs. ${dbEps.toFixed(2)}`
-                                    : fairValueSummary?.implied_eps != null
-                                      ? `Rs. ${fairValueSummary.implied_eps.toFixed(2)}`
-                                      : 'N/A'}
+                                  {effEpsVal != null ? `Rs. ${effEpsVal.toFixed(2)}` : 'N/A'}
                                 </p>
                               </div>
                               <div>
                                 <p className={`text-[10px] ${t.textMuted} font-bold uppercase flex items-center gap-1.5`}>
                                   Implied BVPS
-                                  {(dbBvps > 0 ? 'DB' : fairValueSummary?.implied_bvps_source) && (
+                                  {bvpsSource && (
                                     <StatusBadge variant="blue" className="text-[8px]">
-                                      {dbBvps > 0 ? 'DB' : fairValueSummary?.implied_bvps_source}
+                                      {bvpsSource}
                                     </StatusBadge>
                                   )}
                                 </p>
                                 <p className={`text-sm font-mono font-bold ${t.textPrimary}`}>
-                                  {dbBvps > 0
-                                    ? `Rs. ${dbBvps.toFixed(2)}`
-                                    : fairValueSummary?.implied_bvps != null
-                                      ? `Rs. ${fairValueSummary.implied_bvps.toFixed(2)}`
-                                      : 'N/A'}
+                                  {effBvpsVal != null && effBvpsVal > 0 ? `Rs. ${effBvpsVal.toFixed(2)}` : 'N/A'}
                                 </p>
                               </div>
                               {tvFundamentals && (
