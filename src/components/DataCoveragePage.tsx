@@ -40,7 +40,7 @@ const PROVIDER_DISPLAY: Record<AiProvider, string> = {
 };
 
 const MODEL_PRESETS: Record<AiProvider, string[]> = {
-  gemini: ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemma-3-27b-it', 'gemini-2.5-pro'],
+  gemini: ['gemini-3.1-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemma-3-27b-it'],
   openrouter: [
     'openrouter/free',
     'google/gemma-4-31b-it:free',
@@ -56,7 +56,7 @@ const MODEL_PRESETS: Record<AiProvider, string[]> = {
 
 function detectProviderFromKey(rawKey: string): AiProvider | null {
   const k = rawKey.trim();
-  if (k.startsWith('AIza')) return 'gemini';
+  if (k.startsWith('AIza') || k.startsWith('AQ.')) return 'gemini';
   if (k.startsWith('sk-or-')) return 'openrouter';
   if (k.startsWith('gsk_')) return 'groq';
   if (k.startsWith('csk-')) return 'cerebras';
@@ -1147,7 +1147,7 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
                                     : k.last_status}
                               </StatusBadge>
                             </span>
-                            {k.last_error && (
+                            {k.last_error && k.last_status !== 'ready' && (
                               <div className={`text-[10px] ${t.isDark ? 'text-rose-400' : 'text-red-600'} mt-1 max-w-[240px] break-words leading-tight`}>
                                 {k.last_error}
                               </div>

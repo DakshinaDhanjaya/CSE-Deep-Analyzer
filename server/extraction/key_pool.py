@@ -3,6 +3,7 @@ import math
 import os
 import re
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -26,7 +27,7 @@ PROVIDER_DISPLAY_NAMES: Dict[str, str] = {
 }
 
 FREE_MODELS_BY_PROVIDER: Dict[str, List[str]] = {
-    'gemini': ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemma-3-27b-it', 'gemini-2.5-pro'],
+    'gemini': ['gemini-3.1-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemma-3-27b-it'],
     'openrouter': [
         'openrouter/free',
         'google/gemma-4-31b-it:free',
@@ -41,6 +42,7 @@ FREE_MODELS_BY_PROVIDER: Dict[str, List[str]] = {
 }
 
 MODEL_RPD_DEFAULTS: Dict[str, int] = {
+    'gemini-3.1-flash-lite': 1000,
     'gemini-2.5-flash-lite': 1000,
     'gemini-2.5-flash': 250,
     'gemini-2.0-flash': 1500,
@@ -63,7 +65,7 @@ MODEL_RPD_DEFAULTS: Dict[str, int] = {
 RPD_TIER_BOUNDS = (50, 100, 250, 500, 1000, 1500, 5000, 14400)
 
 PROVIDER_DEFAULTS: Dict[str, Dict[str, Any]] = {
-    'gemini': {'model': 'gemini-2.5-flash-lite', 'daily_request_limit': 1000, 'rpm_limit': 10},
+    'gemini': {'model': 'gemini-3.1-flash-lite', 'daily_request_limit': 1000, 'rpm_limit': 10},
     'groq': {'model': 'openai/gpt-oss-120b', 'daily_request_limit': 1000, 'rpm_limit': 30},
     'openrouter': {'model': 'openrouter/free', 'daily_request_limit': 50, 'rpm_limit': 20},
     'cerebras': {'model': 'llama-3.3-70b', 'daily_request_limit': 14400, 'rpm_limit': 30},
@@ -74,7 +76,7 @@ PROVIDER_DEFAULTS: Dict[str, Dict[str, Any]] = {
 
 def detect_provider_from_key(api_key: str) -> Optional[str]:
     clean = (api_key or '').strip()
-    if clean.startswith('AIza'):
+    if clean.startswith(('AIza', 'AQ.')):
         return 'gemini'
     if clean.startswith('sk-or-'):
         return 'openrouter'
@@ -118,11 +120,13 @@ def _ensure_key_pool_columns(db: Any) -> None:
 AUTO_QUOTA_STATUSES = ('quota_exhausted', 'exhausted', 'cooldown')
 
 DEPRECATED_MODEL_MAP: Dict[str, str] = {
-    'gemini-3.5-flash-lite': 'gemini-2.5-flash-lite',
-    'gemini-3.6-flash': 'gemini-2.5-flash-lite',
-    'gemini-3.8-flash': 'gemini-2.5-flash-lite',
-    'gemini-3.1-flash-lite': 'gemini-2.5-flash-lite',
-    'gemini-1.5-flash': 'gemini-2.5-flash-lite',
+    'gemini-3.5-flash-lite': 'gemini-3.1-flash-lite',
+    'gemini-3.6-flash': 'gemini-3.1-flash-lite',
+    'gemini-3.8-flash': 'gemini-3.1-flash-lite',
+    'gemini-2.5-pro': 'gemini-3.1-flash-lite',
+    'gemini-2.0-flash': 'gemini-3.1-flash-lite',
+    'gemini-1.5-flash': 'gemini-3.1-flash-lite',
+    'gemini-1.5-pro': 'gemini-3.1-flash-lite',
     'llama-3.3-70b-versatile': 'openai/gpt-oss-120b',
     'meta-llama/llama-3.3-70b-instruct:free': 'openrouter/free',
     'meta-llama/llama-3.1-8b-instruct:free': 'openrouter/free',
@@ -330,7 +334,7 @@ def _reset_stale_daily_counters() -> None:
                 )
             for kid in to_uncooldown:
                 db.execute(
-                    "UPDATE api_key_pool SET last_status = 'ready', cooldown_until = NULL WHERE id = ?",
+                    "UPDATE api_key_pool SET last_status = 'ready', last_error = NULL, cooldown_until = NULL WHERE id = ?",
                     (kid,),
                 )
 
@@ -933,10 +937,13 @@ def record_key_error(
         or 'timed out' in low
         or 'timeout' in low
         or 'connection reset' in low
+        or 'connectionreseterror' in low
+        or '10054' in low
         or 'connection aborted' in low
+        or 'remotedisconnected' in low
         or 'remote end closed' in low
     ):
-        new_status = 'rate_limited'
+        new_status = 'error'
         cooldown_until = (now + timedelta(seconds=15)).isoformat().replace('+00:00', 'Z')
     elif status_code == 429 or '429' in low or 'quota' in low or 'rate' in low or 'resource_exhausted' in low:
         new_status = 'rate_limited'
@@ -976,35 +983,112 @@ def record_key_error(
         )
 
 
+def _is_transient_socket_error(exc: Exception) -> bool:
+    low = str(exc).lower()
+    return isinstance(exc, (ConnectionResetError, TimeoutError, requests.exceptions.ConnectionError, requests.exceptions.Timeout)) or any(
+        tok in low
+        for tok in (
+            'connectionreseterror',
+            '10054',
+            'connection aborted',
+            'connection reset',
+            'remotedisconnected',
+            'remote end closed',
+            'timed out',
+            'timeout',
+        )
+    )
+
+
 def _probe_key_http(target: Dict[str, Any]) -> Dict[str, Any]:
     key_id = int(target['id'])
     prov = str(target['provider'])
     secret = str(target['api_key'])
     model = str(target['model'])
 
-    try:
-        if prov == 'gemini':
-            endpoint = f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent'
-            resp = requests.post(
-                endpoint,
-                headers={'x-goog-api-key': secret, 'Content-Type': 'application/json'},
-                json={
-                    'contents': [{'parts': [{'text': 'Reply with OK'}]}],
-                    'generationConfig': {'maxOutputTokens': 5, 'temperature': 0.0},
-                },
-                timeout=20,
+    candidates = [model] + [m for m in FREE_MODELS_BY_PROVIDER.get(prov, []) if m != model]
+    endpoint_map = {
+        'groq': 'https://api.groq.com/openai/v1/chat/completions',
+        'openrouter': 'https://openrouter.ai/api/v1/chat/completions',
+        'cerebras': 'https://api.cerebras.ai/v1/chat/completions',
+        'mistral': 'https://api.mistral.ai/v1/chat/completions',
+        'sambanova': 'https://api.sambanova.ai/v1/chat/completions',
+    }
+
+    last_failure: Optional[Dict[str, Any]] = None
+    for idx, cand_model in enumerate(candidates):
+        resp: Optional[requests.Response] = None
+        last_exc: Optional[Exception] = None
+        for attempt in range(2):
+            try:
+                if prov == 'gemini':
+                    endpoint = f'https://generativelanguage.googleapis.com/v1beta/models/{cand_model}:generateContent'
+                    resp = requests.post(
+                        endpoint,
+                        headers={'x-goog-api-key': secret, 'Content-Type': 'application/json'},
+                        json={
+                            'contents': [{'parts': [{'text': 'Reply with OK'}]}],
+                            'generationConfig': {'maxOutputTokens': 5, 'temperature': 0.0},
+                        },
+                        timeout=20,
+                    )
+                else:
+                    endpoint = endpoint_map.get(prov, 'https://openrouter.ai/api/v1/chat/completions')
+                    headers = {'Authorization': f'Bearer {secret}', 'Content-Type': 'application/json'}
+                    resp = requests.post(
+                        endpoint,
+                        headers=headers,
+                        json={
+                            'model': cand_model,
+                            'max_tokens': 5,
+                            'temperature': 0.0,
+                            'messages': [{'role': 'user', 'content': 'Reply OK'}],
+                        },
+                        timeout=20,
+                    )
+                last_exc = None
+                break
+            except Exception as exc:
+                last_exc = exc
+                if attempt == 0 and _is_transient_socket_error(exc):
+                    time.sleep(0.4)
+                    continue
+                break
+
+        if last_exc is not None or resp is None:
+            return {
+                'id': key_id,
+                'ok': False,
+                'status_code': None,
+                'tokens_used': 0,
+                'headers': {},
+                'error': str(last_exc or 'Request failed')[:240],
+                'cal_rpd': None,
+                'resolved_model': None,
+            }
+
+        if resp.status_code >= 400:
+            short_msg = _extract_http_error_message(resp)
+            err_str = f'HTTP {resp.status_code}: {short_msg}'[:240]
+            low_msg = short_msg.lower()
+            is_model_404 = resp.status_code == 404 or any(
+                k in low_msg for k in ('no longer available', 'not found', 'unavailable for free', 'no endpoints found')
             )
-            if resp.status_code >= 400:
-                short_msg = _extract_http_error_message(resp)
-                return {
-                    'id': key_id,
-                    'ok': False,
-                    'status_code': resp.status_code,
-                    'tokens_used': 0,
-                    'headers': dict(resp.headers),
-                    'error': f'HTTP {resp.status_code}: {short_msg}'[:240],
-                    'cal_rpd': None,
-                }
+            last_failure = {
+                'id': key_id,
+                'ok': False,
+                'status_code': resp.status_code,
+                'tokens_used': 0,
+                'headers': dict(resp.headers),
+                'error': err_str,
+                'cal_rpd': None,
+                'resolved_model': None,
+            }
+            if is_model_404 and idx + 1 < len(candidates):
+                continue
+            return last_failure
+
+        if prov == 'gemini':
             j = resp.json()
             toks = int((j.get('usageMetadata') or {}).get('totalTokenCount') or 5)
             return {
@@ -1015,39 +1099,9 @@ def _probe_key_http(target: Dict[str, Any]) -> Dict[str, Any]:
                 'headers': dict(resp.headers),
                 'error': None,
                 'cal_rpd': None,
+                'resolved_model': cand_model,
             }
 
-        endpoint_map = {
-            'groq': 'https://api.groq.com/openai/v1/chat/completions',
-            'openrouter': 'https://openrouter.ai/api/v1/chat/completions',
-            'cerebras': 'https://api.cerebras.ai/v1/chat/completions',
-            'mistral': 'https://api.mistral.ai/v1/chat/completions',
-            'sambanova': 'https://api.sambanova.ai/v1/chat/completions',
-        }
-        endpoint = endpoint_map.get(prov, 'https://openrouter.ai/api/v1/chat/completions')
-        headers = {'Authorization': f'Bearer {secret}', 'Content-Type': 'application/json'}
-        resp = requests.post(
-            endpoint,
-            headers=headers,
-            json={
-                'model': model,
-                'max_tokens': 5,
-                'temperature': 0.0,
-                'messages': [{'role': 'user', 'content': 'Reply OK'}],
-            },
-            timeout=20,
-        )
-        if resp.status_code >= 400:
-            short_msg = _extract_http_error_message(resp)
-            return {
-                'id': key_id,
-                'ok': False,
-                'status_code': resp.status_code,
-                'tokens_used': 0,
-                'headers': dict(resp.headers),
-                'error': f'HTTP {resp.status_code}: {short_msg}'[:240],
-                'cal_rpd': None,
-            }
         toks = int((resp.json().get('usage') or {}).get('total_tokens') or 5)
         cal_rpd: Optional[int] = None
         if prov == 'openrouter':
@@ -1073,17 +1127,19 @@ def _probe_key_http(target: Dict[str, Any]) -> Dict[str, Any]:
             'headers': dict(resp.headers),
             'error': None,
             'cal_rpd': cal_rpd,
+            'resolved_model': cand_model,
         }
-    except Exception as exc:
-        return {
-            'id': key_id,
-            'ok': False,
-            'status_code': None,
-            'tokens_used': 0,
-            'headers': {},
-            'error': str(exc)[:240],
-            'cal_rpd': None,
-        }
+
+    return last_failure or {
+        'id': key_id,
+        'ok': False,
+        'status_code': None,
+        'tokens_used': 0,
+        'headers': {},
+        'error': 'All candidate free models failed',
+        'cal_rpd': None,
+        'resolved_model': None,
+    }
 
 
 def _apply_probe_result(db: Any, probe: Dict[str, Any], *, log_error: bool = True) -> Dict[str, Any]:
@@ -1091,14 +1147,26 @@ def _apply_probe_result(db: Any, probe: Dict[str, Any], *, log_error: bool = Tru
     now_iso = _now_iso()
     if probe['ok']:
         record_key_success(key_id, tokens_used=int(probe.get('tokens_used') or 5), headers=probe.get('headers') or {})
+        row_before = db.execute('SELECT provider, model FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
+        resolved_model = probe.get('resolved_model')
         with transaction(db):
-            if probe.get('cal_rpd') is not None:
+            if resolved_model and row_before is not None and resolved_model != row_before['model']:
+                new_rpd = probe.get('cal_rpd') if probe.get('cal_rpd') is not None else get_default_rpd_for_model(str(row_before['provider']), str(resolved_model))
+                db.execute(
+                    'UPDATE api_key_pool SET model = ?, daily_request_limit = ?, auto_rotated_from = NULL, last_tested_at = ? WHERE id = ?',
+                    (str(resolved_model), int(new_rpd), now_iso, key_id),
+                )
+            elif probe.get('cal_rpd') is not None:
                 db.execute(
                     'UPDATE api_key_pool SET daily_request_limit = ?, last_tested_at = ? WHERE id = ?',
                     (int(probe['cal_rpd']), now_iso, key_id),
                 )
             else:
                 db.execute('UPDATE api_key_pool SET last_tested_at = ? WHERE id = ?', (now_iso, key_id))
+            db.execute(
+                "UPDATE api_key_pool SET last_error = NULL WHERE id = ? AND last_status = 'ready'",
+                (key_id,),
+            )
         updated = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
         return {'ok': True, 'key': _serialize_key_row(updated), 'last_error': None}
 
@@ -1179,9 +1247,14 @@ def enable_and_verify_all_keys(include_manual: bool = True, exhausted_only: bool
                 (restored_model, restored_rpd, int(t['id'])),
             )
 
-    workers = min(8, max(1, len(targets)))
+    workers = min(3, max(1, len(targets)))
     with ThreadPoolExecutor(max_workers=workers) as executor:
-        probes = list(executor.map(_probe_key_http, targets))
+        futures = []
+        for idx, t in enumerate(targets):
+            if idx > 0:
+                time.sleep(0.15)
+            futures.append(executor.submit(_probe_key_http, t))
+        probes = [f.result() for f in futures]
 
     results: List[Dict[str, Any]] = []
     ready_count = 0

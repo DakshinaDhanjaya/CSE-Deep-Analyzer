@@ -198,7 +198,7 @@ def test_deprecated_model_migration_live_models_and_thinking_json_strip(memory_d
     record_key_error(old_q['id'], 400, 'Model decommissioned')
 
     migrated = {x['id']: x for x in list_api_keys_masked()}
-    assert migrated[old_g['id']]['model'] == 'gemini-2.5-flash-lite'
+    assert migrated[old_g['id']]['model'] == 'gemini-3.1-flash-lite'
     assert migrated[old_g['id']]['last_status'] == 'ready'
     assert migrated[old_g['id']]['last_error'] is None
     assert migrated[old_q['id']]['model'] == 'openai/gpt-oss-120b'
@@ -297,8 +297,8 @@ def test_gemini_503_same_key_backup_model_fallback(memory_db):
          patch('server.extraction.tier3_ai._call_gemini', side_effect=fake_call_gemini):
         payload, meta = extract_with_tier3_ai('dummy.pdf', 'TEST.N0000', 2026, 'Q1')
         assert payload is not None
-        assert calls == ['gemini-2.5-flash-lite', 'gemini-2.5-pro']
-        assert meta['provider'] == 'gemini:gemini-2.5-pro'
+        assert calls == ['gemini-2.5-flash-lite', 'gemini-3.1-flash-lite']
+        assert meta['provider'] == 'gemini:gemini-3.1-flash-lite'
 
 
 def test_tier3_backfill_endpoint_transitions_state_and_explains_empty_queue(tmp_path, monkeypatch):
@@ -346,7 +346,7 @@ def test_read_timeout_short_cooldown_and_threadsafe_round_robin(memory_db):
 
     record_key_error(k1['id'], None, 'HTTPSConnectionPool: Read timed out. (read timeout=60)')
     row = next(x for x in list_api_keys_masked() if x['id'] == k1['id'])
-    assert row['last_status'] == 'rate_limited'
+    assert row['last_status'] == 'error'
     assert row['cooldown_until'] is not None
 
 
@@ -634,35 +634,35 @@ def test_duplicate_key_409_auto_naming_intra_key_rotation_and_rpd_calibration(me
 
     def fake_gem_rotate(secret, model_name, prompt, page_images=None):
         gem_calls.append(model_name)
-        if model_name == 'gemini-2.5-flash-lite':
+        if model_name == 'gemini-3.1-flash-lite':
             err = RuntimeError('HTTP 429: RESOURCE_EXHAUSTED quota exceeded')
             setattr(err, 'status_code', 429)
             raise err
         return (
             Tier3ExtractionPayload(reporting_level='Group', unit_multiplier=1000, period_months=3, cf_months=3),
             110,
-            {'x-ratelimit-limit-requests-day': '250'},
+            {'x-ratelimit-limit-requests-day': '1000'},
         )
 
     with patch('server.extraction.tier3_ai.select_statement_pages', return_value=fake_ctx), \
          patch('server.extraction.tier3_ai._call_gemini', side_effect=fake_gem_rotate):
         payload, meta = extract_with_tier3_ai('dummy.pdf', 'TEST.N0000', 2026, 'Q1')
         assert payload is not None
-        assert gem_calls == ['gemini-2.5-flash-lite', 'gemini-2.5-flash']
-        assert meta['provider'] == 'gemini:gemini-2.5-flash'
+        assert gem_calls == ['gemini-3.1-flash-lite', 'gemini-2.5-flash-lite']
+        assert meta['provider'] == 'gemini:gemini-2.5-flash-lite'
 
     k1_after = next(x for x in list_api_keys_masked() if x['id'] == k1['id'])
     assert k1_after['enabled'] is True
-    assert k1_after['model'] == 'gemini-2.5-flash'
-    assert k1_after['auto_rotated_from'] == 'gemini-2.5-flash-lite'
-    assert k1_after['daily_request_limit'] == 250
+    assert k1_after['model'] == 'gemini-2.5-flash-lite'
+    assert k1_after['auto_rotated_from'] == 'gemini-3.1-flash-lite'
+    assert k1_after['daily_request_limit'] == 1000
 
     record_key_success(k1['id'], tokens_used=50, headers={})
-    memory_db.execute('UPDATE api_key_pool SET requests_today = 251 WHERE id = ?', (k1['id'],))
+    memory_db.execute('UPDATE api_key_pool SET requests_today = 1001 WHERE id = ?', (k1['id'],))
     memory_db.commit()
     record_key_success(k1['id'], tokens_used=50, headers={})
     k1_expanded = next(x for x in list_api_keys_masked() if x['id'] == k1['id'])
-    assert k1_expanded['daily_request_limit'] >= 500
+    assert k1_expanded['daily_request_limit'] >= 1500
 
 
 def test_bulk_enable_and_verify_all_keys_parallel_summary_and_manual_preservation(memory_db):
@@ -733,7 +733,7 @@ def test_bulk_enable_and_verify_all_keys_parallel_summary_and_manual_preservatio
 
         all_after_1 = {x['id']: x for x in list_api_keys_masked()}
         assert all_after_1[k_auto['id']]['enabled'] is True
-        assert all_after_1[k_auto['id']]['model'] == 'gemini-2.5-flash-lite'
+        assert all_after_1[k_auto['id']]['model'] == 'gemini-3.1-flash-lite'
         assert all_after_1[k_auto['id']]['auto_rotated_from'] is None
         assert all_after_1[k_auto['id']]['last_status'] == 'ready'
         assert all_after_1[k_auto['id']]['last_tested_at'] is not None
@@ -789,10 +789,76 @@ def test_next_utc_day_auto_wakeup_quota_disabled_keys_and_preserves_manual(memor
     assert keys[k_auto['id']]['enabled'] is True
     assert keys[k_auto['id']]['last_status'] == 'ready'
     assert keys[k_auto['id']]['last_error'] is None
-    assert keys[k_auto['id']]['model'] == 'gemini-2.5-flash-lite'
+    assert keys[k_auto['id']]['model'] == 'gemini-3.1-flash-lite'
     assert keys[k_auto['id']]['auto_rotated_from'] is None
     assert keys[k_auto['id']]['requests_today'] == 0
 
     assert keys[k_manual['id']]['enabled'] is False
     assert keys[k_manual['id']]['last_status'] == 'disabled'
+
+
+def test_aq_prefix_probe_404_fallback_and_socket_reset_retry(memory_db):
+    from server.extraction.key_pool import detect_provider_from_key, test_api_key
+
+    assert detect_provider_from_key('AQ.Ab8RN6PrefixTest001') == 'gemini'
+    assert detect_provider_from_key('AIzaSyPrefixTest001') == 'gemini'
+
+    k_404 = add_api_key(
+        provider='auto',
+        label='',
+        api_key='AQ.Ab8RN6FallbackTest001',
+    )
+    assert k_404['provider'] == 'gemini'
+    assert k_404['model'] == 'gemini-3.1-flash-lite'
+    assert k_404['label'] == 'Gemini Key #1'
+
+    calls = []
+
+    def fake_post_404_then_ok(url, headers=None, json=None, timeout=20):
+        calls.append(url)
+        r = MagicMock()
+        r.headers = {}
+        if 'gemini-3.1-flash-lite' in url:
+            r.status_code = 404
+            r.json.return_value = {'error': {'message': 'models/gemini-3.1-flash-lite is not found'}}
+            r.text = 'not found'
+            return r
+        r.status_code = 200
+        r.json.return_value = {'usageMetadata': {'totalTokenCount': 6}}
+        return r
+
+    with patch('server.extraction.key_pool.requests.post', side_effect=fake_post_404_then_ok):
+        res = test_api_key(k_404['id'])
+        assert res['ok'] is True
+        assert res['key']['model'] == 'gemini-2.5-flash-lite'
+        assert res['key']['last_status'] == 'ready'
+        assert res['key']['last_error'] is None
+        assert len(calls) == 2
+
+    retry_calls = {'n': 0}
+
+    def fake_post_socket_retry_then_ok(url, headers=None, json=None, timeout=20):
+        retry_calls['n'] += 1
+        if retry_calls['n'] == 1:
+            raise ConnectionResetError(10054, 'An existing connection was forcibly closed by the remote host')
+        r = MagicMock()
+        r.headers = {}
+        r.status_code = 200
+        r.json.return_value = {'usageMetadata': {'totalTokenCount': 4}}
+        return r
+
+    with patch('server.extraction.key_pool.time.sleep'), \
+         patch('server.extraction.key_pool.requests.post', side_effect=fake_post_socket_retry_then_ok):
+        res_retry = test_api_key(k_404['id'])
+        assert res_retry['ok'] is True
+        assert retry_calls['n'] == 2
+
+    def fake_post_persistent_socket_err(url, headers=None, json=None, timeout=20):
+        raise ConnectionResetError(10054, 'An existing connection was forcibly closed by the remote host')
+
+    with patch('server.extraction.key_pool.time.sleep'), \
+         patch('server.extraction.key_pool.requests.post', side_effect=fake_post_persistent_socket_err):
+        res_err = test_api_key(k_404['id'])
+        assert res_err['ok'] is False
+        assert res_err['key']['last_status'] == 'error'
 

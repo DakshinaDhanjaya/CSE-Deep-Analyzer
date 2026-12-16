@@ -60,7 +60,7 @@ TIER3_FIELD_NAMES = (
     'dividends_paid',
 )
 
-GEMINI_MODELS = ('gemini-2.5-flash-lite', 'gemini-2.5-pro')
+GEMINI_MODELS = ('gemini-3.1-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemma-3-27b-it')
 GROQ_MODELS = ('openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b')
 OPENROUTER_MODELS = (
     'openrouter/free',
@@ -708,7 +708,9 @@ def extract_with_tier3_ai(
             used_model = model
             active_prompt = prompt_compact if prov == 'groq' else prompt_large
             with acquire_key_slot(kid, prov):
+                attempted_models = set()
                 for _rot_attempt in range(6):
+                    attempted_models.add(used_model)
                     try:
                         if prov == 'gemini':
                             try:
@@ -796,7 +798,7 @@ def extract_with_tier3_ai(
                                 status_code=rot_sc,
                                 error_msg=str(rot_exc),
                             )
-                            if next_free:
+                            if next_free and next_free not in attempted_models:
                                 used_model = next_free
                                 continue
                         raise
