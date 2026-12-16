@@ -522,3 +522,69 @@ def test_key_deletion_cleanup_and_persistent_error_logs(memory_db):
     assert clr_res.status_code == 200
     assert clr_res.json()['deleted'] >= 1
 
+
+def test_openrouter_deprecated_free_slug_migration_fetch_filter_and_404_fallback(memory_db):
+    from unittest.mock import MagicMock, patch
+    from server.extraction.key_pool import save_ai_control_settings
+    from server.extraction.tier3_ai import Tier3ExtractionPayload, extract_with_tier3_ai
+
+    old_or = add_api_key(
+        provider='openrouter',
+        label='Legacy OpenRouter',
+        api_key='sk-or-v1-test1234',
+        model='meta-llama/llama-3.3-70b-instruct:free',
+        priority=1,
+    )
+    record_key_error(old_or['id'], 404, 'This model is unavailable for free')
+    migrated_or = next(x for x in list_api_keys_masked() if x['id'] == old_or['id'])
+    assert migrated_or['model'] == 'openrouter/free'
+    assert migrated_or['last_status'] == 'ready'
+
+    mock_get = MagicMock()
+    mock_get.status_code = 200
+    mock_get.json.return_value = {
+        'data': [
+            {'id': 'openai/gpt-4o', 'pricing': {'prompt': '0.000005', 'completion': '0.000015'}},
+            {'id': 'google/gemma-4-31b-it:free', 'pricing': {'prompt': '0', 'completion': '0'}},
+            {'id': 'openrouter/free', 'pricing': {'prompt': '0', 'completion': '0'}},
+        ]
+    }
+    with patch('server.extraction.key_pool.requests.get', return_value=mock_get):
+        live = fetch_live_models_for_key(old_or['id'])
+        assert live['ok'] is True
+        assert live['models'][0] == 'openrouter/free'
+        assert 'google/gemma-4-31b-it:free' in live['models']
+        assert 'openai/gpt-4o' not in live['models']
+
+    save_ai_control_settings({'provider_order': ['openrouter', 'groq', 'gemini'], 'smart_vision_routing': False})
+    memory_db.execute(
+        'UPDATE api_key_pool SET model = ? WHERE id = ?',
+        ('some/retired-custom-model:free', old_or['id']),
+    )
+    memory_db.commit()
+
+    fake_ctx = {
+        'pages': [0],
+        'page_texts': {0: 'Revenue 100'},
+        'combined_text': 'Revenue 100',
+        'is_image_only': False,
+        'page_images': {},
+        'located': None,
+    }
+    or_calls = []
+
+    def fake_openai_compat(endpoint, secret, model_name, prompt, extra_headers=None):
+        or_calls.append(model_name)
+        if model_name == 'some/retired-custom-model:free':
+            err = RuntimeError('HTTP 404: This model is unavailable for free')
+            setattr(err, 'status_code', 404)
+            raise err
+        return Tier3ExtractionPayload(reporting_level='Group', unit_multiplier=1000, period_months=3, cf_months=3), 90, {}
+
+    with patch('server.extraction.tier3_ai.select_statement_pages', return_value=fake_ctx), \
+         patch('server.extraction.tier3_ai._call_openai_compat', side_effect=fake_openai_compat):
+        payload, meta = extract_with_tier3_ai('dummy.pdf', 'TEST.N0000', 2026, 'Q1')
+        assert payload is not None
+        assert or_calls == ['some/retired-custom-model:free', 'openrouter/free']
+        assert meta['provider'] == 'openrouter:openrouter/free'
+

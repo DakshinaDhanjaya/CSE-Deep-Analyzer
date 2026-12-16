@@ -14,7 +14,7 @@ from ..services.error_logger import log_system_error
 PROVIDER_DEFAULTS: Dict[str, Dict[str, Any]] = {
     'gemini': {'model': 'gemini-2.5-flash-lite', 'daily_request_limit': 250, 'rpm_limit': 10},
     'groq': {'model': 'openai/gpt-oss-120b', 'daily_request_limit': 1000, 'rpm_limit': 30},
-    'openrouter': {'model': 'google/gemini-2.0-flash-exp:free', 'daily_request_limit': 200, 'rpm_limit': 20},
+    'openrouter': {'model': 'openrouter/free', 'daily_request_limit': 200, 'rpm_limit': 20},
 }
 
 DEPRECATED_MODEL_MAP: Dict[str, str] = {
@@ -26,6 +26,12 @@ DEPRECATED_MODEL_MAP: Dict[str, str] = {
     'gemini-2.0-flash': 'gemini-2.5-flash-lite',
     'gemini-1.5-flash': 'gemini-2.5-flash-lite',
     'llama-3.3-70b-versatile': 'openai/gpt-oss-120b',
+    'meta-llama/llama-3.3-70b-instruct:free': 'openrouter/free',
+    'meta-llama/llama-3.1-8b-instruct:free': 'openrouter/free',
+    'google/gemini-2.0-flash-exp:free': 'openrouter/free',
+    'deepseek/deepseek-r1:free': 'openrouter/free',
+    'qwen/qwen-2.5-72b-instruct:free': 'openrouter/free',
+    'mistralai/mistral-7b-instruct:free': 'openrouter/free',
 }
 
 
@@ -808,13 +814,23 @@ def fetch_live_models_for_key(key_id: int) -> Dict[str, Any]:
             err = f'HTTP {resp.status_code}: {_extract_http_error_message(resp)}'
             return {'ok': False, 'provider': prov, 'models': [], 'error': err}
         raw_data = resp.json().get('data') or []
-        ids = [str(m['id']) for m in raw_data if m.get('id')]
         if prov == 'openrouter':
-            free_ids = sorted([m for m in ids if ':free' in m])
-            other_ids = sorted([m for m in ids if ':free' not in m])
-            ids = free_ids + other_ids
+            free_ids: List[str] = []
+            for m in raw_data:
+                mid = str(m.get('id') or '')
+                if not mid:
+                    continue
+                pricing = m.get('pricing') or {}
+                is_zero_cost = str(pricing.get('prompt')) == '0' and str(pricing.get('completion')) == '0'
+                if mid == 'openrouter/free' or is_zero_cost or ':free' in mid:
+                    free_ids.append(mid)
+            unique_free = sorted(set(free_ids))
+            if 'openrouter/free' in unique_free:
+                ids = ['openrouter/free'] + [m for m in unique_free if m != 'openrouter/free']
+            else:
+                ids = ['openrouter/free'] + unique_free
         else:
-            ids = sorted(set(ids))
+            ids = sorted(set(str(m['id']) for m in raw_data if m.get('id')))
         return {'ok': True, 'provider': prov, 'models': ids}
     except Exception as exc:
         return {'ok': False, 'provider': prov, 'models': [], 'error': str(exc)[:240]}

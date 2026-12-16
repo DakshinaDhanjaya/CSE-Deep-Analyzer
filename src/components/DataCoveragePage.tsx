@@ -30,7 +30,13 @@ import { KpiCard, PageHeader, PageShell, StatusBadge } from './ui/PagePrimitives
 const MODEL_PRESETS: Record<'gemini' | 'groq' | 'openrouter', string[]> = {
   gemini: ['gemini-2.5-flash-lite', 'gemini-2.5-pro'],
   groq: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'],
-  openrouter: ['google/gemini-2.0-flash-exp:free', 'meta-llama/llama-3.3-70b-instruct:free'],
+  openrouter: [
+    'openrouter/free',
+    'google/gemma-4-31b-it:free',
+    'google/gemma-4-26b-a4b-it:free',
+    'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'z-ai/glm-5.3:free',
+  ],
 };
 
 function formatDuration(secs: number | null | undefined): string {

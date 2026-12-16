@@ -61,7 +61,13 @@ TIER3_FIELD_NAMES = (
 
 GEMINI_MODELS = ('gemini-2.5-flash-lite', 'gemini-2.5-pro')
 GROQ_MODELS = ('openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b')
-OPENROUTER_MODELS = ('google/gemini-2.0-flash-exp:free', 'meta-llama/llama-3.3-70b-instruct:free')
+OPENROUTER_MODELS = (
+    'openrouter/free',
+    'google/gemma-4-31b-it:free',
+    'google/gemma-4-26b-a4b-it:free',
+    'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'z-ai/glm-5.3:free',
+)
 
 
 _PLACEHOLDER_STRS = {'', '-', '–', '—', '--', 'nil', 'n/a', 'na', 'none', 'null'}
@@ -726,13 +732,35 @@ def extract_with_tier3_ai(
                     )
                     record_key_success(kid, tokens_used=toks, headers=hdrs)
                 else:
-                    payload, toks, hdrs = _call_openai_compat(
-                        'https://openrouter.ai/api/v1/chat/completions',
-                        secret,
-                        model,
-                        active_prompt,
-                        extra_headers={'HTTP-Referer': 'https://localhost', 'X-Title': 'CSE Analyst Desktop'},
-                    )
+                    or_candidates = [model] + [m for m in OPENROUTER_MODELS if m != model]
+                    last_or_exc: Optional[Exception] = None
+                    for or_idx, or_model in enumerate(or_candidates):
+                        try:
+                            used_model = or_model
+                            payload, toks, hdrs = _call_openai_compat(
+                                'https://openrouter.ai/api/v1/chat/completions',
+                                secret,
+                                or_model,
+                                active_prompt,
+                                extra_headers={'HTTP-Referer': 'https://localhost', 'X-Title': 'CSE Analyst Desktop'},
+                            )
+                            last_or_exc = None
+                            break
+                        except Exception as orexc:
+                            last_or_exc = orexc
+                            or_sc = getattr(orexc, 'status_code', None)
+                            or_low = str(orexc).lower()
+                            is_missing = (
+                                or_sc == 404
+                                or '404' in or_low
+                                or 'unavailable for free' in or_low
+                                or 'no endpoints found' in or_low
+                            )
+                            if is_missing and or_idx + 1 < len(or_candidates):
+                                continue
+                            raise
+                    if last_or_exc is not None:
+                        raise last_or_exc
                     record_key_success(kid, tokens_used=toks, headers=hdrs)
             if delay > 0:
                 time.sleep(delay)
