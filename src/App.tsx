@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   Award,
   BookOpen,
   Briefcase,
   Building2,
+  ChevronLeft,
   Cpu,
   Database,
   Download,
@@ -44,20 +45,75 @@ type NavTab =
 
 type ExplorerTab = 'overview' | 'signal' | 'technical' | 'financials' | 'ingest' | 'valuation';
 
+interface NavEntry {
+  tab: NavTab;
+  symbol?: string;
+  explorerTab?: ExplorerTab;
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [explorerTarget, setExplorerTarget] = useState<{
     symbol?: string;
     tab?: ExplorerTab;
   }>({});
+  const [navHistory, setNavHistory] = useState<NavEntry[]>([]);
   const [theme, toggleTheme] = useTheme();
   const isDark = theme === 'dark';
   const t = getThemeTokens(isDark);
 
+  const navigateTo = useCallback(
+    (next: NavEntry) => {
+      if (
+        next.tab === activeTab &&
+        (next.symbol ?? undefined) === (explorerTarget.symbol ?? undefined) &&
+        (next.explorerTab ?? undefined) === (explorerTarget.tab ?? undefined)
+      ) {
+        return;
+      }
+      setNavHistory((prev) => [
+        ...prev.slice(-49),
+        {
+          tab: activeTab,
+          symbol: explorerTarget.symbol,
+          explorerTab: explorerTarget.tab,
+        },
+      ]);
+      if (next.tab === 'explorer') {
+        setExplorerTarget({ symbol: next.symbol, tab: next.explorerTab ?? 'overview' });
+      }
+      setActiveTab(next.tab);
+    },
+    [activeTab, explorerTarget.symbol, explorerTarget.tab]
+  );
+
   const openExplorer = (symbol?: string, tab: ExplorerTab = 'overview') => {
-    setExplorerTarget({ symbol, tab });
-    setActiveTab('explorer');
+    navigateTo({ tab: 'explorer', symbol, explorerTab: tab });
   };
+
+  const goBack = useCallback(() => {
+    setNavHistory((prev) => {
+      if (prev.length === 0) return prev;
+      const target = prev[prev.length - 1];
+      setActiveTab(target.tab);
+      setExplorerTarget({
+        symbol: target.symbol,
+        tab: target.explorerTab,
+      });
+      return prev.slice(0, -1);
+    });
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        goBack();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [goBack]);
 
   const navItems: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -73,6 +129,14 @@ export default function App() {
     { id: 'methodology', label: 'Methodology', icon: BookOpen },
   ];
 
+  const prevEntry = navHistory.length > 0 ? navHistory[navHistory.length - 1] : null;
+  const prevTabLabel = prevEntry
+    ? navItems.find((n) => n.id === prevEntry.tab)?.label ?? prevEntry.tab
+    : null;
+  const prevTooltip = prevEntry
+    ? `Back to ${prevTabLabel}${prevEntry.symbol ? ` (${prevEntry.symbol})` : ''} · Alt+Left`
+    : 'No previous page';
+
   return (
     <div className={`h-screen overflow-hidden font-sans flex flex-col ${t.pageBg}`}>
       <nav
@@ -83,6 +147,23 @@ export default function App() {
         }`}
       >
         <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={goBack}
+            disabled={!prevEntry}
+            aria-label={prevTooltip}
+            title={prevTooltip}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-medium backdrop-blur-xl backdrop-saturate-150 transition-all duration-200 ease-out active:scale-[0.96]',
+              isDark
+                ? 'bg-white/[0.07] hover:bg-white/[0.13] active:bg-white/[0.09] border border-white/15 hover:border-white/25 text-slate-100 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.32),0_8px_20px_-6px_rgba(0,0,0,0.55)]'
+                : 'bg-slate-900/[0.05] hover:bg-slate-900/[0.10] active:bg-slate-900/[0.08] border border-slate-900/15 hover:border-slate-900/25 text-slate-800 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.8),0_6px_16px_-6px_rgba(15,23,42,0.18)]',
+              !prevEntry && 'opacity-40 pointer-events-none'
+            )}
+          >
+            <ChevronLeft size={14} className="-ml-0.5" />
+            <span>Back</span>
+          </button>
           <div className="p-1.5 rounded-lg bg-blue-600 text-white">
             <LayoutDashboard size={16} />
           </div>
@@ -96,7 +177,7 @@ export default function App() {
             return (
               <button
                 key={item.id}
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => navigateTo({ tab: item.id, symbol: item.id === 'explorer' ? explorerTarget.symbol : undefined, explorerTab: item.id === 'explorer' ? explorerTarget.tab : undefined })}
                 className={cn(
                   'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-colors shrink-0 whitespace-nowrap',
                   activeTab === item.id
@@ -133,14 +214,15 @@ export default function App() {
             {activeTab === 'dashboard' && (
               <Dashboard
                 onExplore={(sym) => openExplorer(sym, 'overview')}
-                onOpenOptimizer={() => setActiveTab('optimizer')}
+                onOpenOptimizer={() => navigateTo({ tab: 'optimizer' })}
               />
             )}
             {activeTab === 'explorer' && (
               <CompanyExplorer
                 initialSymbol={explorerTarget.symbol}
                 initialTab={explorerTarget.tab}
-                onOpenMethodology={() => setActiveTab('methodology')}
+                onOpenMethodology={() => navigateTo({ tab: 'methodology' })}
+                onSymbolChange={(sym, tab) => openExplorer(sym, tab)}
               />
             )}
             {activeTab === 'recommendations' && (

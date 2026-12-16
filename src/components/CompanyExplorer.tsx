@@ -42,12 +42,14 @@ interface CompanyExplorerProps {
   initialSymbol?: string | null;
   initialTab?: ExplorerTab;
   onOpenMethodology?: () => void;
+  onSymbolChange?: (symbol: string, tab: ExplorerTab) => void;
 }
 
 export default function CompanyExplorer({
   initialSymbol,
   initialTab = 'overview',
   onOpenMethodology,
+  onSymbolChange,
 }: CompanyExplorerProps) {
   const [companies, setCompanies] = useState<Company[]>([]);
   const t = useThemeTokens();
@@ -154,9 +156,12 @@ export default function CompanyExplorer({
     }
   };
 
-  const selectCompany = async (symbol: string, targetTab: ExplorerTab = 'overview') => {
+  const selectCompany = async (symbol: string, targetTab: ExplorerTab = 'overview', notifyParent: boolean = false) => {
     if (!symbol.trim()) return;
     const cleanSymbol = symbol.trim().toUpperCase();
+    if (notifyParent && onSymbolChange) {
+      onSymbolChange(cleanSymbol, targetTab);
+    }
     setSelectedSymbol(cleanSymbol);
     setSearch(cleanSymbol);
     setLoading(true);
@@ -425,7 +430,7 @@ export default function CompanyExplorer({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') selectCompany(search);
+              if (e.key === 'Enter') selectCompany(search, activeTab, true);
             }}
             className={`flex-1 bg-transparent border-none outline-none text-sm font-mono ${t.textPrimary} ${
               t.isDark ? 'placeholder:text-slate-500' : 'placeholder:text-slate-400'
@@ -437,7 +442,7 @@ export default function CompanyExplorer({
             {filtered.map((c) => (
               <button
                 key={c.symbol}
-                onClick={() => selectCompany(c.symbol)}
+                onClick={() => selectCompany(c.symbol, activeTab, true)}
                 className={`w-full text-left px-3 py-2 ${t.tableRowHover} transition-colors flex justify-between items-center`}
               >
                 <div>
