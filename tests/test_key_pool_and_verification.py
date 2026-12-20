@@ -20,6 +20,10 @@ from server.services.tier3_backfill import get_verification_summary
 
 @pytest.fixture()
 def memory_db():
+    from server.extraction import key_pool as _kp
+    _kp._in_use_key_ids.clear()
+    _kp._last_key_request_mono.clear()
+    _kp._rr_cursor = 0
     db = create_database(':memory:')
     set_db_for_tests(db)
     try:
@@ -1048,4 +1052,92 @@ def test_verify_unit_mult_1_no_symbol_nameerror_and_reconcile_ytd_and_liabilitie
     assert saved.revenue == 105.0
     assert saved.net_profit == 21.0
     assert saved.current_liabilities == 400.0
+
+
+def test_delete_in_use_key_does_not_block_or_crash_worker(memory_db):
+    import threading
+    from fastapi.testclient import TestClient
+    from server.app import create_app
+    from server.extraction.key_pool import acquire_key_slot
+
+    k = add_api_key(provider='openrouter', label='OR InUse', api_key='sk-or-v1-inusetest0001')
+    entered = threading.Event()
+    release = threading.Event()
+    worker_err = []
+
+    def fake_worker():
+        try:
+            with acquire_key_slot(k['id'], 'openrouter'):
+                entered.set()
+                release.wait(timeout=5)
+                record_key_success(k['id'], tokens_used=42)
+                record_key_error(k['id'], 500, 'late failure after delete')
+        except Exception as exc:
+            worker_err.append(exc)
+
+    t = threading.Thread(target=fake_worker)
+    t.start()
+    try:
+        assert entered.wait(timeout=5)
+        client = TestClient(create_app())
+        g = client.get('/api/extraction/ai-keys')
+        assert g.status_code == 200
+        d = client.delete(f"/api/ai/keys/{k['id']}")
+        assert d.status_code == 200
+        assert d.json() == {'deleted': True}
+    finally:
+        release.set()
+        t.join(timeout=5)
+    assert worker_err == []
+    assert memory_db.execute('SELECT COUNT(*) FROM api_key_pool WHERE id = ?', (k['id'],)).fetchone()[0] == 0
+
+
+def test_extract_json_hardened_and_openrouter_non_json_failover(memory_db):
+    from server.extraction.key_pool import save_ai_control_settings
+    from server.extraction.tier3_ai import Tier3ExtractionPayload, extract_with_tier3_ai
+
+    raw_think_prose = (
+        '<think>Let me analyze this {not: json} table carefully</think>\n'
+        'Here is the extracted result:\n'
+        '```json\n'
+        '{"reporting_level": "Group", "unit_multiplier": 1000}\n'
+        '```\n'
+        'Note: {ignored trailing brace}'
+    )
+    assert _extract_json_object(raw_think_prose) == {'reporting_level': 'Group', 'unit_multiplier': 1000}
+
+    k_or = add_api_key(provider='openrouter', label='OR Free #1', api_key='sk-or-v1-nonjson0001', priority=1)
+    k_gem = add_api_key(provider='gemini', label='Gem Backup #1', api_key='AIzaSyBackupNonJson0002', priority=1)
+    save_ai_control_settings({'provider_order': ['openrouter', 'gemini'], 'smart_vision_routing': True, 'request_delay_sec': 0.0})
+
+    fake_ctx = {
+        'pages': [0],
+        'page_texts': {0: 'Revenue 100'},
+        'combined_text': 'Revenue 100',
+        'is_image_only': False,
+        'page_images': {},
+        'located': None,
+    }
+
+    def fake_or_non_json(endpoint, secret, model_name, prompt, extra_headers=None):
+        raise ValueError('openrouter/free returned non-JSON output')
+
+    def fake_gem_ok(secret, model_name, prompt, page_images=None):
+        return (
+            Tier3ExtractionPayload(reporting_level='Group', unit_multiplier=1000, period_months=3, cf_months=3),
+            90,
+            {},
+        )
+
+    with patch('server.extraction.tier3_ai.select_statement_pages', return_value=fake_ctx), \
+         patch('server.extraction.tier3_ai._call_openai_compat', side_effect=fake_or_non_json), \
+         patch('server.extraction.tier3_ai._call_gemini', side_effect=fake_gem_ok):
+        payload, meta = extract_with_tier3_ai('dummy.pdf', 'TEST.N0000', 2026, 'Q1')
+        assert payload is not None
+        assert meta['key_id'] == k_gem['id']
+
+    or_after = next(x for x in list_api_keys_masked() if x['id'] == k_or['id'])
+    assert or_after['enabled'] is True
+    assert or_after['last_status'] == 'rate_limited'
+    assert or_after['cooldown_until'] is not None
 

@@ -522,6 +522,8 @@ def reenable_quota_exhausted_keys() -> int:
 def delete_api_key(key_id: int) -> bool:
     global _rr_cursor
     db = get_db()
+    with _in_use_guard:
+        _last_key_request_mono.pop(key_id, None)
     with _pool_lock:
         with transaction(db):
             cur = db.execute('DELETE FROM api_key_pool WHERE id = ?', (key_id,))
@@ -751,6 +753,8 @@ def record_key_success(
     headers: Optional[Dict[str, Any]] = None,
 ) -> None:
     db = get_db()
+    if db.execute('SELECT 1 FROM api_key_pool WHERE id = ?', (key_id,)).fetchone() is None:
+        return
     now_iso = _now_iso()
     today = _utc_today()
     hdrs = headers or {}
@@ -938,7 +942,9 @@ def record_key_error(
     low = (error_msg or '').lower()
     hdrs = headers or {}
     key_row = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
-    enabled_val = int(key_row['enabled']) if key_row is not None else 1
+    if key_row is None:
+        return
+    enabled_val = int(key_row['enabled'])
     stored_error = error_msg[:240]
 
     if status_code in (401, 403) or 'api_key_invalid' in low or 'invalid api key' in low or 'unauthorized' in low:
@@ -957,11 +963,13 @@ def record_key_error(
     elif status_code == 413 or '413' in low or 'too large' in low or 'payload too large' in low:
         new_status = 'ready'
         cooldown_until = None
+    elif 'non-json' in low or 'returned non-json' in low:
+        new_status = 'rate_limited'
+        cooldown_until = (now + timedelta(seconds=10)).isoformat().replace('+00:00', 'Z')
     elif (
         status_code == 400
         or 'json_validate_failed' in low
         or 'failed_generation' in low
-        or 'non-json' in low
         or 'validationerror' in low
         or 'validation error' in low
     ):

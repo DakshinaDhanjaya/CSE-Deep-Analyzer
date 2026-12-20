@@ -539,24 +539,66 @@ def _build_extraction_prompt(
 
 def _extract_json_object(raw_text: str) -> Optional[Dict[str, Any]]:
     txt = (raw_text or '').strip()
+    if not txt:
+        return None
+    # Strip complete <think>...</think> blocks
     txt = re.sub(r'<think>.*?</think>', '', txt, flags=re.S | re.I).strip()
-    txt = re.sub(r'^```(?:json)?\s*', '', txt, flags=re.I)
-    txt = re.sub(r'\s*```$', '', txt)
-    fence = re.search(r'```(?:json)?\s*(\{.*?\})\s*```', txt, flags=re.S | re.I)
+    # If an unclosed <think> tag precedes a JSON fence or object, drop the prefix
+    if '<think>' in txt.lower():
+        after_think = re.sub(r'^.*?<think>.*?(?=```|\{)', '', txt, count=1, flags=re.S | re.I).strip()
+        if after_think:
+            txt = after_think
+    # Prefer fenced ```json ... ``` blocks first
+    fence = re.search(r'```(?:json)?\s*(\{.*\})\s*```', txt, flags=re.S | re.I)
     if fence:
-        txt = fence.group(1).strip()
+        try:
+            obj = json.loads(fence.group(1).strip())
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            pass
+    txt = re.sub(r'^```(?:json)?\s*', '', txt, flags=re.I)
+    txt = re.sub(r'\s*```$', '', txt).strip()
     try:
         obj = json.loads(txt)
-        return obj if isinstance(obj, dict) else None
+        if isinstance(obj, dict):
+            return obj
     except Exception:
-        m = re.search(r'\{.*\}', txt, flags=re.S)
-        if not m:
-            return None
-        try:
-            obj = json.loads(m.group(0))
-            return obj if isinstance(obj, dict) else None
-        except Exception:
-            return None
+        pass
+
+    # Balanced-brace scan for the outermost valid JSON object
+    n = len(txt)
+    for start in range(n):
+        if txt[start] != '{':
+            continue
+        depth = 0
+        in_str = False
+        esc = False
+        for end in range(start, n):
+            ch = txt[end]
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == '\\':
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+                continue
+            if ch == '"':
+                in_str = True
+            elif ch == '{':
+                depth += 1
+            elif ch == '}':
+                depth -= 1
+                if depth == 0:
+                    candidate = txt[start : end + 1]
+                    try:
+                        obj = json.loads(candidate)
+                        if isinstance(obj, dict):
+                            return obj
+                    except Exception:
+                        break
+    return None
 
 
 def _call_gemini(
@@ -591,7 +633,7 @@ def _call_gemini(
                 'contents': [{'parts': parts}],
                 'generationConfig': gen_cfg,
             },
-            timeout=60,
+            timeout=(10, 45),
         )
         if resp.status_code == 400:
             gen_cfg_fallback = {k: v for k, v in gen_cfg.items() if k != 'responseMimeType'}
@@ -602,7 +644,7 @@ def _call_gemini(
                     'contents': [{'parts': parts}],
                     'generationConfig': gen_cfg_fallback,
                 },
-                timeout=60,
+                timeout=(10, 45),
             )
         if resp.status_code == 404 and idx + 1 < len(candidate_models):
             continue
@@ -657,7 +699,7 @@ def _call_openai_compat(
     low_m = model_name.lower()
     if 'groq.com' in endpoint and ('gpt-oss' in low_m or 'qwen' in low_m):
         body['reasoning_effort'] = 'low'
-    resp = requests.post(endpoint, headers=headers, json=body, timeout=45)
+    resp = requests.post(endpoint, headers=headers, json=body, timeout=(10, 45))
     resp_headers = dict(resp.headers)
     if resp.status_code >= 400:
         err = RuntimeError(f'HTTP {resp.status_code}: {resp.text[:240]}')
@@ -666,7 +708,9 @@ def _call_openai_compat(
         raise err
     j = resp.json()
     toks = int((j.get('usage') or {}).get('total_tokens') or 0)
-    content = j['choices'][0]['message']['content']
+    choices = j.get('choices') or []
+    msg_obj = (choices[0].get('message') or {}) if choices else {}
+    content = str(msg_obj.get('content') or '')
     data = _extract_json_object(content)
     if not data:
         raise ValueError(f'{model_name} returned non-JSON output')
