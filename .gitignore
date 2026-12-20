@@ -17,3 +17,7 @@ __pycache__/
 .pytest_cache/
 /*.csv
 cse-recommendations-*.csv
+cloud-web/node_modules/
+cloud-web/dist/
+cloud-web/.env
+cloud-web/.env.local
