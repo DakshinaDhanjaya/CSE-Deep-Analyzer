@@ -311,26 +311,108 @@ async def save_financials(body: Dict[str, Any]):
         period=period,
     )
 
+    existing_for_merge = None
+    if body.get('_id'):
+        existing_for_merge = get_report_by_id(str(body['_id']))
+    if existing_for_merge is None:
+        for r in list_reports_by_symbol(symbol):
+            if r.fiscal_year == fiscal_year and r.period == period and r.level == level:
+                existing_for_merge = r
+                break
+
+    existing_dict = existing_for_merge.model_dump() if existing_for_merge is not None else {}
+    preserved_extended = {
+        k: existing_dict.get(k)
+        for k in (
+            'dividends_per_share', 'shares_outstanding', 'eps_diluted',
+            'npl_ratio', 'capital_adequacy_ratio', 'cost_of_sales',
+            'income_tax_expense', 'finance_income', 'equity_attributable_to_parent',
+            'non_controlling_interest', 'stated_capital', 'short_term_debt',
+            'lease_liabilities', 'total_debt', 'depreciation_amortization',
+            'fair_value_gains', 'inventories', 'trade_receivables',
+            'dividends_paid', 'impairment_charges',
+        )
+        if existing_for_merge is not None
+    }
+    optional_body_keys = {
+        'dividends_per_share': ('dividends_per_share', 'dps'),
+        'shares_outstanding': ('shares_outstanding',),
+        'eps_diluted': ('eps_diluted',),
+        'npl_ratio': ('npl_ratio',),
+        'capital_adequacy_ratio': ('capital_adequacy_ratio',),
+        'cost_of_sales': ('cost_of_sales',),
+        'income_tax_expense': ('income_tax_expense',),
+        'finance_income': ('finance_income',),
+        'equity_attributable_to_parent': ('equity_attributable_to_parent',),
+        'non_controlling_interest': ('non_controlling_interest',),
+        'stated_capital': ('stated_capital',),
+        'short_term_debt': ('short_term_debt',),
+        'lease_liabilities': ('lease_liabilities',),
+        'total_debt': ('total_debt',),
+        'depreciation_amortization': ('depreciation_amortization',),
+        'fair_value_gains': ('fair_value_gains',),
+        'inventories': ('inventories',),
+        'trade_receivables': ('trade_receivables',),
+        'dividends_paid': ('dividends_paid',),
+        'impairment_charges': ('impairment_charges',),
+    }
+    for col, aliases in optional_body_keys.items():
+        for alias in aliases:
+            if alias in body:
+                preserved_extended[col] = _num_or_none(body.get(alias))
+                break
+
+    merged_scaled = dict(scaled)
+    if existing_for_merge is not None:
+        monetary_aliases = {
+            'revenue': ('total_revenue', 'revenue'),
+            'net_profit': ('net_profit',),
+            'total_assets': ('total_assets',),
+            'total_liabilities': ('total_liabilities',),
+            'total_equity': ('total_equity',),
+            'operating_cash_flow': ('operating_cash_flow',),
+            'cash_at_end': ('cash_at_end',),
+            'current_assets': ('total_current_assets', 'current_assets'),
+            'current_liabilities': ('total_current_liabilities', 'current_liabilities'),
+            'non_current_liabilities': ('total_non_current_liabilities', 'non_current_liabilities'),
+            'long_term_debt': ('long_term_debt', 'total_non_current_liabilities'),
+            'interest_expense': ('interest_expense',),
+            'ebit': ('ebit', 'results_from_operating_activities'),
+            'retained_earnings': ('retained_earnings',),
+            'gross_profit': ('gross_profit', 'cost_of_sales'),
+            'profit_attributable_to_parent': ('profit_attributable_to_parent',),
+            'results_from_operating_activities': ('results_from_operating_activities',),
+            'profit_before_tax': ('profit_before_tax',),
+            'investing_cash_flow': ('investing_cash_flow',),
+            'financing_cash_flow': ('financing_cash_flow',),
+            'capex': ('capex',),
+            'free_cash_flow': ('free_cash_flow',),
+            'net_interest_income': ('net_interest_income',),
+        }
+        for col, aliases in monetary_aliases.items():
+            if not any(a in body for a in aliases) and existing_dict.get(col) is not None:
+                merged_scaled[col] = existing_dict.get(col)
+
+    next_ext_status = 'auto_verified' if status == 'valid' else 'needs_review'
+
     data, updated = upsert_report(
         {
             'symbol': symbol,
             'fiscal_year': fiscal_year,
             'period': period,
             'level': level,
-            **scaled,
-            'eps': eps,
-            'dividends_per_share': _num_or_none(body.get('dividends_per_share') if body.get('dividends_per_share') is not None else body.get('dps')),
-            'shares_outstanding': shares_out,
-            'eps_diluted': _num_or_none(body.get('eps_diluted')),
-            'npl_ratio': _num_or_none(body.get('npl_ratio')),
-            'capital_adequacy_ratio': _num_or_none(body.get('capital_adequacy_ratio')),
+            **merged_scaled,
+            **preserved_extended,
+            'eps': eps if ('eps_basic' in body or 'eps' in body) else existing_dict.get('eps'),
             'status': status,
+            'extraction_status': next_ext_status,
             'units_multiplier': units_multiplier,
             'units_source': units_source,
             'unit_check_json': json.dumps(unit_check.model_dump()),
             'original_values_json': json.dumps(original_snapshot),
             'needs_unit_confirmation': 0,
-        }
+        },
+        force_overwrite=True,
     )
 
     recompute_sector_benchmarks()

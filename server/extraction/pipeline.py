@@ -1,10 +1,13 @@
 import json
+import logging
 import os
 import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 import pymupdf
+
+logger = logging.getLogger(__name__)
 from ..db.companies import list_related_share_classes, set_company_fiscal_year_end_month
 from ..db.label_review import get_active_learned_aliases_for_context, increment_layout_reuse, upsert_layout_memory
 from ..db.prices import get_latest_price
@@ -1521,7 +1524,38 @@ def extract_and_save_pdf(
         latest_prices_by_symbol=latest_prices,
     )
     saved_report: Optional[ReportRecord] = None
-    if res.report_payload is not None:
+    if res.report_payload is None:
+        stub_fy = res.fiscal_year or fiscal_year_hint
+        stub_period = res.period or period_hint or 'Annual'
+        if stub_period not in ('Annual', 'Q1', 'Q2', 'Q3', 'Q4'):
+            stub_period = 'Annual'
+        if stub_fy is not None and int(stub_fy) > 0:
+            stub_checks = [i.model_dump(exclude_none=True) for i in (res.validation_issues or [])]
+            if not any(c.get('severity') == 'error' for c in stub_checks):
+                stub_checks.append({
+                    'code': 'statement_not_found',
+                    'severity': 'error',
+                    'message': 'Deterministic extraction produced no report payload; queued for Tier-3 AI recovery.',
+                })
+            stub_payload: Dict[str, Any] = {
+                'symbol': company.symbol,
+                'fiscal_year': int(stub_fy),
+                'period': str(stub_period),
+                'level': 'Group',
+                'status': 'needs_review',
+                'units_multiplier': int(res.unit_multiplier or 1),
+                'units_source': 'extracted',
+                'needs_unit_confirmation': 0,
+                'extraction_status': 'needs_review',
+                'extraction_checks_json': json.dumps(stub_checks),
+                'profile_used': res.profile_used or 'stub_fallback',
+                'pdf_path': pdf_path,
+                'period_end_date': res.period_end_date,
+                'months_covered': res.months_covered,
+                'fiscal_year_end_month': res.fiscal_year_end_month or company.fiscal_year_end_month,
+            }
+            saved_report, _ = upsert_report(stub_payload)
+    else:
         is_annual = (period_hint or '').strip().lower() == 'annual'
         if res.fiscal_year_end_month is not None and (
             company.fiscal_year_end_month is None
@@ -1603,6 +1637,11 @@ def extract_and_save_pdf(
                     saved_report = b_rep
                     res.extraction_status = b_status
                     res.validation_issues = b_issues
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                'Legacy Gemini fallback failed for %s (%s): %s',
+                company.symbol,
+                pdf_path,
+                exc,
+            )
     return res, saved_report

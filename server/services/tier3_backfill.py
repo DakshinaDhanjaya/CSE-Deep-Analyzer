@@ -1,8 +1,10 @@
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait as wait_futures
 import json
+import os
 import threading
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 from ..db.companies import list_companies
 from ..db.connection import get_db, transaction
@@ -227,6 +229,7 @@ def _classify_report_row(r: Any) -> Dict[str, Any]:
         'period_end_date': r['period_end_date'],
         'fiscal_year_end_month': r['fiscal_year_end_month'],
         'extraction_status': r['extraction_status'],
+        'units_source': r['units_source'] if 'units_source' in r.keys() else None,
         'bucket': bucket,
         'core_fields_count': core_count,
         'extraction_method': method,
@@ -243,26 +246,80 @@ def _load_deduplicated_classified_reports() -> List[Dict[str, Any]]:
     rows = db.execute(
         """
         SELECT id, symbol, fiscal_year, period, level, pdf_path, period_end_date,
-               fiscal_year_end_month, extraction_status, extraction_checks_json,
+               fiscal_year_end_month, extraction_status, units_source, extraction_checks_json,
                revenue, net_interest_income, ebit, net_profit, eps,
                total_assets, total_equity, total_liabilities, operating_cash_flow,
                free_cash_flow, total_debt
         FROM reports
         ORDER BY
-          CASE WHEN extraction_status = 'auto_verified' THEN 0 ELSE 1 END ASC,
+          CASE WHEN units_source = 'manual' THEN 0
+               WHEN extraction_status = 'auto_verified' THEN 1
+               ELSE 2 END ASC,
           CASE WHEN level = 'Group' THEN 0 ELSE 1 END ASC,
           fiscal_year DESC
         """
     ).fetchall()
-    seen_keys: set[str] = set()
+    seen_keys: set[tuple[str, int, str]] = set()
     out: List[Dict[str, Any]] = []
     for r in rows:
-        dedup_key = r['pdf_path'] if r['pdf_path'] else r['id']
+        dedup_key = (str(r['symbol']), int(r['fiscal_year']), str(r['period']))
         if dedup_key in seen_keys:
             continue
         seen_keys.add(dedup_key)
         out.append(_classify_report_row(r))
     return out
+
+
+def _compute_pipeline_reconciliation() -> Dict[str, int]:
+    db = get_db()
+    pdf_dir = Path.cwd() / 'data' / 'pdfs'
+    disk_pdfs = 0
+    if pdf_dir.exists():
+        for _root, _dirs, files in os.walk(pdf_dir):
+            for fn in files:
+                if fn.lower().endswith('.pdf'):
+                    disk_pdfs += 1
+    tracked = 0
+    unlinked = 0
+    try:
+        tracked = int(db.execute('SELECT COUNT(*) FROM downloaded_files').fetchone()[0] or 0)
+        rep_paths = {
+            str(Path(r[0]).resolve()).lower()
+            for r in db.execute("SELECT DISTINCT pdf_path FROM reports WHERE pdf_path IS NOT NULL AND TRIM(pdf_path) != ''").fetchall()
+        }
+        dl_paths = [
+            str(Path(r[0]).resolve()).lower()
+            for r in db.execute("SELECT local_path FROM downloaded_files WHERE local_path IS NOT NULL AND TRIM(local_path) != ''").fetchall()
+        ]
+        unlinked = sum(1 for p in dl_paths if p not in rep_paths)
+    except Exception:
+        pass
+    linked_reports = int(db.execute('SELECT COUNT(*) FROM reports').fetchone()[0] or 0)
+    dual_class_siblings = 0
+    try:
+        dual_class_siblings = int(
+            db.execute(
+                """
+                SELECT COUNT(*) FROM (
+                    SELECT pdf_path, COUNT(*) AS cnt
+                    FROM reports
+                    WHERE pdf_path IS NOT NULL AND TRIM(pdf_path) != ''
+                    GROUP BY pdf_path
+                    HAVING cnt > 1
+                )
+                """
+            ).fetchone()[0]
+            or 0
+        )
+    except Exception:
+        pass
+    return {
+        'disk_pdfs': disk_pdfs,
+        'tracked_downloaded_files': tracked,
+        'linked_reports': linked_reports,
+        'unlinked_pdfs': unlinked,
+        'dual_class_sibling_rows': dual_class_siblings,
+    }
 
 
 def get_verification_summary() -> Dict[str, Any]:
@@ -277,13 +334,36 @@ def get_verification_summary() -> Dict[str, Any]:
         m = x['extraction_method']
         comp_methods[m] = comp_methods.get(m, 0) + 1
 
-    part_missing_1_2 = sum(1 for x in part if x['core_fields_count'] >= 6)
-    part_math_unit = sum(1 for x in part if 'alias_not_found' not in x['error_codes'])
+    # Mutually exclusive partial buckets:
+    # 1. math_or_unit_only (no alias_not_found error)
+    # 2. missing_1_2_fields (core_fields_count >= 6 and not math_or_unit_only)
+    # 3. other_partial (everything else in partial)
+    part_math_unit = 0
+    part_missing_1_2 = 0
+    part_other = 0
+    for x in part:
+        if 'alias_not_found' not in x['error_codes']:
+            part_math_unit += 1
+        elif x['core_fields_count'] >= 6:
+            part_missing_1_2 += 1
+        else:
+            part_other += 1
 
-    unv_stmt = sum(1 for x in unv if 'statement_not_found' in x['error_codes'])
-    unv_scan = sum(1 for x in unv if 'scanned_pdf_unsupported' in x['error_codes'])
-    unv_gate = sum(1 for x in unv if x['ai_gate_reason'])
-    unv_other = max(0, len(unv) - unv_stmt - unv_scan)
+    # Mutually exclusive unverified buckets with deterministic priority:
+    # scanned -> statement_not_found -> ai_gate_failed -> other
+    unv_scan = 0
+    unv_stmt = 0
+    unv_gate = 0
+    unv_other = 0
+    for x in unv:
+        if 'scanned_pdf_unsupported' in x['error_codes']:
+            unv_scan += 1
+        elif 'statement_not_found' in x['error_codes']:
+            unv_stmt += 1
+        elif x['ai_gate_reason']:
+            unv_gate += 1
+        else:
+            unv_other += 1
 
     target_80 = max(0, int(round(total * 0.80)) - len(comp))
     return {
@@ -300,6 +380,7 @@ def get_verification_summary() -> Dict[str, Any]:
             'pct': round((len(part) / total) * 100.0, 1) if total else 0.0,
             'missing_1_2_fields': part_missing_1_2,
             'math_or_unit_only': part_math_unit,
+            'other_partial': part_other,
         },
         'unverified': {
             'count': len(unv),
@@ -309,6 +390,7 @@ def get_verification_summary() -> Dict[str, Any]:
             'ai_gate_failed': unv_gate,
             'other': unv_other,
         },
+        'reconciliation': _compute_pipeline_reconciliation(),
     }
 
 
@@ -416,7 +498,12 @@ def select_priority_needs_review_candidates(
     symbol: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     items = _load_deduplicated_classified_reports()
-    nr = [x for x in items if x['extraction_status'] == 'needs_review' and x['pdf_path']]
+    nr = [
+        x for x in items
+        if x['extraction_status'] == 'needs_review'
+        and x['pdf_path']
+        and (x.get('units_source') or '').lower() != 'manual'
+    ]
     if not retry_failed:
         nr = [x for x in nr if 'tier3_attempted:' not in (x.get('extraction_checks_json') or '')]
 

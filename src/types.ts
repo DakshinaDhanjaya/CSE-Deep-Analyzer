@@ -627,6 +627,7 @@ export interface VerificationSummary {
     pct: number;
     missing_1_2_fields: number;
     math_or_unit_only: number;
+    other_partial?: number;
   };
   unverified: {
     count: number;
@@ -635,6 +636,13 @@ export interface VerificationSummary {
     scanned: number;
     ai_gate_failed: number;
     other: number;
+  };
+  reconciliation?: {
+    disk_pdfs: number;
+    tracked_downloaded_files: number;
+    linked_reports: number;
+    unlinked_pdfs: number;
+    dual_class_sibling_rows: number;
   };
 }
 

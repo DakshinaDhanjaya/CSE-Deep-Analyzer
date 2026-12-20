@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from ..db.connection import get_db
 from ..db.prices import get_latest_price
+from ..db.provenance import replace_report_provenance
 from ..db.reports import list_reports_by_symbol, supersede_stale_sibling_reports, upsert_report
 from ..models import CompanyRecord
 from .aliases import select_profile_for_sector
@@ -405,6 +406,7 @@ def verify_and_persist_tier3(
     stored_reports = list_reports_by_symbol(company.symbol)
 
     derived_component = False
+    derived_notes: List[Tuple[str, str]] = []
     ta_v = scaled_vals.get('total_assets')
     te_v = scaled_vals.get('total_equity')
     tl_v = scaled_vals.get('total_liabilities')
@@ -415,6 +417,7 @@ def verify_and_persist_tier3(
             derived_cl = tl_v - ncl_v
             scaled_vals['current_liabilities'] = derived_cl
             derived_component = True
+            derived_notes.append(('derived_component', f'current_liabilities derived as total_liabilities - non_current_liabilities ({derived_cl:,.2f})'))
             provenance[f'{lvl_prefix}.current_liabilities'] = ValueProvenance(
                 field_name='current_liabilities',
                 pdf_path=pdf_path,
@@ -435,6 +438,7 @@ def verify_and_persist_tier3(
             derived_ncl = tl_v - cl_v
             scaled_vals['non_current_liabilities'] = derived_ncl
             derived_component = True
+            derived_notes.append(('derived_component', f'non_current_liabilities derived as total_liabilities - current_liabilities ({derived_ncl:,.2f})'))
             provenance[f'{lvl_prefix}.non_current_liabilities'] = ValueProvenance(
                 field_name='non_current_liabilities',
                 pdf_path=pdf_path,
@@ -481,6 +485,7 @@ def verify_and_persist_tier3(
                         scaled_vals[fkey] = standalone_val
                         if fkey == 'net_profit':
                             scaled_vals['profit_for_period'] = standalone_val
+                        derived_notes.append(('ytd_minus_prior_quarters', f'{fkey} adjusted from cumulative YTD ({ext_val:,.2f}) minus prior quarters ({prior_sum:,.2f}) = {standalone_val:,.2f}'))
                         provenance[f'{lvl_prefix}.{fkey}'] = ValueProvenance(
                             field_name=fkey,
                             pdf_path=pdf_path,
@@ -531,6 +536,14 @@ def verify_and_persist_tier3(
             message=f'extraction_method=ai_math_verified;provider={provider}',
         )
     )
+    for note_code, note_msg in derived_notes:
+        issues.append(
+            ValidationIssue(
+                code=note_code,
+                severity='warning',
+                message=note_msg,
+            )
+        )
     capex_v = scaled_vals.get('capex')
     ocf_v = scaled_vals.get('operating_cash_flow')
     fcf_v = (ocf_v - abs(capex_v)) if (ocf_v is not None and capex_v is not None) else None
@@ -600,6 +613,10 @@ def verify_and_persist_tier3(
         'shares_outstanding': company.quantity_issued,
     }
     saved, _ = upsert_report(report_payload)
+    try:
+        replace_report_provenance(saved.id, [pv.model_dump() for pv in provenance.values()])
+    except Exception:
+        pass
     supersede_stale_sibling_reports(
         keep_report_id=saved.id,
         symbol=company.symbol,

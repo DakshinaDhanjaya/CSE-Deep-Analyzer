@@ -648,6 +648,7 @@ async def process_download_job(
     *,
     downloader_fn: Optional[PdfDownloader] = None,
     gemini_fallback: bool = False,
+    reextract: bool = False,
 ) -> DownloadJobRecord:
     eff_throttle = max(MIN_THROTTLE_MS, (get_download_job(job_id).throttle_ms if get_download_job(job_id) else MIN_THROTTLE_MS))
     update_download_job_status(job_id, 'running')
@@ -712,20 +713,38 @@ async def process_download_job(
                 if job.mode == 'download_and_extract':
                     comp = get_company_by_symbol(item.symbol)
                     if comp is not None:
-                        update_download_item(item.id, status='extracting')
-                        prices = get_prices_by_symbol(item.symbol, 120)
-                        ext_res, _ = await asyncio.to_thread(
-                            extract_and_save_pdf,
-                            existing_path,
-                            company=comp,
-                            prices=prices,
-                            fiscal_year_hint=item.fiscal_year,
-                            period_hint='Annual' if item.report_type == 'Annual' else item.fiscal_period,
-                            recompute=False,
-                            gemini_fallback=gemini_fallback,
-                        )
-                        ext_status = ext_res.extraction_status
-                        extracted_any = True
+                        skip_extract = False
+                        if not reextract:
+                            existing_sym_reports = list_reports_by_symbol(item.symbol)
+                            norm_existing_path = str(Path(existing_path).resolve()).lower()
+                            target_period = 'Annual' if item.report_type == 'Annual' else item.fiscal_period
+                            for er in existing_sym_reports:
+                                same_pdf = bool(er.pdf_path and str(Path(er.pdf_path).resolve()).lower() == norm_existing_path)
+                                same_period = (
+                                    item.fiscal_year is not None
+                                    and target_period is not None
+                                    and er.fiscal_year == item.fiscal_year
+                                    and er.period == target_period
+                                )
+                                if (same_pdf or same_period) and (er.units_source == 'manual' or er.extraction_status == 'auto_verified'):
+                                    ext_status = er.extraction_status
+                                    skip_extract = True
+                                    break
+                        if not skip_extract:
+                            update_download_item(item.id, status='extracting')
+                            prices = get_prices_by_symbol(item.symbol, 120)
+                            ext_res, _ = await asyncio.to_thread(
+                                extract_and_save_pdf,
+                                existing_path,
+                                company=comp,
+                                prices=prices,
+                                fiscal_year_hint=item.fiscal_year,
+                                period_hint='Annual' if item.report_type == 'Annual' else item.fiscal_period,
+                                recompute=False,
+                                gemini_fallback=gemini_fallback,
+                            )
+                            ext_status = ext_res.extraction_status
+                            extracted_any = True
 
                 update_download_item(
                     item.id,

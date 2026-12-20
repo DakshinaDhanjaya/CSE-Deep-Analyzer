@@ -1,3 +1,4 @@
+import json
 import math
 import uuid
 from datetime import datetime, timezone
@@ -236,13 +237,52 @@ def insert_strict_report(data: Dict[str, Any]) -> ReportRecord:
     return _row_to_report(row)
 
 
-def upsert_report(data: Dict[str, Any]) -> Tuple[ReportRecord, bool]:
+def report_trust_rank(
+    *,
+    units_source: Optional[str] = None,
+    extraction_status: Optional[str] = None,
+    extraction_checks_json: Optional[str] = None,
+    status: Optional[str] = None,
+) -> int:
+    """Higher integer means strictly higher trust:
+    4 = manual, 3 = ai_verified, 2 = pdfplumber (auto_verified), 1 = rule (auto_verified), 0 = needs_review.
+    """
+    if (units_source or '').strip().lower() == 'manual':
+        return 4
+    ext_st = (extraction_status or '').strip().lower()
+    if ext_st == 'auto_verified':
+        checks_txt = extraction_checks_json or ''
+        if 'tier3_extraction_method' in checks_txt or 'ai_math_verified' in checks_txt:
+            return 3
+        if 'tier2_extraction_method' in checks_txt or 'extraction_method=pdfplumber' in checks_txt:
+            return 2
+        return 1
+    return 0
+
+
+def upsert_report(data: Dict[str, Any], *, force_overwrite: bool = False) -> Tuple[ReportRecord, bool]:
     db = get_db()
     canon = canonicalize_symbol(str(data['symbol']))
     existing = db.execute(
-        'SELECT id, created_at FROM reports WHERE symbol = ? AND fiscal_year = ? AND period = ? AND level = ?',
+        f'SELECT {SELECT_COLS} FROM reports WHERE symbol = ? AND fiscal_year = ? AND period = ? AND level = ?',
         (canon, int(data['fiscal_year']), str(data['period']), str(data['level'])),
     ).fetchone()
+
+    if existing is not None and not force_overwrite:
+        existing_rank = report_trust_rank(
+            units_source=existing['units_source'],
+            extraction_status=existing['extraction_status'],
+            extraction_checks_json=existing['extraction_checks_json'],
+            status=existing['status'],
+        )
+        incoming_rank = report_trust_rank(
+            units_source=data.get('units_source'),
+            extraction_status=data.get('extraction_status'),
+            extraction_checks_json=data.get('extraction_checks_json'),
+            status=data.get('status'),
+        )
+        if incoming_rank < existing_rank:
+            return _row_to_report(existing), True
 
     report_id = existing['id'] if existing else (data.get('id') or str(uuid.uuid4()))
     created_at = existing['created_at'] if existing else (data.get('created_at') or _now_iso())

@@ -602,6 +602,7 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
               </div>
               <div className={`text-[10px] font-mono ${t.textMuted} mt-1`}>
                 Missing 1–2 fields: {verSummary.partial.missing_1_2_fields} | Math/Unit check: {verSummary.partial.math_or_unit_only}
+                {(verSummary.partial.other_partial ?? 0) > 0 ? ` | Other: ${verSummary.partial.other_partial}` : ''}
               </div>
             </button>
             <button
@@ -622,9 +623,24 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
               </div>
               <div className={`text-[10px] font-mono ${t.textMuted} mt-1`}>
                 No Stmt: {verSummary.unverified.statement_not_found} | Scanned: {verSummary.unverified.scanned} | AI Gate: {verSummary.unverified.ai_gate_failed}
+                {verSummary.unverified.other > 0 ? ` | Other: ${verSummary.unverified.other}` : ''}
               </div>
             </button>
           </div>
+          {verSummary.reconciliation && (
+            <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 pt-2 border-t ${t.isDark ? 'border-white/10' : 'border-slate-200'} text-[10px] font-mono ${t.textMuted}`}>
+              <span>Disk PDFs: <strong className={t.textHeading}>{verSummary.reconciliation.disk_pdfs.toLocaleString()}</strong></span>
+              <span>Tracked (downloaded_files): <strong className={t.textHeading}>{verSummary.reconciliation.tracked_downloaded_files.toLocaleString()}</strong></span>
+              <span>Linked Reports: <strong className={t.textHeading}>{verSummary.reconciliation.linked_reports.toLocaleString()}</strong></span>
+              <span>
+                Unlinked PDFs:{' '}
+                <strong className={verSummary.reconciliation.unlinked_pdfs > 0 ? (t.isDark ? 'text-amber-400' : 'text-amber-700') : (t.isDark ? 'text-emerald-400' : 'text-emerald-700')}>
+                  {verSummary.reconciliation.unlinked_pdfs.toLocaleString()}
+                </strong>
+              </span>
+              <span>Dual-Class Sibling PDFs: <strong className={t.textHeading}>{verSummary.reconciliation.dual_class_sibling_rows.toLocaleString()}</strong></span>
+            </div>
+          )}
         </div>
       )}
 
