@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeftRight, Bookmark, GitCompare, ShieldCheck } from 'lucide-react';
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bookmark, ArrowLeftRight, GitCompare, ShieldCheck } from 'lucide-react';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import TradingViewChart from '../components/TradingViewChart.tsx';
 import type {
   AnnouncementRow,
   Company,
@@ -362,30 +363,24 @@ export default function CompanyDetailPage() {
             )}
           </div>
 
-          <div className="glass-card rounded-2xl p-4 space-y-3">
-            <div className="text-sm font-bold text-white">Closing Price History (Close Line)</div>
-            {prices.length === 0 ? (
-              <div className="text-xs text-slate-400 py-8 text-center">No price history synced.</div>
-            ) : (
-              <div className="h-64 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={prices}>
-                    <defs>
-                      <linearGradient id="pxGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#38bdf8" stopOpacity={0.35} />
-                        <stop offset="95%" stopColor="#38bdf8" stopOpacity={0} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
-                    <XAxis dataKey="date" stroke="#94a3b8" fontSize={10} minTickGap={30} />
-                    <YAxis stroke="#94a3b8" fontSize={10} domain={['auto', 'auto']} />
-                    <Tooltip contentStyle={{ backgroundColor: '#0f172a', border: '1px solid rgba(255,255,255,0.15)', fontSize: 12 }} />
-                    <Area type="monotone" dataKey="close" name="Close (LKR)" stroke="#38bdf8" fill="url(#pxGrad)" strokeWidth={2} />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            )}
+          <div className="glass-card rounded-2xl p-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] font-mono">
+            <span className="text-slate-400">Entry: <strong className="text-sky-300">{score?.entry_zone_low != null && score?.entry_zone_high != null ? `${score.entry_zone_low.toFixed(2)}–${score.entry_zone_high.toFixed(2)}` : '—'}</strong></span>
+            <span className="text-slate-400">Stop: <strong className="text-rose-400">{fmtNum(score?.stop_loss)}</strong></span>
+            <span className="text-slate-400">Target: <strong className="text-emerald-400">{fmtNum(score?.target_price)}</strong></span>
+            <span className="text-slate-400">Fair Value: <strong className="text-purple-300">{fmtNum(score?.fair_value)}</strong></span>
+            <span className="text-slate-400">52W H/L: <strong className="text-white">{fmtNum(ratio?.week_52_high ?? merged?.week_52_high, 1)} / {fmtNum(ratio?.week_52_low ?? merged?.week_52_low, 1)}</strong></span>
           </div>
+
+          <TradingViewChart
+            symbol={company.symbol}
+            tvTicker={merged?.tv_ticker}
+            prices={prices}
+            entryLow={score?.entry_zone_low}
+            entryHigh={score?.entry_zone_high}
+            stopLoss={score?.stop_loss}
+            targetPrice={score?.target_price}
+            fairValue={score?.fair_value}
+          />
         </div>
       )}
 
