@@ -45,7 +45,7 @@ type NavTab =
   | 'system'
   | 'methodology';
 
-type ExplorerTab = 'overview' | 'signal' | 'technical' | 'financials' | 'ingest' | 'valuation';
+type ExplorerTab = 'overview' | 'signal' | 'technical' | 'financials' | 'ratios' | 'ingest' | 'valuation';
 
 interface NavEntry {
   tab: NavTab;
@@ -74,6 +74,7 @@ const VALID_EXPLORER_TABS = new Set<ExplorerTab>([
   'signal',
   'technical',
   'financials',
+  'ratios',
   'ingest',
   'valuation',
 ]);

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Search, Activity, AlertCircle, CheckCircle, Sparkles, X } from 'lucide-react';
-import { LineChart, Line, XAxis, YAxis, Tooltip as RechartsTooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import { Search, Activity, AlertCircle, CheckCircle, Sparkles, X, Pencil } from 'lucide-react';
+import { LineChart, Line, BarChart, Bar, XAxis, YAxis, Tooltip as RechartsTooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import ReportExtractor from './ReportExtractor.js';
+import ReportCompletenessModal, { countMissingCoreFields } from './ReportCompletenessModal.js';
 import CompanySearchInput from './CompanySearchInput.js';
 import SignalView from './SignalView.js';
 import TradingViewTechnicalChart, {
@@ -10,7 +11,7 @@ import TradingViewTechnicalChart, {
   saveIndicatorConfig,
   type IndicatorConfig,
 } from './TradingViewTechnicalChart.js';
-import { Company, FairValueSummary, FinancialData, QualitativeScanResponse, TechConfluence, TraderRadarSummary, UnitMultiplier, UnitsSource } from '../types.js';
+import { Company, FairValueSummary, FinancialData, QualitativeScanResponse, RatiosNewsResponse, TechConfluence, TraderRadarSummary, UnitMultiplier, UnitsSource } from '../types.js';
 import TraderRadarCard from './ui/TraderRadarCard.js';
 import { getChartTheme } from '../lib/theme.js';
 import { type BadgeVariant, getBadgeClass, useThemeTokens } from '../theme.js';
@@ -23,7 +24,7 @@ import {
   getTechBadgeVariant,
 } from './ui/PagePrimitives.js';
 
-type ExplorerTab = 'overview' | 'signal' | 'technical' | 'financials' | 'ingest' | 'valuation';
+type ExplorerTab = 'overview' | 'signal' | 'technical' | 'financials' | 'ratios' | 'ingest' | 'valuation';
 
 function unitBadge(source?: UnitsSource, needsConfirm?: boolean, mult?: number): { text: string; variant: BadgeVariant } {
   const multLabel = mult === 1000000 ? 'Rs. Mn' : mult === 1000 ? "Rs. '000" : 'Rs.';
@@ -75,7 +76,11 @@ export default function CompanyExplorer({
   const [autoVerifying, setAutoVerifying] = useState(false);
   const [autoVerifyFeedback, setAutoVerifyFeedback] = useState<{ ok: boolean; message: string } | null>(null);
   const [onlyNeedsUnitConfirm, setOnlyNeedsUnitConfirm] = useState(false);
-  const [financialsTimelineMode, setFinancialsTimelineMode] = useState<'all' | 'annual_5y' | 'annual_10y' | 'quarterly'>('all');
+  const [finPeriodFilter, setFinPeriodFilter] = useState<'Annual' | 'Quarterly'>('Annual');
+  const [finLevelFilter, setFinLevelFilter] = useState<'Group' | 'Company'>('Group');
+  const [finUnit, setFinUnit] = useState<'Mn' | 'K'>('Mn');
+  const [ratiosNews, setRatiosNews] = useState<RatiosNewsResponse | null>(null);
+  const [ratiosNewsLoading, setRatiosNewsLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<ExplorerTab>(initialTab);
   const [techSignals, setTechSignals] = useState<any>(null);
   const [tvFundamentals, setTvFundamentals] = useState<any>(null);
@@ -282,6 +287,15 @@ export default function CompanyExplorer({
       setChartData(chartRes);
       setAnnouncements(annRes);
       await fetchFinancials(cleanSymbol);
+      setRatiosNewsLoading(true);
+      fetch(`/api/companies/${encodeURIComponent(cleanSymbol)}/ratios-news`)
+        .then(async (r) => {
+          if (!r.ok) return null;
+          return (await r.json()) as RatiosNewsResponse;
+        })
+        .then((rn) => setRatiosNews(rn))
+        .catch(() => setRatiosNews(null))
+        .finally(() => setRatiosNewsLoading(false));
     } catch (err: any) {
       setError(err.message || 'Failed to fetch company data');
     } finally {
@@ -574,7 +588,7 @@ export default function CompanyExplorer({
           </div>
 
           <div className={`flex flex-wrap ${t.card} p-1.5 gap-1`}>
-            {(['overview', 'signal', 'technical', 'financials', 'ingest', 'valuation'] as ExplorerTab[]).map((tab) => (
+            {(['overview', 'signal', 'technical', 'financials', 'ratios', 'ingest', 'valuation'] as ExplorerTab[]).map((tab) => (
               <button
                 key={tab}
                 onClick={() => handleSubTabChange(tab)}
@@ -582,7 +596,7 @@ export default function CompanyExplorer({
                   activeTab === tab ? t.tabActive : t.tabInactive
                 }`}
               >
-                {tab === 'ingest' ? '+ Add Report' : tab}
+                {tab === 'ingest' ? '+ Add Report' : tab === 'ratios' ? 'Ratios & News' : tab}
               </button>
             ))}
           </div>
@@ -959,8 +973,17 @@ export default function CompanyExplorer({
             )}
 
             {activeTab === 'financials' && (() => {
+              const companySector = String(
+                companies.find((c) => c.symbol === selectedSymbol)?.sector || companyInfo?.sector || ''
+              ).toLowerCase();
+              const isFinSector =
+                companySector.includes('bank') ||
+                companySector.includes('diversified financial') ||
+                companySector.includes('insurance');
+
               const periodRank = (p: string) =>
                 p === 'Annual' ? 5 : p === 'Q4' ? 4 : p === 'Q3' ? 3 : p === 'Q2' ? 2 : p === 'Q1' ? 1 : 0;
+
               const sortedHistory = [...historicalData].sort((a, b) => {
                 if (b.fiscal_year !== a.fiscal_year) return b.fiscal_year - a.fiscal_year;
                 const pr = periodRank(b.period_type) - periodRank(a.period_type);
@@ -968,212 +991,401 @@ export default function CompanyExplorer({
                 return (b.period_end_date || '').localeCompare(a.period_end_date || '');
               });
 
-              const annualByFy = new Map<number, FinancialData>();
-              for (const row of sortedHistory) {
-                if (row.period_type !== 'Annual' || row.is_future_period) continue;
-                const prev = annualByFy.get(row.fiscal_year);
-                if (!prev || (prev.reporting_level !== 'Group' && row.reporting_level === 'Group')) {
-                  annualByFy.set(row.fiscal_year, row);
+              const filteredReports = sortedHistory.filter((r) => {
+                if (onlyNeedsUnitConfirm && !(r.needs_unit_confirmation || r.units_source === 'legacy_unverified')) {
+                  return false;
                 }
-              }
-              const annualChronological = Array.from(annualByFy.values()).sort(
-                (a, b) => a.fiscal_year - b.fiscal_year
-              );
-              const horizonYears = financialsTimelineMode === 'annual_10y' ? 10 : 5;
-              const trendSeries = annualChronological.slice(-horizonYears).map((d) => ({
-                label: `FY${d.fiscal_year}`,
-                revenueMn: d.total_revenue != null ? Number((d.total_revenue / 1_000_000).toFixed(1)) : null,
-                profitMn: d.net_profit != null ? Number((d.net_profit / 1_000_000).toFixed(1)) : null,
-                equityMn: d.total_equity != null ? Number((d.total_equity / 1_000_000).toFixed(1)) : null,
-              }));
+                if (finPeriodFilter === 'Annual' && r.period_type !== 'Annual') return false;
+                if (finPeriodFilter === 'Quarterly' && r.period_type === 'Annual') return false;
+                if (r.reporting_level !== finLevelFilter) return false;
+                return true;
+              });
 
-              const computeCagrPct = (vals: Array<number | null>): string => {
-                const valid = vals.filter((v): v is number => v !== null && Number.isFinite(v));
-                if (valid.length < 2 || valid[0] <= 0 || valid[valid.length - 1] <= 0) return 'N/A';
-                const n = valid.length - 1;
-                const rate = (Math.pow(valid[valid.length - 1] / valid[0], 1 / n) - 1) * 100;
-                return `${rate >= 0 ? '+' : ''}${rate.toFixed(1)}%`;
-              };
-
-              const baseFiltered = onlyNeedsUnitConfirm
-                ? sortedHistory.filter((d) => d.needs_unit_confirmation || d.units_source === 'legacy_unverified')
-                : sortedHistory;
-              const displayedReports =
-                financialsTimelineMode === 'annual_5y'
-                  ? annualChronological.slice(-5).reverse()
-                  : financialsTimelineMode === 'annual_10y'
-                    ? annualChronological.slice(-10).reverse()
-                    : financialsTimelineMode === 'quarterly'
-                      ? baseFiltered.filter((d) => d.period_type !== 'Annual')
-                      : baseFiltered;
               const unconfirmedCount = sortedHistory.filter(
                 (d) => d.needs_unit_confirmation || d.units_source === 'legacy_unverified'
               ).length;
+
+              const fmtUnit = (val: number | null | undefined): string => {
+                if (val == null || !Number.isFinite(val)) return '—';
+                const div = finUnit === 'Mn' ? 1_000_000 : 1_000;
+                return (val / div).toLocaleString('en-US', {
+                  maximumFractionDigits: finUnit === 'Mn' ? 1 : 0,
+                  minimumFractionDigits: finUnit === 'Mn' ? 1 : 0,
+                });
+              };
+              const fmtNum = (val: number | null | undefined, digits = 2): string =>
+                val == null || !Number.isFinite(val) ? '—' : val.toFixed(digits);
+
+              const trustBadgeClass = (method?: string) => {
+                switch (method) {
+                  case 'manual':
+                    return 'bg-purple-500/15 border-purple-500/35 text-purple-300';
+                  case 'ai_verified':
+                    return 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300';
+                  case 'pdfplumber':
+                    return 'bg-sky-500/15 border-sky-500/35 text-sky-300';
+                  default:
+                    return 'bg-slate-500/15 border-slate-500/35 text-slate-300';
+                }
+              };
+
+              const chartSeries = [...filteredReports]
+                .reverse()
+                .slice(-8)
+                .map((r) => {
+                  const topRaw = isFinSector ? r.net_interest_income ?? r.total_revenue : r.total_revenue;
+                  return {
+                    lbl: r.period_type === 'Annual' ? `FY${r.fiscal_year}` : `${r.fiscal_year} ${r.period_type}`,
+                    top: topRaw != null ? Number((topRaw / 1e6).toFixed(1)) : 0,
+                    np: r.net_profit != null ? Number((r.net_profit / 1e6).toFixed(1)) : 0,
+                  };
+                });
+
               return (
-              <div className="space-y-4">
-                {trendSeries.length >= 2 && (
-                  <div className={`${t.card} p-4 space-y-3`}>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h3 className={`text-xs font-bold uppercase ${t.textHeading}`}>
-                          {horizonYears}Y Long-Term Fundamental Progression (Rs. Mn)
-                        </h3>
-                        <p className={`text-[10px] font-mono ${t.textMuted}`}>
-                          Chronological Annual History ({trendSeries[0]?.label} – {trendSeries[trendSeries.length - 1]?.label})
-                        </p>
-                      </div>
-                      <div className={`flex flex-wrap items-center gap-3 text-[10px] font-mono ${t.textSecondary}`}>
-                        <span>Rev CAGR: <strong className={t.textPrimary}>{computeCagrPct(trendSeries.map((x) => x.revenueMn))}</strong></span>
-                        <span>Profit CAGR: <strong className={t.textPrimary}>{computeCagrPct(trendSeries.map((x) => x.profitMn))}</strong></span>
-                        <span>Equity CAGR: <strong className={t.textPrimary}>{computeCagrPct(trendSeries.map((x) => x.equityMn))}</strong></span>
-                      </div>
-                    </div>
-                    <div className="h-[190px] w-full">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <LineChart data={trendSeries}>
-                          <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
-                          <XAxis dataKey="label" tick={{ fontSize: 10, fill: chart.axis }} />
-                          <YAxis tick={{ fontSize: 10, fill: chart.axis }} />
-                          <RechartsTooltip
-                            contentStyle={{
-                              backgroundColor: chart.tooltipBg,
-                              color: chart.tooltipText,
-                              borderRadius: '8px',
-                              border: `1px solid ${chart.tooltipBorder}`,
-                              fontSize: '11px',
-                              fontFamily: 'monospace',
-                            }}
-                          />
-                          <Line type="monotone" dataKey="revenueMn" name="Revenue (Mn)" stroke={chart.linePrimary} strokeWidth={2} connectNulls />
-                          <Line type="monotone" dataKey="profitMn" name="Net Profit (Mn)" stroke={chart.lineSecondary} strokeWidth={2} connectNulls />
-                        </LineChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
-                )}
-              <div className={`${t.card} flex flex-col overflow-hidden`}>
-                <div className={`p-3 ${t.cardHeader} flex flex-wrap justify-between items-center gap-2`}>
-                  <div className="flex items-center gap-2">
-                    <h2 className={`text-xs font-bold ${t.textHeading} uppercase`}>Historical Financial Records (Stored in Full Rs.)</h2>
-                    {unconfirmedCount > 0 && (
-                      <StatusBadge variant="amber">{unconfirmedCount} UNCONFIRMED</StatusBadge>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <div className={`flex border rounded-lg overflow-hidden text-[10px] font-bold uppercase ${t.isDark ? 'border-slate-700 bg-slate-950' : 'border-slate-300 bg-white'}`}>
-                      {(
-                        [
-                          { id: 'all', label: 'All' },
-                          { id: 'annual_5y', label: '5Y Annual' },
-                          { id: 'annual_10y', label: '10Y Annual' },
-                          { id: 'quarterly', label: 'Quarterly' },
-                        ] as const
-                      ).map((opt) => (
+                <div className={`${t.card} p-4 space-y-4`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(['Annual', 'Quarterly'] as const).map((pf) => (
                         <button
-                          key={opt.id}
+                          key={pf}
                           type="button"
-                          onClick={() => setFinancialsTimelineMode(opt.id)}
-                          className={`px-2 py-1 ${
-                            financialsTimelineMode === opt.id ? t.tabActive : t.tabInactive
+                          onClick={() => setFinPeriodFilter(pf)}
+                          className={`px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                            finPeriodFilter === pf
+                              ? 'bg-sky-500/25 text-sky-200 border-sky-400/35'
+                              : t.isDark
+                                ? 'bg-white/5 text-slate-300 border-transparent hover:bg-white/10'
+                                : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
                           }`}
                         >
-                          {opt.label}
+                          {pf}
                         </button>
                       ))}
-                    </div>
-                    <label className={`flex items-center gap-1.5 text-[10px] font-mono uppercase font-bold ${t.textSecondary} cursor-pointer`}>
-                      <input
-                        type="checkbox"
-                        checked={onlyNeedsUnitConfirm}
-                        onChange={(e) => setOnlyNeedsUnitConfirm(e.target.checked)}
-                        className="accent-blue-600"
-                      />
-                      Needs unit confirmation
-                    </label>
-                  </div>
-                </div>
-                <div className="overflow-x-auto">
-                  {displayedReports.length > 0 ? (
-                    <table className="w-full text-left">
-                      <thead className={`${t.tableHeader} text-[10px] uppercase font-bold sticky top-0`}>
-                        <tr>
-                          <th className="px-4 py-2">Period</th>
-                          <th className="px-4 py-2">Level</th>
-                          <th className="px-4 py-2">Units</th>
-                          <th className="px-4 py-2 text-right">Revenue (Rs.)</th>
-                          <th className="px-4 py-2 text-right">Net Profit (Rs.)</th>
-                          <th className="px-4 py-2 text-right">Total Equity (Rs.)</th>
-                          <th className="px-4 py-2 text-center">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className={`text-xs font-mono divide-y ${t.divider}`}>
-                        {displayedReports.map((d) => {
-                          const badge = unitBadge(d.units_source, d.needs_unit_confirmation, d.units_multiplier);
-                          return (
-                            <tr
-                              key={d._id}
-                              className={`${t.tableRowHover} transition-colors`}
-                            >
-                              <td className={`px-4 py-2 font-bold ${t.isDark ? 'text-blue-400' : 'text-blue-600'}`}>
-                                <div>{d.fiscal_year} {d.period_type}</div>
-                                {d.period_end_date && (
-                                  <div className={`text-[9px] font-normal ${t.textMuted}`}>{d.period_end_date}</div>
-                                )}
-                                {d.is_future_period && (
-                                  <StatusBadge variant="amber" className="mt-0.5 text-[8px]">
-                                    Future Period
-                                  </StatusBadge>
-                                )}
-                              </td>
-                              <td className={`px-4 py-2 uppercase ${t.textPrimary}`}>{d.reporting_level}</td>
-                              <td className="px-4 py-2">
-                                <StatusBadge variant={badge.variant} className="text-[9px]">
-                                  {badge.text}
-                                </StatusBadge>
-                              </td>
-                              <td className={`px-4 py-2 text-right ${t.textPrimary}`}>{d.total_revenue?.toLocaleString() || '-'}</td>
-                              <td className={`px-4 py-2 text-right ${t.textPrimary}`}>{d.net_profit?.toLocaleString() || '-'}</td>
-                              <td className={`px-4 py-2 text-right ${t.textPrimary}`}>{d.total_equity?.toLocaleString() || '-'}</td>
-                              <td className="px-4 py-2 text-center">
-                                <button
-                                  onClick={() => {
-                                    setAutoVerifyFeedback(null);
-                                    setSelectedReport(d);
-                                    const m = d.units_multiplier;
-                                    setConfirmMultiplier(m === 1000000 ? 1000000 : m === 1000 ? 1000 : 1);
-                                  }}
-                                  className={`inline-block text-[10px] uppercase font-bold px-2 py-0.5 rounded border cursor-pointer hover:opacity-80 transition-opacity focus:outline-none ${
-                                    d.needs_review || d.needs_unit_confirmation
-                                      ? getBadgeClass('red', t.isDark)
-                                      : getBadgeClass('emerald', t.isDark)
-                                  }`}
-                                >
-                                  {d.needs_unit_confirmation ? 'Confirm Units' : d.needs_review ? 'Review' : 'Valid'}
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  ) : (
-                    <div className={`text-center py-10 ${t.textMuted} flex flex-col items-center`}>
-                      <p className="text-[11px] font-mono uppercase font-bold">
-                        {onlyNeedsUnitConfirm ? 'No Unconfirmed Reports' : 'No Records Found'}
-                      </p>
-                      {!onlyNeedsUnitConfirm && (
+                      {(['Group', 'Company'] as const).map((b) => (
                         <button
-                          onClick={() => handleSubTabChange('ingest')}
-                          className={`mt-3 ${t.secondaryBtn} px-3 py-1 text-[10px] uppercase font-bold`}
+                          key={b}
+                          type="button"
+                          onClick={() => setFinLevelFilter(b)}
+                          className={`px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                            finLevelFilter === b
+                              ? 'bg-indigo-500/25 text-indigo-200 border-indigo-400/35'
+                              : t.isDark
+                                ? 'bg-white/5 text-slate-300 border-transparent hover:bg-white/10'
+                                : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+                          }`}
                         >
-                          Add First Report
+                          {b}
                         </button>
+                      ))}
+                      {unconfirmedCount > 0 && (
+                        <label className={`ml-2 flex items-center gap-1.5 text-[10px] font-mono uppercase font-bold ${t.textSecondary} cursor-pointer`}>
+                          <input
+                            type="checkbox"
+                            checked={onlyNeedsUnitConfirm}
+                            onChange={(e) => setOnlyNeedsUnitConfirm(e.target.checked)}
+                            className="accent-amber-500"
+                          />
+                          Unconfirmed ({unconfirmedCount})
+                        </label>
                       )}
                     </div>
+                    <div className="flex items-center gap-1 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setFinUnit('Mn')}
+                        className={`px-2.5 py-1 rounded-lg font-semibold ${
+                          finUnit === 'Mn'
+                            ? t.isDark ? 'bg-white/20 text-white' : 'bg-slate-800 text-white'
+                            : t.isDark ? 'bg-white/5 text-slate-400' : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        Rs Mn
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFinUnit('K')}
+                        className={`px-2.5 py-1 rounded-lg font-semibold ${
+                          finUnit === 'K'
+                            ? t.isDark ? 'bg-white/20 text-white' : 'bg-slate-800 text-white'
+                            : t.isDark ? 'bg-white/5 text-slate-400' : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        Rs &apos;000
+                      </button>
+                    </div>
+                  </div>
+
+                  {filteredReports.length === 0 ? (
+                    <div className={`text-sm ${t.textMuted} py-10 text-center space-y-2`}>
+                      <div>No {finLevelFilter} {finPeriodFilter.toLowerCase()} reports available for {selectedSymbol}.</div>
+                      <button
+                        type="button"
+                        onClick={() => handleSubTabChange('ingest')}
+                        className={`${t.secondaryBtn} px-3 py-1.5 text-[11px] font-semibold`}
+                      >
+                        + Add Report
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="h-52 w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={chartSeries}>
+                            <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
+                            <XAxis dataKey="lbl" stroke={chart.axis} fontSize={10} />
+                            <YAxis stroke={chart.axis} fontSize={10} />
+                            <RechartsTooltip
+                              contentStyle={{
+                                backgroundColor: chart.tooltipBg,
+                                color: chart.tooltipText,
+                                border: `1px solid ${chart.tooltipBorder}`,
+                                borderRadius: '8px',
+                                fontSize: 12,
+                              }}
+                            />
+                            <Bar
+                              dataKey="top"
+                              name={isFinSector ? 'NII / Rev (Mn)' : 'Revenue (Mn)'}
+                              fill="#38bdf8"
+                              radius={[4, 4, 0, 0]}
+                            />
+                            <Bar dataKey="np" name="Net Profit (Mn)" fill="#10b981" radius={[4, 4, 0, 0]} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-[11px] font-mono">
+                          <thead>
+                            <tr className={`${t.textMuted} border-b ${t.divider} text-right`}>
+                              <th className="py-2 pr-3 text-left">Period</th>
+                              <th className="py-2 pr-3">{isFinSector ? 'NII / Rev' : 'Revenue'}</th>
+                              {isFinSector && (
+                                <>
+                                  <th className="py-2 pr-3">NPL%</th>
+                                  <th className="py-2 pr-3">CAR%</th>
+                                </>
+                              )}
+                              <th className="py-2 pr-3">Net Profit</th>
+                              <th className="py-2 pr-3">EPS</th>
+                              <th className="py-2 pr-3">Assets</th>
+                              <th className="py-2 pr-3">Equity</th>
+                              <th className="py-2 pr-3">Total Debt</th>
+                              <th className="py-2 pr-3">OCF</th>
+                              <th className="py-2 pr-3">FCF</th>
+                              <th className="py-2 pr-3">CapEx</th>
+                              <th className="py-2 pr-3">Div Paid</th>
+                              <th className="py-2 pr-3 text-left">Trust</th>
+                              <th className="py-2 text-center">Action</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredReports.map((r) => {
+                              const rawSector = String(
+                                companies.find((c) => c.symbol === selectedSymbol)?.sector || companyInfo?.sector || ''
+                              );
+                              const missingCore = countMissingCoreFields(r, rawSector);
+                              return (
+                                <tr
+                                  key={r._id}
+                                  className={`border-b ${t.divider} ${t.tableRowHover} text-right transition-colors`}
+                                >
+                                  <td className={`py-2 pr-3 text-left whitespace-nowrap ${t.textPrimary}`}>
+                                    <div className="font-semibold">
+                                      {r.fiscal_year} {r.period_type}
+                                    </div>
+                                    {missingCore > 0 && (
+                                      <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[9px] font-sans font-semibold">
+                                        {missingCore} missing
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className={`py-2 pr-3 ${t.textPrimary}`}>
+                                    {fmtUnit(isFinSector ? r.net_interest_income ?? r.total_revenue : r.total_revenue)}
+                                  </td>
+                                  {isFinSector && (
+                                    <>
+                                      <td className={`py-2 pr-3 ${t.textPrimary}`}>{fmtNum(r.npl_ratio, 1)}</td>
+                                      <td className={`py-2 pr-3 ${t.textPrimary}`}>{fmtNum(r.capital_adequacy_ratio, 1)}</td>
+                                    </>
+                                  )}
+                                  <td className={`py-2 pr-3 ${t.textPrimary}`}>{fmtUnit(r.net_profit)}</td>
+                                  <td className={`py-2 pr-3 ${t.textPrimary}`}>{fmtNum(r.eps_basic)}</td>
+                                  <td className={`py-2 pr-3 ${t.textPrimary}`}>{fmtUnit(r.total_assets)}</td>
+                                  <td className={`py-2 pr-3 ${t.textPrimary}`}>{fmtUnit(r.total_equity)}</td>
+                                  <td className={`py-2 pr-3 ${t.textPrimary}`}>{fmtUnit(r.total_debt)}</td>
+                                  <td className={`py-2 pr-3 ${t.textPrimary}`}>{fmtUnit(r.operating_cash_flow)}</td>
+                                  <td className={`py-2 pr-3 ${t.textPrimary}`}>{fmtUnit(r.free_cash_flow)}</td>
+                                  <td className={`py-2 pr-3 ${t.textPrimary}`}>{fmtUnit(r.capex)}</td>
+                                  <td className={`py-2 pr-3 ${t.textPrimary}`}>{fmtUnit(r.dividends_paid)}</td>
+                                  <td className="py-2 pr-3 text-left whitespace-nowrap">
+                                    <span
+                                      title={`units_source=${r.units_source || 'legacy_unverified'} | profile=${r.profile_used || '—'}`}
+                                      className={`px-1.5 py-0.5 rounded border text-[9px] ${trustBadgeClass(r.verification_method)}`}
+                                    >
+                                      {r.verification_method || 'rule'}
+                                    </span>
+                                    {r.has_derived_component && (
+                                      <span className="ml-1 text-[9px] text-amber-300" title="Derived BS component">*</span>
+                                    )}
+                                    {r.has_ytd_adjustment && (
+                                      <span className="ml-1 text-[9px] text-cyan-300" title="YTD-adjusted quarter">†</span>
+                                    )}
+                                  </td>
+                                  <td className="py-2 text-center whitespace-nowrap">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setAutoVerifyFeedback(null);
+                                        setSelectedReport(r);
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-300 text-[10px] font-sans font-semibold transition-colors"
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                      Edit / Inspect
+                                    </button>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
                   )}
                 </div>
-              </div>
-              </div>
+              );
+            })()}
+
+            {activeTab === 'ratios' && (() => {
+              const companySector = String(
+                companies.find((c) => c.symbol === selectedSymbol)?.sector || companyInfo?.sector || ''
+              ).toLowerCase();
+              const isFinSector =
+                companySector.includes('bank') ||
+                companySector.includes('diversified financial') ||
+                companySector.includes('insurance');
+
+              const ratio = ratiosNews?.ratio || null;
+              const merged = ratiosNews?.merged || null;
+              const scans = ratiosNews?.scans || [];
+              const newsItems = ratiosNews?.announcements || [];
+
+              const fmtNum = (val: any, digits = 2): string =>
+                val == null || !Number.isFinite(Number(val)) ? '—' : Number(val).toFixed(digits);
+              const fmtCompactLkr = (val: any): string => {
+                const n = Number(val);
+                if (val == null || !Number.isFinite(n)) return '—';
+                const abs = Math.abs(n);
+                if (abs >= 1e9) return `Rs. ${(n / 1e9).toFixed(2)}B`;
+                if (abs >= 1e6) return `Rs. ${(n / 1e6).toFixed(1)}M`;
+                return `Rs. ${n.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+              };
+              const riskBadgeCls = (lvl: string) => {
+                const l = (lvl || '').toLowerCase();
+                if (l === 'high') return 'bg-rose-500/15 border-rose-500/35 text-rose-300';
+                if (l === 'medium') return 'bg-amber-500/15 border-amber-500/35 text-amber-300';
+                return 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300';
+              };
+
+              return (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {/* Left Card: Key Ratios & Missing Explanations */}
+                  <div className={`${t.card} p-4 space-y-2 text-xs font-mono`}>
+                    <h2 className={`text-sm font-sans font-bold ${t.textHeading} mb-2`}>
+                      Key Ratios &amp; Missing Explanations
+                    </h2>
+                    {ratiosNewsLoading ? (
+                      <div className={`py-6 text-center ${t.textMuted}`}>Loading ratios...</div>
+                    ) : (
+                      [
+                        ['P/E (TTM)', fmtNum(ratio?.pe_ttm, 1), ratio?.pe_reason],
+                        ['P/B', fmtNum(ratio?.pb, 2), ratio?.pb_reason],
+                        ['ROE %', fmtNum(ratio?.roe, 1), ratio?.roe_reason],
+                        ['ROA % (TV)', fmtNum(merged?.return_on_assets, 1), null],
+                        ['EPS TTM (TV)', fmtNum(merged?.earnings_per_share_basic_ttm, 2), null],
+                        ['Net Margin %', isFinSector ? 'N/A — Financial' : fmtNum(ratio?.net_margin, 1), ratio?.net_margin_reason],
+                        ['Debt / Equity', isFinSector ? 'N/A — Financial' : fmtNum(ratio?.debt_to_equity, 2), ratio?.de_reason],
+                        ['Dividend Yield %', fmtNum(ratio?.div_yield, 1), ratio?.div_yield_reason],
+                        ['Beta', fmtNum(ratio?.beta ?? merged?.beta, 2), null],
+                        [
+                          '52W High / Low',
+                          `${fmtNum(ratio?.week_52_high ?? merged?.week_52_high)} / ${fmtNum(ratio?.week_52_low ?? merged?.week_52_low)}`,
+                          null,
+                        ],
+                      ].map(([k, v, reason]) => (
+                        <div key={k as string} className={`flex justify-between items-start py-1.5 border-b ${t.divider} gap-3`}>
+                          <span className={t.textMuted}>{k as string}</span>
+                          <div className="text-right">
+                            <div className={t.textPrimary}>{v as string}</div>
+                            {reason && (
+                              <div className="text-[10px] font-sans text-amber-300/90 mt-0.5">
+                                {String(reason)}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {/* Right Card: Qualitative Scans & Announcements */}
+                  <div className={`${t.card} p-4 space-y-3`}>
+                    <h2 className={`text-sm font-bold ${t.textHeading}`}>
+                      Qualitative Scans &amp; Announcements
+                    </h2>
+                    {ratiosNewsLoading ? (
+                      <div className={`py-6 text-center text-xs ${t.textMuted}`}>Loading qualitative scans &amp; news...</div>
+                    ) : (
+                      <>
+                        {scans.map((sc) => (
+                          <div key={sc.id} className={`${t.subCard} p-3 text-xs space-y-1.5`}>
+                            <div className="flex justify-between items-center text-[10px] font-mono">
+                              <span className={`px-2 py-0.5 rounded-full border uppercase font-semibold ${riskBadgeCls(sc.overall_risk_level)}`}>
+                                {sc.overall_risk_level}
+                              </span>
+                              <span className={t.textMuted}>{(sc.scanned_at || '').slice(0, 10)}</span>
+                            </div>
+                            <p className={`${t.textSecondary} leading-relaxed`}>{sc.summary_short || 'Scan completed.'}</p>
+                            {sc.total_one_off_net_lkr != null && (
+                              <div className="text-[10px] font-mono text-amber-300">
+                                Net one-off items: {fmtCompactLkr(sc.total_one_off_net_lkr)}
+                              </div>
+                            )}
+                            {Array.isArray(sc.one_off_items_json) && sc.one_off_items_json.length > 0 && (
+                              <div className="text-[10px] text-amber-200/90">
+                                One-off Items: {sc.one_off_items_json.map((x: any) => (typeof x === 'string' ? x : x?.label || x?.description || JSON.stringify(x))).join('; ')}
+                              </div>
+                            )}
+                            {Array.isArray(sc.red_flags_json) && sc.red_flags_json.length > 0 && (
+                              <div className="text-[10px] text-rose-300">
+                                Red Flags: {sc.red_flags_json.map((x: any) => (typeof x === 'string' ? x : JSON.stringify(x))).join('; ')}
+                              </div>
+                            )}
+                            {Array.isArray(sc.catalysts_json) && sc.catalysts_json.length > 0 && (
+                              <div className="text-[10px] text-emerald-300">
+                                Catalysts: {sc.catalysts_json.map((x: any) => (typeof x === 'string' ? x : JSON.stringify(x))).join('; ')}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                        {newsItems.slice(0, 8).map((a) => (
+                          <div key={a.id} className={`${t.subCard} p-2.5 text-xs`}>
+                            <div className={`text-[10px] font-mono ${t.textMuted}`}>
+                              {(a.published_at || '').slice(0, 10)} · {a.category}
+                            </div>
+                            <div className={t.textPrimary}>{a.title}</div>
+                          </div>
+                        ))}
+                        {scans.length === 0 && newsItems.length === 0 && (
+                          <div className={`text-xs ${t.textMuted} py-4`}>
+                            No qualitative scans or announcements recorded for {selectedSymbol} yet.
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
               );
             })()}
 
@@ -1803,191 +2015,44 @@ export default function CompanyExplorer({
       )}
 
       {selectedReport && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className={`${t.card} shadow-2xl w-full max-w-2xl flex flex-col max-h-[90vh] overflow-hidden`}>
-            <div className={`flex justify-between items-center p-4 ${t.cardHeader}`}>
-              <div>
-                <h3 className={`font-bold uppercase tracking-wider text-sm ${t.textHeading}`}>
-                  Financial Report Review
-                </h3>
-                <p className={`text-[10px] uppercase font-mono mt-1 font-bold ${t.isDark ? 'text-blue-400' : 'text-blue-600'}`}>
-                  {selectedReport.fiscal_year} • {selectedReport.period_type} • {selectedReport.reporting_level}
-                </p>
-              </div>
-              <button
-                onClick={() => {
-                  setAutoVerifyFeedback(null);
-                  setSelectedReport(null);
-                }}
-                className={`p-2 ${t.secondaryBtn}`}
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-auto p-6 min-h-[300px] space-y-4">
-              {selectedReport.validation_issues && selectedReport.validation_issues.length > 0 && (
-                <div className={`${getBadgeClass('amber', t.isDark)} rounded-lg p-3 text-[11px] font-mono`}>
-                  <div className="font-bold uppercase mb-1">Scoring Validation Flags</div>
-                  <ul className="space-y-0.5">
-                    {selectedReport.validation_issues.map((issue, idx) => (
-                      <li key={idx}>• {issue}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              <div className={`${t.subCard} p-3 flex flex-wrap items-center justify-between gap-2 text-xs font-mono`}>
-                <div>
-                  <span className={`text-[10px] uppercase font-bold ${t.textMuted} block`}>Unit Confirmation (Converts to Full Rs.)</span>
-                  <span className={`text-[11px] ${t.textSecondary}`}>
-                    Current Source: <strong className={t.textPrimary}>{selectedReport.units_source || 'legacy_unverified'}</strong> (x{(selectedReport.units_multiplier ?? 1).toLocaleString()})
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <select
-                    value={confirmMultiplier}
-                    onChange={(e) => setConfirmMultiplier(Number(e.target.value) as UnitMultiplier)}
-                    className={`${t.input} px-2 py-1 text-xs`}
-                  >
-                    <option value={1}>Rs. (x1)</option>
-                    <option value={1000}>Rs. &apos;000 (x1,000)</option>
-                    <option value={1000000}>Rs. Mn (x1,000,000)</option>
-                  </select>
-                  <button
-                    onClick={() => handleConfirmUnits(selectedReport)}
-                    disabled={confirmingUnits}
-                    className="px-3 py-1.5 bg-amber-600 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider hover:bg-amber-700 disabled:opacity-50"
-                  >
-                    {confirmingUnits ? 'Updating...' : 'Confirm Units'}
-                  </button>
-                </div>
-              </div>
-
-              <div className={`${t.subCard} p-5 relative`}>
-                <div className="absolute -top-3 left-4">
-                  {selectedReport.needs_review ? (
-                    <StatusBadge variant="red" className="gap-1">
-                      <AlertCircle size={10} /> Needs Validation
-                    </StatusBadge>
-                  ) : (
-                    <StatusBadge variant="emerald" className="gap-1">
-                      <CheckCircle size={10} /> Verified
-                    </StatusBadge>
-                  )}
-                </div>
-                <div className="grid grid-cols-2 gap-y-3 gap-x-4 text-sm mt-3">
-                  <div className={`${t.card} px-3 py-2`}>
-                    <p className={`text-[10px] uppercase font-bold ${t.textMuted}`}>Total Revenue</p>
-                    <p className={`font-mono mt-1 font-bold ${t.textPrimary}`}>
-                      {selectedReport.total_revenue != null ? `Rs. ${selectedReport.total_revenue.toLocaleString()}` : 'N/A'}
-                    </p>
-                  </div>
-                  <div className={`${t.card} px-3 py-2`}>
-                    <p className={`text-[10px] uppercase font-bold ${t.textMuted}`}>Net Profit</p>
-                    <p className={`font-mono mt-1 font-bold ${t.textPrimary}`}>
-                      {selectedReport.net_profit != null ? `Rs. ${selectedReport.net_profit.toLocaleString()}` : 'N/A'}
-                    </p>
-                  </div>
-                  <div className={`${t.card} px-3 py-2`}>
-                    <p className={`text-[10px] uppercase font-bold ${t.textMuted}`}>Total Assets</p>
-                    <p className={`font-mono mt-1 font-bold ${t.textPrimary}`}>
-                      {selectedReport.total_assets != null ? `Rs. ${selectedReport.total_assets.toLocaleString()}` : 'N/A'}
-                    </p>
-                  </div>
-                  <div className={`${t.card} px-3 py-2`}>
-                    <p className={`text-[10px] uppercase font-bold ${t.textMuted}`}>Total Liabilities</p>
-                    <p className={`font-mono mt-1 font-bold ${t.textPrimary}`}>
-                      {(() => {
-                        const liab =
-                          selectedReport.total_liabilities ??
-                          (selectedReport.total_current_liabilities != null || selectedReport.total_non_current_liabilities != null
-                            ? (selectedReport.total_current_liabilities || 0) + (selectedReport.total_non_current_liabilities || 0)
-                            : null);
-                        return liab != null ? `Rs. ${liab.toLocaleString()}` : 'N/A';
-                      })()}
-                    </p>
-                  </div>
-                  <div className={`${t.card} px-3 py-2`}>
-                    <p className={`text-[10px] uppercase font-bold ${t.textMuted}`}>Total Equity</p>
-                    <p className={`font-mono mt-1 font-bold ${t.isDark ? 'text-blue-400' : 'text-blue-600'}`}>
-                      {selectedReport.total_equity != null ? `Rs. ${selectedReport.total_equity.toLocaleString()}` : 'N/A'}
-                    </p>
-                  </div>
-                  <div className={`${t.card} px-3 py-2`}>
-                    <p className={`text-[10px] uppercase font-bold ${t.textMuted}`}>Basic EPS</p>
-                    <p className={`font-mono mt-1 font-bold ${t.textPrimary}`}>
-                      {selectedReport.eps_basic != null ? `Rs. ${selectedReport.eps_basic.toLocaleString()}` : 'N/A'}
-                    </p>
-                  </div>
-                  <div className={`${t.card} px-3 py-2`}>
-                    <p className={`text-[10px] uppercase font-bold ${t.textMuted}`}>Operating Cash Flow</p>
-                    <p className={`font-mono mt-1 font-bold ${t.textPrimary}`}>
-                      {selectedReport.operating_cash_flow != null ? `Rs. ${selectedReport.operating_cash_flow.toLocaleString()}` : 'N/A'}
-                    </p>
-                  </div>
-                  <div className={`${t.card} px-3 py-2`}>
-                    <p className={`text-[10px] uppercase font-bold ${t.textMuted}`}>Cash at End</p>
-                    <p className={`font-mono mt-1 font-bold ${t.textPrimary}`}>
-                      {selectedReport.cash_at_end != null ? `Rs. ${selectedReport.cash_at_end.toLocaleString()}` : 'N/A'}
-                    </p>
-                  </div>
-                  <div className={`${t.card} px-3 py-2`}>
-                    <p className={`text-[10px] uppercase font-bold ${t.textMuted}`}>EBIT</p>
-                    <p className={`font-mono mt-1 font-bold ${t.textPrimary}`}>
-                      {selectedReport.ebit != null ? `Rs. ${selectedReport.ebit.toLocaleString()}` : 'N/A'}
-                    </p>
-                  </div>
-                  <div className={`${t.card} px-3 py-2`}>
-                    <p className={`text-[10px] uppercase font-bold ${t.textMuted}`}>Dividends / Share</p>
-                    <p className={`font-mono mt-1 font-bold ${t.textPrimary}`}>
-                      {selectedReport.dividends_per_share != null ? `Rs. ${selectedReport.dividends_per_share.toLocaleString()}` : 'N/A'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-              {autoVerifyFeedback && (
-                <div
-                  className={`p-2.5 rounded-lg text-xs font-mono ${getBadgeClass(
-                    autoVerifyFeedback.ok ? 'emerald' : 'amber',
-                    t.isDark
-                  )}`}
-                >
-                  {autoVerifyFeedback.message}
-                </div>
-              )}
-            </div>
-
-            <div className={`p-4 border-t ${t.divider} ${t.isDark ? 'bg-slate-900/50' : 'bg-slate-50'} flex flex-wrap justify-end gap-3`}>
-              {selectedReport.needs_review && (
-                <>
-                  <button
-                    onClick={() => handleAutoVerifyReport(selectedReport)}
-                    disabled={autoVerifying}
-                    className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-[11px] font-bold uppercase tracking-wider hover:bg-emerald-700 transition-colors disabled:opacity-60"
-                  >
-                    {autoVerifying ? 'Checking...' : 'Auto Verify'}
-                  </button>
-                  <button
-                    onClick={() => handleVerifyReport(selectedReport)}
-                    className={`px-5 py-2 ${t.primaryBtn} text-[11px] font-bold uppercase tracking-wider`}
-                  >
-                    Mark Verified
-                  </button>
-                </>
-              )}
-              <button
-                onClick={() => {
-                  setAutoVerifyFeedback(null);
-                  setSelectedReport(null);
-                }}
-                className={`px-5 py-2 ${t.secondaryBtn} text-[11px] font-bold uppercase tracking-wider`}
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
+        <ReportCompletenessModal
+          report={selectedReport}
+          sector={String(
+            companies.find((c) => c.symbol === selectedSymbol)?.sector || companyInfo?.sector || ''
+          )}
+          isFinancialSector={(() => {
+            const s = String(
+              companies.find((c) => c.symbol === selectedSymbol)?.sector || companyInfo?.sector || ''
+            ).toLowerCase();
+            return s.includes('bank') || s.includes('diversified financial') || s.includes('insurance');
+          })()}
+          onClose={() => {
+            setAutoVerifyFeedback(null);
+            setSelectedReport(null);
+          }}
+          onSaved={async (updated) => {
+            setSelectedReport(updated);
+            if (selectedSymbol) {
+              await fetchFinancials(selectedSymbol);
+              fetch(`/api/companies/${encodeURIComponent(selectedSymbol)}/ratios-news`)
+                .then((r) => (r.ok ? r.json() : null))
+                .then((rn) => { if (rn) setRatiosNews(rn); })
+                .catch(() => {});
+            }
+          }}
+          onConfirmUnits={async (rep, mult) => {
+            if (!rep._id) return;
+            const res = await fetch(`/api/financials/${encodeURIComponent(rep._id)}/confirm-units`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ units_multiplier: mult }),
+            });
+            const json = await res.json();
+            if (!res.ok) throw new Error(json.error || 'Failed to confirm units');
+            if (json.data) setSelectedReport(json.data);
+            if (selectedSymbol) await fetchFinancials(selectedSymbol);
+          }}
+        />
       )}
     </PageShell>
   );

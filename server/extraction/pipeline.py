@@ -1211,6 +1211,22 @@ def extract_pdf(
     if eq_parent is None and te_val is not None and fp_nci is not None:
         eq_parent = round(float(te_val) - float(fp_nci), 2)
 
+    if pdf_path and (
+        primary.get('dividends_per_share') is None
+        or (profile_used in ('bank', 'finance', 'insurance') and (primary.get('npl_ratio') is None or primary.get('capital_adequacy_ratio') is None))
+    ):
+        try:
+            from .highlights import extract_highlights_ratios_from_pdf
+            hl_ratios = extract_highlights_ratios_from_pdf(
+                pdf_path,
+                is_bank_or_finance=(profile_used in ('bank', 'finance', 'insurance')),
+            )
+            for hk, hv in hl_ratios.items():
+                if primary.get(hk) is None:
+                    primary[hk] = hv
+        except Exception as _hl_exc:
+            logger.debug('Highlights ratio scan skipped for %s: %s', pdf_path, _hl_exc)
+
     report_payload: Optional[Dict[str, Any]] = None
     if eff_symbol and fiscal_year is not None:
         report_payload = {
@@ -1257,6 +1273,9 @@ def extract_pdf(
             'inventories': primary.get('inventories'),
             'trade_receivables': primary.get('trade_receivables'),
             'dividends_paid': primary.get('dividends_paid'),
+            'dividends_per_share': primary.get('dividends_per_share'),
+            'npl_ratio': primary.get('npl_ratio'),
+            'capital_adequacy_ratio': primary.get('capital_adequacy_ratio'),
             'impairment_charges': primary.get('impairment_charges'),
             'shares_outstanding': shares_ref,
             'status': 'valid' if extraction_status == 'auto_verified' else 'needs_review',

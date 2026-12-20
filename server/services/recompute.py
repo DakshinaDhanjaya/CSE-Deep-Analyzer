@@ -502,6 +502,11 @@ def recompute_score_for_symbol(symbol: str) -> Optional[ScoreRecord]:
         aspi_prices=aspi_prices,
     )
     upsert_score(score)
+    try:
+        from .ratios import recompute_computed_ratios_for_symbol
+        recompute_computed_ratios_for_symbol(symbol)
+    except Exception:
+        pass
     return score
 
 
@@ -666,6 +671,11 @@ def recompute_all_scores() -> Dict[str, Any]:
             sc.action_reason = re_radar.get('action_reason')
             sc.playbooks = list(re_radar.get('playbooks') or [])
         saved_count = upsert_scores_bulk(finalized, calibration)
+        try:
+            from .ratios import recompute_all_computed_ratios
+            recompute_all_computed_ratios()
+        except Exception:
+            pass
         _recompute_status['updated_at'] = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
         return {'count': saved_count, 'failed': _recompute_status['failed'], 'calibration': calibration}
     finally:

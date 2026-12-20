@@ -32,10 +32,15 @@ export interface FinancialData {
   gross_profit?: number;
   results_from_operating_activities?: number;
   ebit?: number;
+  finance_income?: number;
   interest_expense?: number;
   profit_before_tax?: number;
+  income_tax_expense?: number;
   net_profit?: number;
   profit_attributable_to_parent?: number;
+  depreciation_amortization?: number;
+  fair_value_gains?: number;
+  impairment_charges?: number;
   eps_basic?: number;
   eps_diluted?: number;
   dps?: number;
@@ -43,17 +48,26 @@ export interface FinancialData {
   shares_outstanding?: number;
   total_assets?: number;
   total_current_assets?: number;
+  inventories?: number;
+  trade_receivables?: number;
   total_equity?: number;
+  equity_attributable_to_parent?: number;
+  non_controlling_interest?: number;
+  stated_capital?: number;
   retained_earnings?: number;
   total_current_liabilities?: number;
   total_non_current_liabilities?: number;
+  short_term_debt?: number;
   long_term_debt?: number;
+  lease_liabilities?: number;
+  total_debt?: number;
   total_liabilities?: number;
   operating_cash_flow?: number;
   investing_cash_flow?: number;
   financing_cash_flow?: number;
   capex?: number;
   free_cash_flow?: number;
+  dividends_paid?: number;
   cash_at_end?: number;
   net_asset_value_per_share?: number;
   net_interest_income?: number;
@@ -61,7 +75,40 @@ export interface FinancialData {
   capital_adequacy_ratio?: number;
   raw_text_used?: string;
   extraction_status?: string | null;
+  status?: string;
+  verified_at?: string | null;
+  created_at?: string;
+  has_pdf?: boolean;
+  verification_method?: 'manual' | 'ai_verified' | 'pdfplumber' | 'rule';
+  has_derived_component?: boolean;
+  has_ytd_adjustment?: boolean;
+  profile_used?: string | null;
   needs_review: boolean;
+}
+
+export interface RatiosNewsResponse {
+  symbol: string;
+  ratio: Record<string, any> | null;
+  merged: Record<string, any> | null;
+  scans: Array<{
+    id: number | string;
+    report_id?: string | null;
+    symbol: string;
+    scanned_at: string;
+    overall_risk_level: string;
+    summary_short?: string | null;
+    total_one_off_net_lkr?: number | null;
+    one_off_items_json?: any[];
+    red_flags_json?: any[];
+    catalysts_json?: any[];
+  }>;
+  announcements: Array<{
+    id: string;
+    symbol: string;
+    published_at: string;
+    title: string;
+    category: string;
+  }>;
 }
 
 export type PerformanceProfile = 'eco' | 'balanced' | 'max';

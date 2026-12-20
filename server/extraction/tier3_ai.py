@@ -60,6 +60,9 @@ TIER3_FIELD_NAMES = (
     'investing_cash_flow',
     'financing_cash_flow',
     'dividends_paid',
+    'dividends_per_share',
+    'npl_ratio',
+    'capital_adequacy_ratio',
 )
 
 GEMINI_MODELS = ('gemini-3.1-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemma-3-27b-it')
