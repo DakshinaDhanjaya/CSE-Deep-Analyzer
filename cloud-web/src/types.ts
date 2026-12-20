@@ -1,0 +1,377 @@
+export interface SyncMetadata {
+  id: number;
+  synced_at: string;
+  db_user_version: number | null;
+  latest_price_date: string | null;
+  latest_report_period: string | null;
+  companies_count: number;
+  scores_count: number;
+  reports_count: number;
+  notes: string | null;
+}
+
+export interface Company {
+  symbol: string;
+  name: string;
+  sector: string;
+  isin: string | null;
+  last_synced_at: string | null;
+  stock_id: number | null;
+  market_cap: number | null;
+  quantity_issued: number | null;
+  is_sp_sl20: boolean;
+  fiscal_year_end_month: number | null;
+}
+
+export interface ScoreRow {
+  symbol: string;
+  composite: number | null;
+  rating: string;
+  confidence: string;
+  pillars_json: Record<string, { score?: number | null; weight?: number; effective_weight?: number; coverage?: number }>;
+  drivers_json: {
+    positive_drivers?: Array<{ pillar: string; label: string; impact: number; detail: string }>;
+    negative_drivers?: Array<{ pillar: string; label: string; impact: number; detail: string }>;
+    metrics?: Record<string, number | string | null>;
+    green_flags?: string[];
+  };
+  flags_json: string[];
+  report_period_used: string | null;
+  computed_at: string;
+  macro_impact_score: number | null;
+  macro_stance: string | null;
+  macro_drivers: string | null;
+  base_composite: number | null;
+  base_rating: string | null;
+  base_mos_pct: number | null;
+  data_source: string | null;
+  fair_value: number | null;
+  mos_pct: number | null;
+  safety_tier: string | null;
+  tech_signal: string | null;
+  rating_note: string | null;
+  rs_rating: number | null;
+  rs_vs_aspi_63d_pct: number | null;
+  rvol_20d: number | null;
+  accum_ratio_10d: number | null;
+  smart_money_signal: string | null;
+  market_stage: string | null;
+  pct_from_52w_high: number | null;
+  vcp_tightness: number | null;
+  action_status: string | null;
+  action_reason: string | null;
+  playbooks_json: unknown;
+  entry_zone_low: number | null;
+  entry_zone_high: number | null;
+  stop_loss: number | null;
+  target_price: number | null;
+  net_rr_ratio: number | null;
+  net_upside_pct: number | null;
+  net_risk_pct: number | null;
+}
+
+export interface ComputedRatio {
+  symbol: string;
+  std_symbol: string;
+  cse_name: string | null;
+  sector: string | null;
+  latest_price: number | null;
+  latest_price_date: string | null;
+  market_cap: number | null;
+  beta: number | null;
+  week_52_high: number | null;
+  week_52_low: number | null;
+  quantity_issued: number | null;
+  pe_ttm: number | null;
+  pe_reason: string | null;
+  pb: number | null;
+  pb_reason: string | null;
+  roe: number | null;
+  roe_reason: string | null;
+  debt_to_equity: number | null;
+  de_reason: string | null;
+  div_yield: number | null;
+  div_yield_reason: string | null;
+  net_margin: number | null;
+  net_margin_reason: string | null;
+  report_period: string | null;
+  source: string;
+  computed_at: string;
+}
+
+export interface MergedFundamental {
+  std_symbol: string;
+  cse_symbol: string | null;
+  cse_name: string | null;
+  sector: string | null;
+  cse_close: number | null;
+  market_cap: number | null;
+  beta: number | null;
+  week_52_high: number | null;
+  week_52_low: number | null;
+  quantity_issued: number | null;
+  tv_ticker: string | null;
+  tv_name: string | null;
+  tv_close: number | null;
+  price_earnings_ttm: number | null;
+  price_book_fq: number | null;
+  return_on_equity: number | null;
+  return_on_assets: number | null;
+  earnings_per_share_basic_ttm: number | null;
+  debt_to_equity: number | null;
+  dividends_yield: number | null;
+  fetched_at: string | null;
+}
+
+export interface ReportRow {
+  id: string;
+  symbol: string;
+  fiscal_year: number;
+  period: string;
+  level: string;
+  revenue: number | null;
+  net_profit: number | null;
+  total_assets: number | null;
+  total_liabilities: number | null;
+  total_equity: number | null;
+  eps: number | null;
+  operating_cash_flow: number | null;
+  cash_at_end: number | null;
+  current_assets: number | null;
+  current_liabilities: number | null;
+  long_term_debt: number | null;
+  interest_expense: number | null;
+  ebit: number | null;
+  retained_earnings: number | null;
+  dividends_per_share: number | null;
+  shares_outstanding: number | null;
+  gross_profit: number | null;
+  eps_diluted: number | null;
+  profit_attributable_to_parent: number | null;
+  profit_before_tax: number | null;
+  investing_cash_flow: number | null;
+  financing_cash_flow: number | null;
+  capex: number | null;
+  free_cash_flow: number | null;
+  non_current_liabilities: number | null;
+  net_interest_income: number | null;
+  npl_ratio: number | null;
+  capital_adequacy_ratio: number | null;
+  cost_of_sales: number | null;
+  total_debt: number | null;
+  short_term_debt: number | null;
+  lease_liabilities: number | null;
+  depreciation_amortization: number | null;
+  dividends_paid: number | null;
+  status: string;
+  verified_at: string | null;
+  units_multiplier: number;
+  units_source: string;
+  extraction_status: string | null;
+  period_end_date: string | null;
+  months_covered: number | null;
+  fiscal_year_end_month: number | null;
+  verification_method: 'manual' | 'ai_verified' | 'pdfplumber' | 'rule';
+  has_derived_component: boolean;
+  has_ytd_adjustment: boolean;
+}
+
+export interface SectorBenchmark {
+  sector: string;
+  median_pe: number | null;
+  median_pb: number | null;
+  median_roe: number | null;
+  median_net_margin: number | null;
+  median_debt_equity: number | null;
+  sample_size: number;
+  computed_at: string;
+}
+
+export interface MacroRegimeSnapshot {
+  id: number;
+  as_of_date: string;
+  source: string;
+  regime_label: string;
+  overall_macro_score: number;
+  volatility_multiplier: number;
+  factors_json: Array<{ key: string; label: string; short_label?: string; score: number; trend?: string; rationale?: string }>;
+  sector_tilts_json: Record<string, number>;
+  summary: string;
+  catalysts_json: string[];
+  created_at: string;
+}
+
+export interface CalibrationRow {
+  id: number;
+  active_basis: string;
+  cutoffs_json: { strong_buy?: number; buy?: number; hold?: number; sell?: number };
+  distribution_json: Record<string, number>;
+  computed_at: string;
+}
+
+export interface PriceDaily {
+  symbol: string;
+  date: string;
+  high: number | null;
+  low: number | null;
+  close: number;
+  volume: number | null;
+  turnover: number | null;
+}
+
+export interface PriceMonthly {
+  symbol: string;
+  month: string;
+  month_end_date: string;
+  close: number;
+  monthly_return: number | null;
+  volume: number | null;
+  turnover: number | null;
+  obs_count: number;
+}
+
+export interface OptimizerInput {
+  symbol: string;
+  annualized_return: number | null;
+  annualized_vol: number | null;
+  avg_daily_turnover: number | null;
+  beta_vs_aspi: number | null;
+  obs_count: number;
+  as_of_date: string | null;
+}
+
+export interface TechnicalSignalLatest {
+  symbol: string;
+  trade_date: string;
+  close: number;
+  ema_9: number | null;
+  ema_21: number | null;
+  ema_50: number | null;
+  ema_200: number | null;
+  rsi_14: number | null;
+  macd: number | null;
+  macd_hist: number | null;
+  macd_signal: number | null;
+  bb_lower: number | null;
+  bb_mid: number | null;
+  bb_upper: number | null;
+  atr_14: number | null;
+  obv: number | null;
+  signal_golden_cross: boolean;
+  signal_golden_cross_entry: boolean;
+  signal_rsi_overbought: boolean;
+  signal_rsi_oversold: boolean;
+  signal_volume_spike: boolean;
+  computed_at: string;
+}
+
+export interface AnnouncementRow {
+  id: string;
+  symbol: string;
+  published_at: string | null;
+  title: string;
+  category: string;
+}
+
+export interface QualitativeScan {
+  id: number;
+  report_id: string;
+  ticker: string;
+  scanned_at: string;
+  provider_model: string | null;
+  status: string;
+  one_off_items_json: unknown[];
+  total_one_off_net_lkr: number | null;
+  red_flags_json: unknown[];
+  catalysts_json: unknown[];
+  overall_risk_level: string;
+  summary_short: string | null;
+}
+
+export interface ScreenerItem {
+  symbol: string;
+  name: string;
+  sector: string;
+  is_sp_sl20: boolean;
+  fiscal_year_end_month: number | null;
+  market_cap: number | null;
+  price: number | null;
+  price_date: string | null;
+  composite: number | null;
+  rating: string;
+  confidence: string;
+  safety_tier: string | null;
+  fair_value: number | null;
+  mos_pct: number | null;
+  pe: number | null;
+  pb: number | null;
+  roe: number | null;
+  roa: number | null;
+  debt_to_equity: number | null;
+  div_yield: number | null;
+  net_margin: number | null;
+  beta: number | null;
+  macro_impact_score: number | null;
+  macro_stance: string | null;
+  tech_signal: string | null;
+  action_status: string | null;
+  report_period_used: string | null;
+  avg_daily_turnover: number | null;
+  annualized_return: number | null;
+  annualized_vol: number | null;
+}
+
+export interface UserProfile {
+  id: string;
+  email: string | null;
+  display_name: string | null;
+  avatar_url: string | null;
+  default_fee_pct: number;
+  default_wht_pct: number;
+}
+
+export interface UserWatchlistRow {
+  symbol: string;
+  last_seen_rating: string | null;
+  added_at: string;
+}
+
+export interface UserHoldingRow {
+  id: string;
+  symbol: string;
+  quantity: number;
+  buy_price: number;
+  buy_date: string | null;
+  last_seen_rating: string | null;
+  notes: string | null;
+}
+
+export interface UserTransactionRow {
+  id: string;
+  symbol: string;
+  tx_type: 'BUY' | 'SELL' | 'DIVIDEND' | 'SPLIT';
+  quantity: number | null;
+  price: number | null;
+  fee_amount: number;
+  tx_date: string;
+  notes: string | null;
+}
+
+export interface ComparisonHistoryItem {
+  id: string;
+  symbols: string[];
+  symbols_key: string;
+  title: string | null;
+  pinned: boolean;
+  view_count: number;
+  last_viewed_at: string;
+}
+
+export interface OptimizerScenarioRow {
+  id: string;
+  name: string;
+  config_json: Record<string, unknown>;
+  allocations_json: unknown[];
+  summary_json: Record<string, unknown>;
+  updated_at: string;
+}

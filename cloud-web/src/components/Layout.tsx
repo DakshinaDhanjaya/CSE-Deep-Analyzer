@@ -1,0 +1,314 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import {
+  Activity,
+  AlertTriangle,
+  BarChart3,
+  BookOpen,
+  Briefcase,
+  GitCompare,
+  Layers,
+  LogOut,
+  Menu,
+  PieChart,
+  Search,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
+import type { Company, SyncMetadata } from '../types.ts';
+import { useAuth } from '../lib/auth.tsx';
+import { fetchCompanies, fetchSyncMetadata } from '../lib/data.ts';
+import { isSupabaseConfigured } from '../lib/supabase.ts';
+
+const NAV_ITEMS = [
+  { to: '/', label: 'Home', icon: Activity },
+  { to: '/recommendations', label: 'Screener', icon: SlidersHorizontal },
+  { to: '/sectors', label: 'Sectors', icon: Layers },
+  { to: '/compare', label: 'Compare', icon: GitCompare },
+  { to: '/optimizer', label: 'Optimizer', icon: PieChart },
+  { to: '/portfolio', label: 'Portfolio', icon: Briefcase },
+];
+
+export default function Layout({ children }: { children: React.ReactNode }) {
+  const { user, profile, signInWithGoogle, signOut } = useAuth();
+  const navigate = useNavigate();
+  const [syncMeta, setSyncMeta] = useState<SyncMetadata | null>(null);
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [searchQ, setSearchQ] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const searchRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    void fetchSyncMetadata().then(setSyncMeta);
+    void fetchCompanies().then(setCompanies);
+  }, []);
+
+  useEffect(() => {
+    const onDoc = (e: MouseEvent) => {
+      if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
+        setSearchOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, []);
+
+  const matches = useMemo(() => {
+    const q = searchQ.trim().toLowerCase();
+    if (!q) return [];
+    return companies
+      .map((c) => {
+        const s = c.symbol.toLowerCase();
+        const n = c.name.toLowerCase();
+        let rank = 99;
+        if (s.startsWith(q)) rank = 0;
+        else if (s.includes(q)) rank = 1;
+        else if (n.split(/\s+/).some((w) => w.startsWith(q))) rank = 2;
+        else if (n.includes(q)) rank = 3;
+        return { c, rank };
+      })
+      .filter((x) => x.rank < 99)
+      .sort((a, b) => a.rank - b.rank || a.c.symbol.localeCompare(b.c.symbol))
+      .slice(0, 8)
+      .map((x) => x.c);
+  }, [companies, searchQ]);
+
+  const syncedDate = syncMeta?.synced_at ? syncMeta.synced_at.slice(0, 10) : '—';
+  const priceDate = syncMeta?.latest_price_date || '—';
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      <header className="sticky top-0 z-40 glass-card border-x-0 border-t-0">
+        <div className="max-w-7xl mx-auto px-3 sm:px-5 h-14 flex items-center gap-3">
+          <Link to="/" className="flex items-center gap-2 shrink-0 font-bold tracking-tight text-sm sm:text-base text-white">
+            <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-500 to-cyan-400 flex items-center justify-center shadow-lg">
+              <BarChart3 size={15} className="text-slate-950" />
+            </span>
+            <span className="hidden sm:inline">CSE Deep Analyzer</span>
+            <span className="sm:hidden">CSE</span>
+          </Link>
+
+          <nav className="hidden lg:flex items-center gap-1 ml-2">
+            {NAV_ITEMS.map(({ to, label }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={to === '/'}
+                className={({ isActive }) =>
+                  `px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+                    isActive
+                      ? 'bg-blue-500/20 text-sky-300 border border-sky-400/30'
+                      : 'text-slate-300 hover:text-white hover:bg-white/5 border border-transparent'
+                  }`
+                }
+              >
+                {label}
+              </NavLink>
+            ))}
+          </nav>
+
+          <div ref={searchRef} className="relative flex-1 max-w-xs ml-auto">
+            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQ}
+              onFocus={() => setSearchOpen(true)}
+              onChange={(e) => {
+                setSearchQ(e.target.value);
+                setSearchOpen(true);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && matches[0]) {
+                  navigate(`/company/${encodeURIComponent(matches[0].symbol)}`);
+                  setSearchQ('');
+                  setSearchOpen(false);
+                } else if (e.key === 'Escape') {
+                  setSearchOpen(false);
+                }
+              }}
+              placeholder="Search ticker or name..."
+              className="w-full glass-input pl-8 pr-3 py-1.5 text-xs"
+            />
+            {searchOpen && matches.length > 0 && (
+              <div className="absolute right-0 mt-1.5 w-72 sm:w-80 bg-[#0f172a]/95 backdrop-blur-xl border border-white/15 rounded-xl shadow-2xl overflow-hidden z-50">
+                {matches.map((c) => (
+                  <button
+                    key={c.symbol}
+                    type="button"
+                    onClick={() => {
+                      navigate(`/company/${encodeURIComponent(c.symbol)}`);
+                      setSearchQ('');
+                      setSearchOpen(false);
+                    }}
+                    className="w-full px-3 py-2 text-left hover:bg-white/10 flex items-center justify-between gap-2 border-b border-white/5 last:border-0"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-mono font-bold text-white">{c.symbol}</div>
+                      <div className="text-[11px] text-slate-300 truncate">{c.name}</div>
+                    </div>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 shrink-0 max-w-[110px] truncate">
+                      {c.sector}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="hidden sm:block relative shrink-0">
+            {user ? (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen((v) => !v)}
+                  className="flex items-center gap-2 px-2 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-xs"
+                >
+                  {profile?.avatar_url ? (
+                    <img src={profile.avatar_url} alt="" className="w-6 h-6 rounded-full object-cover" />
+                  ) : (
+                    <span className="w-6 h-6 rounded-full bg-sky-500/30 text-sky-200 flex items-center justify-center font-bold text-[10px]">
+                      {(profile?.display_name || user.email || 'U')[0].toUpperCase()}
+                    </span>
+                  )}
+                  <span className="max-w-[110px] truncate text-slate-200">
+                    {profile?.display_name?.split(' ')[0] || 'Account'}
+                  </span>
+                </button>
+                {menuOpen && (
+                  <div className="absolute right-0 mt-2 w-56 bg-[#0f172a]/95 backdrop-blur-xl border border-white/15 rounded-xl shadow-2xl p-2 z-50 text-xs space-y-1">
+                    <div className="px-2 py-1.5 border-b border-white/10">
+                      <div className="font-semibold text-white truncate">{profile?.display_name || 'Google User'}</div>
+                      <div className="text-[11px] text-slate-400 truncate">{profile?.email || user.email}</div>
+                    </div>
+                    <Link to="/portfolio" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded-lg hover:bg-white/10 text-slate-200">
+                      Portfolio &amp; Watchlist
+                    </Link>
+                    <Link to="/optimizer" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded-lg hover:bg-white/10 text-slate-200">
+                      Saved Scenarios
+                    </Link>
+                    <Link to="/compare" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded-lg hover:bg-white/10 text-slate-200">
+                      Compare History
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void signOut();
+                      }}
+                      className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-rose-500/20 text-rose-300 flex items-center gap-1.5"
+                    >
+                      <LogOut size={12} /> Sign Out
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={!isSupabaseConfigured}
+                onClick={() => void signInWithGoogle()}
+                className="px-3 py-1.5 rounded-full bg-white text-slate-900 hover:bg-slate-100 text-xs font-semibold whitespace-nowrap transition-colors disabled:opacity-50"
+              >
+                Continue with Google
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setMobileOpen((v) => !v)}
+            className="lg:hidden p-1.5 rounded-lg hover:bg-white/10 text-slate-200"
+            aria-label="Toggle menu"
+          >
+            {mobileOpen ? <X size={18} /> : <Menu size={18} />}
+          </button>
+        </div>
+
+        <div className="border-t border-white/5 bg-slate-950/35">
+          <div className="max-w-7xl mx-auto px-3 sm:px-5 py-1 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-400">
+            <span>
+              Synced: <strong className="text-slate-200">{syncedDate}</strong> · Prices as of:{' '}
+              <strong className="text-slate-200">{priceDate}</strong>
+            </span>
+            {!isSupabaseConfigured && (
+              <span className="text-amber-300">Configure VITE_SUPABASE_URL &amp; VITE_SUPABASE_ANON_KEY to load live data</span>
+            )}
+          </div>
+        </div>
+
+        {mobileOpen && (
+          <div className="lg:hidden border-t border-white/10 bg-[#0b1224]/95 px-3 py-3 space-y-1">
+            {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={to === '/'}
+                onClick={() => setMobileOpen(false)}
+                className={({ isActive }) =>
+                  `flex items-center gap-2 px-3 py-2 rounded-lg text-sm ${
+                    isActive ? 'bg-blue-500/20 text-sky-300' : 'text-slate-200 hover:bg-white/5'
+                  }`
+                }
+              >
+                <Icon size={15} /> {label}
+              </NavLink>
+            ))}
+            <NavLink
+              to="/methodology"
+              onClick={() => setMobileOpen(false)}
+              className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-slate-200 hover:bg-white/5"
+            >
+              <BookOpen size={15} /> Methodology &amp; Glossary
+            </NavLink>
+            <div className="pt-2 border-t border-white/10">
+              {user ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    void signOut();
+                  }}
+                  className="w-full px-3 py-2 rounded-lg bg-rose-500/15 text-rose-300 text-sm text-left"
+                >
+                  Sign Out ({profile?.email || user.email})
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!isSupabaseConfigured}
+                  onClick={() => void signInWithGoogle()}
+                  className="w-full px-3 py-2 rounded-lg bg-white text-slate-900 font-semibold text-sm disabled:opacity-50"
+                >
+                  Continue with Google
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </header>
+
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-5 py-5 space-y-5">
+        {children}
+      </main>
+
+      <footer className="border-t border-white/10 bg-slate-950/50 mt-8">
+        <div className="max-w-7xl mx-auto px-3 sm:px-5 py-4 space-y-3">
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200 flex items-start gap-2">
+            <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+            <span>
+              Educational research tool only — not licensed investment advice. Data is synced periodically from local verified CSE filings and may be delayed.
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+            <span>CSE Deep Analyzer Cloud Viewer</span>
+            <Link to="/methodology" className="hover:text-sky-300 flex items-center gap-1">
+              <BookOpen size={13} /> Methodology, Glossary &amp; Disclaimer
+            </Link>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}
