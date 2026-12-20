@@ -2,13 +2,38 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeftRight, Bookmark, GitCompare, ShieldCheck } from 'lucide-react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import type { AnnouncementRow, Company, ComputedRatio, PriceDaily, QualitativeScan, ReportRow, ScoreRow, TechnicalSignalLatest } from '../types.ts';
+import type {
+  AnnouncementRow,
+  Company,
+  ComputedRatio,
+  MergedFundamental,
+  PriceDaily,
+  QualitativeScan,
+  ReportRow,
+  ScoreRow,
+  TechnicalSignalLatest,
+} from '../types.ts';
 import { useAuth } from '../lib/auth.tsx';
 import { fetchCompanyBundle, fetchCompanies } from '../lib/data.ts';
-import { fmtCompactLkr, fmtMonth, fmtNum, fmtUnitValue, getShareClass, getSiblingSymbol, isFinancialSector, ratingBadgeClass, verificationBadgeInfo } from '../lib/format.ts';
+import {
+  actionBadgeClass,
+  fmtCompactLkr,
+  fmtMonth,
+  fmtNum,
+  fmtSigned,
+  fmtUnitValue,
+  getShareClass,
+  getSiblingSymbol,
+  isFinancialSector,
+  qualRiskBadgeClass,
+  ratingBadgeClass,
+  safetyBadgeClass,
+  techBadgeClass,
+  verificationBadgeInfo,
+} from '../lib/format.ts';
 import { supabase } from '../lib/supabase.ts';
 
-type DetailTab = 'overview' | 'financials' | 'price' | 'ratios';
+type DetailTab = 'overview' | 'radar' | 'financials' | 'ratios';
 
 export default function CompanyDetailPage() {
   const { symbol = '' } = useParams();
@@ -25,6 +50,7 @@ export default function CompanyDetailPage() {
   const [company, setCompany] = useState<Company | null>(null);
   const [score, setScore] = useState<ScoreRow | null>(null);
   const [ratio, setRatio] = useState<ComputedRatio | null>(null);
+  const [merged, setMerged] = useState<MergedFundamental | null>(null);
   const [reports, setReports] = useState<ReportRow[]>([]);
   const [prices, setPrices] = useState<PriceDaily[]>([]);
   const [signal, setSignal] = useState<TechnicalSignalLatest | null>(null);
@@ -39,6 +65,7 @@ export default function CompanyDetailPage() {
       setCompany(b.company);
       setScore(b.score);
       setRatio(b.ratio);
+      setMerged(b.merged);
       setReports(b.reports);
       setPrices(b.prices);
       setSignal(b.signal);
@@ -46,8 +73,7 @@ export default function CompanyDetailPage() {
       setAnnouncements(b.announcements);
       setAllCompanies(list);
       const hasGroup = b.reports.some((r) => r.level === 'Group');
-      if (!hasGroup && b.reports.some((r) => r.level === 'Company')) setBasis('Company');
-      else setBasis('Group');
+      setBasis(!hasGroup && b.reports.some((r) => r.level === 'Company') ? 'Company' : 'Group');
       setLoading(false);
     });
   }, [decodedSym]);
@@ -74,6 +100,8 @@ export default function CompanyDetailPage() {
 
   const latestReport = reports[0] || null;
   const finSector = isFinancialSector(company?.sector);
+  const curPrice = ratio?.latest_price ?? signal?.close ?? null;
+  const playbooks = Array.isArray(score?.playbooks_json) ? score.playbooks_json : [];
 
   const handleAddWatchlist = async () => {
     if (!user || !supabase) {
@@ -89,7 +117,6 @@ export default function CompanyDetailPage() {
   };
 
   if (loading) return <div className="glass-card rounded-2xl p-8 text-center text-sm text-slate-400">Loading {decodedSym}...</div>;
-
   if (!company) {
     return (
       <div className="glass-card rounded-2xl p-8 text-center space-y-3">
@@ -99,6 +126,11 @@ export default function CompanyDetailPage() {
     );
   }
 
+  const bbMarkerPct =
+    signal && signal.bb_lower != null && signal.bb_upper != null && signal.bb_upper > signal.bb_lower
+      ? Math.max(2, Math.min(98, ((signal.close - signal.bb_lower) / (signal.bb_upper - signal.bb_lower)) * 100))
+      : 50;
+
   return (
     <div className="space-y-4">
       <section className="glass-card rounded-2xl p-5 space-y-4">
@@ -106,18 +138,10 @@ export default function CompanyDetailPage() {
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-lg font-bold text-sky-300">{company.symbol}</span>
-              <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-semibold text-slate-200">
-                {getShareClass(company.symbol)}
-              </span>
-              {company.is_sp_sl20 && (
-                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-semibold">S&amp;P SL20</span>
-              )}
+              <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-semibold text-slate-200">{getShareClass(company.symbol)}</span>
+              {company.is_sp_sl20 && <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-semibold">S&amp;P SL20</span>}
               {siblingSym && (
-                <button
-                  type="button"
-                  onClick={() => navigate(`/company/${encodeURIComponent(siblingSym)}`)}
-                  className="px-2 py-0.5 rounded-full bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-200 text-[10px] font-mono inline-flex items-center gap-1"
-                >
+                <button type="button" onClick={() => navigate(`/company/${encodeURIComponent(siblingSym)}`)} className="px-2 py-0.5 rounded-full bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-200 text-[10px] font-mono inline-flex items-center gap-1">
                   <ArrowLeftRight size={10} /> Switch to {siblingSym}
                 </button>
               )}
@@ -125,59 +149,48 @@ export default function CompanyDetailPage() {
             <h1 className="text-xl sm:text-2xl font-bold text-white">{company.name}</h1>
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
               <span>{company.sector}</span>
-              <span>·</span>
-              <span>FY End: {fmtMonth(company.fiscal_year_end_month)}</span>
-              {latestReport && (() => {
-                const vb = verificationBadgeInfo(latestReport.verification_method);
-                return (
-                  <span className={`px-2 py-0.5 rounded-full border text-[10px] inline-flex items-center gap-1 ${vb.cls}`}>
-                    <ShieldCheck size={11} /> {vb.label}
-                  </span>
-                );
-              })()}
-              {latestReport?.has_derived_component && (
-                <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-200 text-[10px]">
-                  Derived BS component
+              <span>· FY End: {fmtMonth(company.fiscal_year_end_month)}</span>
+              {latestReport && (
+                <span className={`px-2 py-0.5 rounded-full border text-[10px] inline-flex items-center gap-1 ${verificationBadgeInfo(latestReport.verification_method).cls}`}>
+                  <ShieldCheck size={11} /> {verificationBadgeInfo(latestReport.verification_method).label}
                 </span>
               )}
+              {latestReport?.has_derived_component && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-200 text-[10px]">Derived BS</span>
+              )}
               {latestReport?.has_ytd_adjustment && (
-                <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-200 text-[10px]">
-                  YTD-adjusted Qtr
-                </span>
+                <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-200 text-[10px]">YTD-adjusted Qtr</span>
+              )}
+              {latestReport?.llm_assisted && (
+                <span className="px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/30 text-purple-200 text-[10px]">LLM-assisted</span>
               )}
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-4">
             <div className="text-right">
-              <div className="text-[11px] text-slate-400">Latest Price ({ratio?.latest_price_date || '—'})</div>
-              <div className="text-2xl font-mono font-bold text-white">Rs {fmtNum(ratio?.latest_price)}</div>
+              <div className="text-[11px] text-slate-400">Price ({ratio?.latest_price_date || signal?.trade_date || '—'})</div>
+              <div className="text-2xl font-mono font-bold text-white">Rs {fmtNum(curPrice)}</div>
             </div>
             <div className="text-right">
               <div className="text-[11px] text-slate-400">Composite Score</div>
               <div className="flex items-center justify-end gap-2">
                 <span className="text-2xl font-mono font-bold text-white">{fmtNum(score?.composite, 1)}</span>
-                <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${ratingBadgeClass(score?.rating)}`}>
-                  {score?.rating || 'Insufficient data'}
-                </span>
+                <span className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${ratingBadgeClass(score?.rating)}`}>{score?.rating || 'Insufficient data'}</span>
               </div>
+              {score?.base_composite != null && score.composite != null && Math.abs(score.composite - score.base_composite) >= 0.1 && (
+                <div className="text-[10px] font-mono text-slate-400">Base: {fmtNum(score.base_composite, 1)} ({score.base_rating})</div>
+              )}
             </div>
           </div>
         </div>
 
         <div className="flex flex-wrap gap-2 pt-2 border-t border-white/10">
-          <button
-            type="button"
-            onClick={() => void handleAddWatchlist()}
-            className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold flex items-center gap-1.5"
-          >
-            <Bookmark size={13} /> Add to Watchlist
+          <button type="button" onClick={() => void handleAddWatchlist()} className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold flex items-center gap-1.5">
+            <Bookmark size={13} /> Watchlist
           </button>
-          <Link
-            to={`/compare?s=${encodeURIComponent([company.symbol, ...peerSymbols].join(','))}`}
-            className="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 text-sky-200 text-xs font-semibold flex items-center gap-1.5"
-          >
-            <GitCompare size={13} /> Compare with Sector Peers
+          <Link to={`/compare?s=${encodeURIComponent([company.symbol, ...peerSymbols].join(','))}`} className="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 text-sky-200 text-xs font-semibold flex items-center gap-1.5">
+            <GitCompare size={13} /> Compare Peers
           </Link>
           {watchNotice && <span className="text-xs text-emerald-300 self-center">{watchNotice}</span>}
         </div>
@@ -185,20 +198,16 @@ export default function CompanyDetailPage() {
 
       <div className="flex flex-wrap gap-1.5">
         {([
-          ['overview', 'Overview & Score'],
+          ['overview', 'Overview, Trade Setup & Playbooks'],
+          ['radar', 'Technical & Trader Radar'],
           ['financials', 'Financial Statements'],
-          ['price', 'Price & Signals'],
-          ['ratios', 'Ratios & Qualitative'],
+          ['ratios', 'Ratios, Qualitative & News'],
         ] as [DetailTab, string][]).map(([k, lbl]) => (
           <button
             key={k}
             type="button"
             onClick={() => setTab(k)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors ${
-              tab === k
-                ? 'bg-blue-500/25 border-sky-400/40 text-sky-200'
-                : 'glass-sub text-slate-300 hover:bg-white/10'
-            }`}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors ${tab === k ? 'bg-blue-500/25 border-sky-400/40 text-sky-200' : 'glass-sub text-slate-300 hover:bg-white/10'}`}
           >
             {lbl}
           </button>
@@ -206,170 +215,157 @@ export default function CompanyDetailPage() {
       </div>
 
       {tab === 'overview' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div className="lg:col-span-2 glass-card rounded-2xl p-4 space-y-4">
-            <h2 className="text-sm font-bold text-white">4-Pillar Score Breakdown</h2>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {['valuation', 'quality', 'growth', 'momentum'].map((pk) => {
-                const p = score?.pillars_json?.[pk];
-                return (
-                  <div key={pk} className="glass-sub rounded-xl p-3">
-                    <div className="text-[11px] uppercase text-slate-400 font-mono">{pk}</div>
-                    <div className="text-xl font-mono font-bold text-white mt-1">{fmtNum(p?.score, 1)}</div>
-                    <div className="text-[10px] text-slate-400">Weight: {p?.effective_weight ?? 0}%</div>
-                  </div>
-                );
-              })}
-            </div>
-            {score?.rating_note && (
-              <div className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3">
-                {score.rating_note}
-              </div>
-            )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="glass-sub rounded-xl p-3 space-y-1.5">
-                <div className="font-semibold text-emerald-300">Positive Drivers</div>
-                {(score?.drivers_json?.positive_drivers || []).length === 0 ? (
-                  <div className="text-slate-400">None recorded</div>
-                ) : (
-                  (score?.drivers_json?.positive_drivers || []).map((d, i) => (
-                    <div key={i} className="text-slate-200">• {d.label}: <span className="text-emerald-300">{d.detail}</span></div>
-                  ))
+        <div className="space-y-4">
+          {/* Smart Money & Trade Execution Plan */}
+          <section className="glass-card rounded-2xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-white">Smart Money &amp; Trade Execution Plan</h2>
+                {score?.action_status && <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${actionBadgeClass(score.action_status)}`}>{score.action_status}</span>}
+                {score?.market_stage && <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] text-slate-200">{score.market_stage}</span>}
+                {score?.smart_money_signal && (
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${score.smart_money_signal === 'Accumulation' ? 'bg-emerald-500/20 text-emerald-300' : score.smart_money_signal === 'Distribution' ? 'bg-rose-500/20 text-rose-300' : 'bg-white/10 text-slate-300'}`}>
+                    {score.smart_money_signal}
+                  </span>
                 )}
               </div>
-              <div className="glass-sub rounded-xl p-3 space-y-1.5">
-                <div className="font-semibold text-rose-300">Risks / Negative Drivers</div>
-                {(score?.drivers_json?.negative_drivers || []).length === 0 ? (
-                  <div className="text-slate-400">None recorded</div>
-                ) : (
-                  (score?.drivers_json?.negative_drivers || []).map((d, i) => (
-                    <div key={i} className="text-slate-200">• {d.label}: <span className="text-rose-300">{d.detail}</span></div>
-                  ))
-                )}
+              <div className="flex flex-wrap gap-1.5">
+                {playbooks.length > 0 ? playbooks.map((pb) => (
+                  <span key={pb} className="px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/30 text-sky-200 text-[10px] font-semibold">{pb}</span>
+                )) : <span className="text-[10px] text-slate-500">No playbook match</span>}
               </div>
             </div>
-          </div>
-
-          <div className="glass-card rounded-2xl p-4 space-y-3 text-xs">
-            <h2 className="text-sm font-bold text-white">Valuation &amp; Macro Context</h2>
-            <div className="space-y-2 font-mono">
-              <div className="flex justify-between"><span className="text-slate-400">Fair Value</span><span>Rs {fmtNum(score?.fair_value)}</span></div>
-              <div className="flex justify-between"><span className="text-slate-400">Margin of Safety</span><span>{fmtNum(score?.mos_pct, 1)}%</span></div>
-              <div className="flex justify-between"><span className="text-slate-400">Safety Tier</span><span>{score?.safety_tier || '—'}</span></div>
-              <div className="flex justify-between"><span className="text-slate-400">Confidence</span><span>{score?.confidence || '—'}</span></div>
-              <div className="flex justify-between"><span className="text-slate-400">Market Cap</span><span>{fmtCompactLkr(ratio?.market_cap ?? company.market_cap)}</span></div>
-              <div className="flex justify-between"><span className="text-slate-400">Macro Stance</span><span>{score?.macro_stance || '—'}</span></div>
+            {score?.action_reason && <div className="text-xs text-slate-300">{score.action_reason}</div>}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs font-mono">
+              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">Entry Zone</div><div className="font-bold text-white">{score?.entry_zone_low != null && score?.entry_zone_high != null ? `${score.entry_zone_low.toFixed(2)} – ${score.entry_zone_high.toFixed(2)}` : '—'}</div></div>
+              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">Stop / Target</div><div className="font-bold"><span className="text-rose-400">{fmtNum(score?.stop_loss)}</span> / <span className="text-emerald-400">{fmtNum(score?.target_price)}</span></div></div>
+              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">Net R:R</div><div className="font-bold text-white">{score?.net_rr_ratio != null ? `${score.net_rr_ratio.toFixed(2)}x` : '—'}</div></div>
+              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">Upside / Risk</div><div className="font-bold"><span className="text-emerald-400">{fmtSigned(score?.net_upside_pct, 1, '%')}</span> / <span className="text-rose-400">{fmtNum(score?.net_risk_pct, 1)}%</span></div></div>
+              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">Fair Value / MoS</div><div className="font-bold text-white">Rs {fmtNum(score?.fair_value, 1)} <span className={(score?.mos_pct ?? 0) >= 10 ? 'text-emerald-400' : 'text-slate-300'}>({fmtSigned(score?.mos_pct, 1, '%')})</span></div></div>
+              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">Base MoS / Macro</div><div className="font-bold text-slate-200">{fmtSigned(score?.base_mos_pct, 1, '%')} · {fmtSigned(score?.macro_impact_score, 1)}</div></div>
             </div>
-            {score?.macro_drivers && <div className="text-[11px] text-slate-300 pt-2 border-t border-white/10">{score.macro_drivers}</div>}
-          </div>
-        </div>
-      )}
+          </section>
 
-      {tab === 'financials' && (
-        <div className="glass-card rounded-2xl p-4 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex gap-1.5">
-              {(['Annual', 'Quarterly'] as const).map((pf) => (
-                <button
-                  key={pf}
-                  type="button"
-                  onClick={() => setPeriodFilter(pf)}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold ${periodFilter === pf ? 'bg-sky-500/25 text-sky-200 border border-sky-400/30' : 'bg-white/5 text-slate-300'}`}
-                >
-                  {pf}
-                </button>
-              ))}
-              {(['Group', 'Company'] as const).map((b) => (
-                <button
-                  key={b}
-                  type="button"
-                  onClick={() => setBasis(b)}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold ${basis === b ? 'bg-indigo-500/25 text-indigo-200 border border-indigo-400/30' : 'bg-white/5 text-slate-300'}`}
-                >
-                  {b}
-                </button>
-              ))}
-            </div>
-            <div className="flex gap-1 text-xs">
-              <button type="button" onClick={() => setUnit('Mn')} className={`px-2.5 py-1 rounded-lg ${unit === 'Mn' ? 'bg-white/20 text-white' : 'bg-white/5 text-slate-400'}`}>Rs Mn</button>
-              <button type="button" onClick={() => setUnit('K')} className={`px-2.5 py-1 rounded-lg ${unit === 'K' ? 'bg-white/20 text-white' : 'bg-white/5 text-slate-400'}`}>Rs &apos;000</button>
-            </div>
-          </div>
-
-          {filteredReports.length === 0 ? (
-            <div className="text-sm text-slate-400 py-8 text-center">
-              No {basis} {periodFilter.toLowerCase()} reports available for {company.symbol}.
-              {siblingSym && (
-                <div className="mt-2">
-                  <Link to={`/company/${encodeURIComponent(siblingSym)}`} className="text-sky-400 hover:underline">
-                    Check sibling share class {siblingSym} →
-                  </Link>
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div className="lg:col-span-2 glass-card rounded-2xl p-4 space-y-4">
+              <h2 className="text-sm font-bold text-white">4-Pillar Score Breakdown</h2>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {['valuation', 'quality', 'growth', 'momentum'].map((pk) => {
+                  const p = score?.pillars_json?.[pk];
+                  return (
+                    <div key={pk} className="glass-sub rounded-xl p-3 space-y-1">
+                      <div className="text-[11px] uppercase text-slate-400 font-mono">{pk}</div>
+                      <div className="text-xl font-mono font-bold text-white">{fmtNum(p?.score, 1)}</div>
+                      <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                        <div className={`h-full ${(p?.score ?? 0) >= 65 ? 'bg-emerald-400' : (p?.score ?? 0) >= 45 ? 'bg-amber-400' : 'bg-rose-400'}`} style={{ width: `${Math.min(100, Math.max(0, p?.score ?? 0))}%` }} />
+                      </div>
+                      <div className="text-[10px] text-slate-400">Wt: {p?.effective_weight ?? 0}%</div>
+                    </div>
+                  );
+                })}
+              </div>
+              {score?.rating_note && <div className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3">{score.rating_note}</div>}
+              {(score?.flags_json || []).length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {score!.flags_json.map((fl) => (
+                    <span key={fl} className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-rose-200 text-[10px]">{fl}</span>
+                  ))}
                 </div>
               )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="glass-sub rounded-xl p-3 space-y-1.5">
+                  <div className="font-semibold text-emerald-300">Positive Drivers</div>
+                  {(score?.drivers_json?.positive_drivers || []).map((d, i) => (
+                    <div key={i} className="text-slate-200">• {d.label}: <span className="text-emerald-300">{d.detail}</span></div>
+                  ))}
+                  {!(score?.drivers_json?.positive_drivers || []).length && <div className="text-slate-400">None recorded</div>}
+                </div>
+                <div className="glass-sub rounded-xl p-3 space-y-1.5">
+                  <div className="font-semibold text-rose-300">Risks / Negative Drivers</div>
+                  {(score?.drivers_json?.negative_drivers || []).map((d, i) => (
+                    <div key={i} className="text-slate-200">• {d.label}: <span className="text-rose-300">{d.detail}</span></div>
+                  ))}
+                  {!(score?.drivers_json?.negative_drivers || []).length && <div className="text-slate-400">None recorded</div>}
+                </div>
+              </div>
             </div>
-          ) : (
-            <>
-              <div className="h-56 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={[...filteredReports].reverse().slice(-8).map((r) => ({
-                    lbl: r.period === 'Annual' ? `FY${r.fiscal_year}` : `${r.fiscal_year} ${r.period}`,
-                    rev: (finSector ? r.net_interest_income ?? r.revenue : r.revenue) ? Number(((finSector ? r.net_interest_income ?? r.revenue : r.revenue)! / 1e6).toFixed(1)) : 0,
-                    np: r.net_profit ? Number((r.net_profit / 1e6).toFixed(1)) : 0,
-                  }))}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
-                    <XAxis dataKey="lbl" stroke="#94a3b8" fontSize={10} />
-                    <YAxis stroke="#94a3b8" fontSize={10} />
-                    <Tooltip contentStyle={{ backgroundColor: '#0f172a', border: '1px solid rgba(255,255,255,0.15)', fontSize: 12 }} />
-                    <Bar dataKey="rev" name={finSector ? 'NII / Rev (Mn)' : 'Revenue (Mn)'} fill="#38bdf8" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="np" name="Net Profit (Mn)" fill="#10b981" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs font-mono">
-                  <thead>
-                    <tr className="text-slate-400 border-b border-white/10 text-right">
-                      <th className="py-2 pr-3 text-left">Period</th>
-                      <th className="py-2 pr-3">{finSector ? 'NII / Rev' : 'Revenue'}</th>
-                      <th className="py-2 pr-3">Net Profit</th>
-                      <th className="py-2 pr-3">EPS</th>
-                      <th className="py-2 pr-3">Assets</th>
-                      <th className="py-2 pr-3">Equity</th>
-                      <th className="py-2 pr-3">OCF</th>
-                      <th className="py-2 text-left">Source</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredReports.map((r) => (
-                      <tr key={r.id} className="border-b border-white/5 hover:bg-white/5 text-right">
-                        <td className="py-2 pr-3 text-left text-white">{r.fiscal_year} {r.period}</td>
-                        <td className="py-2 pr-3">{fmtUnitValue(finSector ? r.net_interest_income ?? r.revenue : r.revenue, unit)}</td>
-                        <td className="py-2 pr-3">{fmtUnitValue(r.net_profit, unit)}</td>
-                        <td className="py-2 pr-3">{fmtNum(r.eps)}</td>
-                        <td className="py-2 pr-3">{fmtUnitValue(r.total_assets, unit)}</td>
-                        <td className="py-2 pr-3">{fmtUnitValue(r.total_equity, unit)}</td>
-                        <td className="py-2 pr-3">{fmtUnitValue(r.operating_cash_flow, unit)}</td>
-                        <td className="py-2 text-left">
-                          <span className={`px-1.5 py-0.5 rounded border text-[9px] ${verificationBadgeInfo(r.verification_method).cls}`}>
-                            {r.verification_method}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
+
+            <div className="glass-card rounded-2xl p-4 space-y-2.5 text-xs font-mono">
+              <h2 className="text-sm font-sans font-bold text-white">Safety &amp; Macro Context</h2>
+              <div className="flex justify-between"><span className="text-slate-400">Safety Tier</span><span className={`px-2 py-0.5 rounded border text-[10px] font-sans ${safetyBadgeClass(score?.safety_tier)}`}>{score?.safety_tier || '—'}</span></div>
+              <div className="flex justify-between"><span className="text-slate-400">Confidence</span><span>{score?.confidence || '—'}</span></div>
+              <div className="flex justify-between"><span className="text-slate-400">Data Source</span><span>{score?.data_source || '—'}</span></div>
+              <div className="flex justify-between"><span className="text-slate-400">Report Period</span><span>{score?.report_period_used || '—'}</span></div>
+              <div className="flex justify-between"><span className="text-slate-400">Market Cap</span><span>{fmtCompactLkr(ratio?.market_cap ?? company.market_cap)}</span></div>
+              <div className="flex justify-between"><span className="text-slate-400">Macro Stance</span><span>{score?.macro_stance || '—'}</span></div>
+              {score?.macro_drivers && <div className="text-[11px] font-sans text-slate-300 pt-2 border-t border-white/10">{score.macro_drivers}</div>}
+            </div>
+          </div>
         </div>
       )}
 
-      {tab === 'price' && (
+      {tab === 'radar' && (
         <div className="space-y-4">
+          <div className="glass-card rounded-2xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-bold text-white">Trader Radar &amp; Signal Snapshot</h2>
+                {score?.tech_signal && <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${techBadgeClass(score.tech_signal)}`}>{score.tech_signal}</span>}
+              </div>
+              <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                {signal?.signal_golden_cross && <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300">Golden Cross</span>}
+                {signal?.signal_golden_cross_entry && <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">GC Entry</span>}
+                {signal?.signal_rsi_oversold && <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">RSI Oversold</span>}
+                {signal?.signal_rsi_overbought && <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300">RSI Overbought</span>}
+                {signal?.signal_volume_spike && <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300">Volume Spike</span>}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5 text-xs font-mono">
+              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">RS Rating</div><div className="text-lg font-bold text-white">{score?.rs_rating ?? '—'} / 99</div><div className="text-[10px] text-slate-400">63D: {fmtSigned(score?.rs_vs_aspi_63d_pct, 1, '%')}</div></div>
+              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">RVOL / Accum</div><div className="font-bold text-white">{score?.rvol_20d != null ? `${score.rvol_20d.toFixed(2)}x` : '—'}</div><div className="text-[10px] text-slate-400">10D: {score?.accum_ratio_10d != null ? `${score.accum_ratio_10d.toFixed(2)}x` : '—'}</div></div>
+              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">52W Dist / VCP</div><div className="font-bold text-white">{fmtNum(score?.pct_from_52w_high, 1)}%</div><div className="text-[10px] text-slate-400">VCP: {fmtNum(score?.vcp_tightness, 2)}</div></div>
+              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">RSI (14)</div><div className="text-lg font-bold text-white">{fmtNum(signal?.rsi_14, 1)}</div></div>
+              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">MACD / Sig / Hist</div><div className="font-bold text-white">{fmtNum(signal?.macd, 2)} / {fmtNum(signal?.macd_signal, 2)}</div><div className="text-[10px] text-slate-400">Hist: {fmtSigned(signal?.macd_hist, 2)}</div></div>
+              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">ATR / OBV</div><div className="font-bold text-white">{fmtNum(signal?.atr_14, 2)}</div><div className="text-[10px] text-slate-400 truncate">OBV: {signal?.obv != null ? Math.round(signal.obv).toLocaleString() : '—'}</div></div>
+            </div>
+
+            {signal && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs font-mono">
+                <div className="glass-sub rounded-xl p-3 space-y-1.5">
+                  <div className="text-[10px] font-sans uppercase font-bold text-slate-400">Price vs EMAs</div>
+                  <div className="grid grid-cols-4 gap-2">
+                    {[['EMA 9', signal.ema_9], ['EMA 21', signal.ema_21], ['EMA 50', signal.ema_50], ['EMA 200', signal.ema_200]].map(([lbl, v]) => {
+                      const val = v as number | null;
+                      const diff = val && signal.close ? ((signal.close / val) - 1) * 100 : null;
+                      return (
+                        <div key={lbl as string}>
+                          <div className="text-[10px] text-slate-400">{lbl as string}</div>
+                          <div className="font-bold text-white">{fmtNum(val, 1)}</div>
+                          <div className={`text-[10px] ${(diff ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{fmtSigned(diff, 1, '%')}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="glass-sub rounded-xl p-3 space-y-2">
+                  <div className="text-[10px] font-sans uppercase font-bold text-slate-400">Bollinger Band Position</div>
+                  <div className="relative h-2.5 rounded-full bg-slate-800">
+                    <div className="absolute top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-sky-400 border border-white" style={{ left: `calc(${bbMarkerPct}% - 6px)` }} />
+                  </div>
+                  <div className="flex justify-between text-[10px] text-slate-300">
+                    <span>Low: {fmtNum(signal.bb_lower, 1)}</span>
+                    <span>Mid: {fmtNum(signal.bb_mid, 1)}</span>
+                    <span>Up: {fmtNum(signal.bb_upper, 1)}</span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="glass-card rounded-2xl p-4 space-y-3">
             <div className="text-sm font-bold text-white">Closing Price History (Close Line)</div>
             {prices.length === 0 ? (
-              <div className="text-xs text-slate-400 py-8 text-center">No price history synced for {company.symbol}.</div>
+              <div className="text-xs text-slate-400 py-8 text-center">No price history synced.</div>
             ) : (
               <div className="h-64 w-full">
                 <ResponsiveContainer width="100%" height="100%">
@@ -390,14 +386,93 @@ export default function CompanyDetailPage() {
               </div>
             )}
           </div>
-          {signal && (
-            <div className="glass-card rounded-2xl p-4 grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs font-mono">
-              <div className="glass-sub rounded-xl p-2.5"><div className="text-slate-400 text-[10px]">RSI (14)</div>{fmtNum(signal.rsi_14, 1)}</div>
-              <div className="glass-sub rounded-xl p-2.5"><div className="text-slate-400 text-[10px]">EMA 50</div>{fmtNum(signal.ema_50)}</div>
-              <div className="glass-sub rounded-xl p-2.5"><div className="text-slate-400 text-[10px]">EMA 200</div>{fmtNum(signal.ema_200)}</div>
-              <div className="glass-sub rounded-xl p-2.5"><div className="text-slate-400 text-[10px]">MACD</div>{fmtNum(signal.macd, 2)}</div>
-              <div className="glass-sub rounded-xl p-2.5"><div className="text-slate-400 text-[10px]">Golden Cross</div>{signal.signal_golden_cross ? 'Yes' : 'No'}</div>
+        </div>
+      )}
+
+      {tab === 'financials' && (
+        <div className="glass-card rounded-2xl p-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1.5">
+              {(['Annual', 'Quarterly'] as const).map((pf) => (
+                <button key={pf} type="button" onClick={() => setPeriodFilter(pf)} className={`px-3 py-1 rounded-lg text-xs font-semibold ${periodFilter === pf ? 'bg-sky-500/25 text-sky-200 border border-sky-400/30' : 'bg-white/5 text-slate-300'}`}>{pf}</button>
+              ))}
+              {(['Group', 'Company'] as const).map((b) => (
+                <button key={b} type="button" onClick={() => setBasis(b)} className={`px-3 py-1 rounded-lg text-xs font-semibold ${basis === b ? 'bg-indigo-500/25 text-indigo-200 border border-indigo-400/30' : 'bg-white/5 text-slate-300'}`}>{b}</button>
+              ))}
             </div>
+            <div className="flex gap-1 text-xs">
+              <button type="button" onClick={() => setUnit('Mn')} className={`px-2.5 py-1 rounded-lg ${unit === 'Mn' ? 'bg-white/20 text-white' : 'bg-white/5 text-slate-400'}`}>Rs Mn</button>
+              <button type="button" onClick={() => setUnit('K')} className={`px-2.5 py-1 rounded-lg ${unit === 'K' ? 'bg-white/20 text-white' : 'bg-white/5 text-slate-400'}`}>Rs &apos;000</button>
+            </div>
+          </div>
+
+          {filteredReports.length === 0 ? (
+            <div className="text-sm text-slate-400 py-8 text-center">No {basis} {periodFilter.toLowerCase()} reports available for {company.symbol}.</div>
+          ) : (
+            <>
+              <div className="h-52 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={[...filteredReports].reverse().slice(-8).map((r) => ({
+                    lbl: r.period === 'Annual' ? `FY${r.fiscal_year}` : `${r.fiscal_year} ${r.period}`,
+                    top: (finSector ? r.net_interest_income ?? r.revenue : r.revenue) ? Number(((finSector ? r.net_interest_income ?? r.revenue : r.revenue)! / 1e6).toFixed(1)) : 0,
+                    np: r.net_profit ? Number((r.net_profit / 1e6).toFixed(1)) : 0,
+                  }))}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
+                    <XAxis dataKey="lbl" stroke="#94a3b8" fontSize={10} />
+                    <YAxis stroke="#94a3b8" fontSize={10} />
+                    <Tooltip contentStyle={{ backgroundColor: '#0f172a', border: '1px solid rgba(255,255,255,0.15)', fontSize: 12 }} />
+                    <Bar dataKey="top" name={finSector ? 'NII / Rev (Mn)' : 'Revenue (Mn)'} fill="#38bdf8" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="np" name="Net Profit (Mn)" fill="#10b981" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-[11px] font-mono">
+                  <thead>
+                    <tr className="text-slate-400 border-b border-white/10 text-right">
+                      <th className="py-2 pr-3 text-left">Period</th>
+                      <th className="py-2 pr-3">{finSector ? 'NII / Rev' : 'Revenue'}</th>
+                      {finSector && <><th className="py-2 pr-3">NPL%</th><th className="py-2 pr-3">CAR%</th></>}
+                      <th className="py-2 pr-3">Net Profit</th>
+                      <th className="py-2 pr-3">EPS</th>
+                      <th className="py-2 pr-3">Assets</th>
+                      <th className="py-2 pr-3">Equity</th>
+                      <th className="py-2 pr-3">Total Debt</th>
+                      <th className="py-2 pr-3">OCF</th>
+                      <th className="py-2 pr-3">FCF</th>
+                      <th className="py-2 pr-3">CapEx</th>
+                      <th className="py-2 pr-3">Div Paid</th>
+                      <th className="py-2 text-left">Trust</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredReports.map((r) => (
+                      <tr key={r.id} className="border-b border-white/5 hover:bg-white/5 text-right">
+                        <td className="py-2 pr-3 text-left text-white whitespace-nowrap">{r.fiscal_year} {r.period}</td>
+                        <td className="py-2 pr-3">{fmtUnitValue(finSector ? r.net_interest_income ?? r.revenue : r.revenue, unit)}</td>
+                        {finSector && <><td className="py-2 pr-3">{fmtNum(r.npl_ratio, 1)}</td><td className="py-2 pr-3">{fmtNum(r.capital_adequacy_ratio, 1)}</td></>}
+                        <td className="py-2 pr-3">{fmtUnitValue(r.net_profit, unit)}</td>
+                        <td className="py-2 pr-3">{fmtNum(r.eps)}</td>
+                        <td className="py-2 pr-3">{fmtUnitValue(r.total_assets, unit)}</td>
+                        <td className="py-2 pr-3">{fmtUnitValue(r.total_equity, unit)}</td>
+                        <td className="py-2 pr-3">{fmtUnitValue(r.total_debt, unit)}</td>
+                        <td className="py-2 pr-3">{fmtUnitValue(r.operating_cash_flow, unit)}</td>
+                        <td className="py-2 pr-3">{fmtUnitValue(r.free_cash_flow, unit)}</td>
+                        <td className="py-2 pr-3">{fmtUnitValue(r.capex, unit)}</td>
+                        <td className="py-2 pr-3">{fmtUnitValue(r.dividends_paid, unit)}</td>
+                        <td className="py-2 text-left whitespace-nowrap">
+                          <span title={`units_source=${r.units_source} | profile=${r.profile_used || '—'}`} className={`px-1.5 py-0.5 rounded border text-[9px] ${verificationBadgeInfo(r.verification_method).cls}`}>
+                            {r.verification_method}
+                          </span>
+                          {r.has_derived_component && <span className="ml-1 text-[9px] text-amber-300" title="Derived BS component">*</span>}
+                          {r.has_ytd_adjustment && <span className="ml-1 text-[9px] text-cyan-300" title="YTD-adjusted quarter">†</span>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       )}
@@ -405,42 +480,57 @@ export default function CompanyDetailPage() {
       {tab === 'ratios' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="glass-card rounded-2xl p-4 space-y-2 text-xs font-mono">
-            <h2 className="text-sm font-sans font-bold text-white mb-2">Key Ratios ({ratio?.report_period || 'Latest'})</h2>
+            <h2 className="text-sm font-sans font-bold text-white mb-2">Key Ratios &amp; Missing Explanations</h2>
             {[
-              ['P/E (TTM)', fmtNum(ratio?.pe_ttm, 1)],
-              ['P/B', fmtNum(ratio?.pb, 2)],
-              ['ROE %', fmtNum(ratio?.roe, 1)],
-              ['Net Margin %', finSector ? 'N/A — Financial' : fmtNum(ratio?.net_margin, 1)],
-              ['Debt / Equity', finSector ? 'N/A — Financial' : fmtNum(ratio?.debt_to_equity, 2)],
-              ['Dividend Yield %', fmtNum(ratio?.div_yield, 1)],
-              ['Beta', fmtNum(ratio?.beta, 2)],
-              ['52W High / Low', `${fmtNum(ratio?.week_52_high)} / ${fmtNum(ratio?.week_52_low)}`],
-            ].map(([k, v]) => (
-              <div key={k} className="flex justify-between py-1.5 border-b border-white/5">
-                <span className="text-slate-400">{k}</span>
-                <span className="text-white">{v}</span>
+              ['P/E (TTM)', fmtNum(ratio?.pe_ttm, 1), ratio?.pe_reason],
+              ['P/B', fmtNum(ratio?.pb, 2), ratio?.pb_reason],
+              ['ROE %', fmtNum(ratio?.roe, 1), ratio?.roe_reason],
+              ['ROA % (TV)', fmtNum(merged?.return_on_assets, 1), null],
+              ['EPS TTM (TV)', fmtNum(merged?.earnings_per_share_basic_ttm, 2), null],
+              ['Net Margin %', finSector ? 'N/A — Financial' : fmtNum(ratio?.net_margin, 1), ratio?.net_margin_reason],
+              ['Debt / Equity', finSector ? 'N/A — Financial' : fmtNum(ratio?.debt_to_equity, 2), ratio?.de_reason],
+              ['Dividend Yield %', fmtNum(ratio?.div_yield, 1), ratio?.div_yield_reason],
+              ['Beta', fmtNum(ratio?.beta ?? merged?.beta, 2), null],
+              ['52W High / Low', `${fmtNum(ratio?.week_52_high ?? merged?.week_52_high)} / ${fmtNum(ratio?.week_52_low ?? merged?.week_52_low)}`, null],
+            ].map(([k, v, reason]) => (
+              <div key={k as string} className="flex justify-between items-start py-1.5 border-b border-white/5 gap-3">
+                <span className="text-slate-400">{k as string}</span>
+                <div className="text-right">
+                  <div className="text-white">{v as string}</div>
+                  {reason && <div className="text-[10px] font-sans text-amber-300/80">{reason as string}</div>}
+                </div>
               </div>
             ))}
           </div>
+
           <div className="glass-card rounded-2xl p-4 space-y-3">
             <h2 className="text-sm font-bold text-white">Qualitative Scans &amp; Announcements</h2>
-            {scans.length > 0 && scans.slice(0, 2).map((sc) => (
-              <div key={sc.id} className="glass-sub rounded-xl p-3 text-xs space-y-1">
-                <div className="flex justify-between text-[10px] font-mono text-slate-400">
-                  <span>Risk: <strong className="text-white uppercase">{sc.overall_risk_level}</strong></span>
-                  <span>{sc.scanned_at.slice(0, 10)}</span>
+            {scans.map((sc) => (
+              <div key={sc.id} className="glass-sub rounded-xl p-3 text-xs space-y-1.5">
+                <div className="flex justify-between items-center text-[10px] font-mono">
+                  <span className={`px-2 py-0.5 rounded-full border uppercase font-semibold ${qualRiskBadgeClass(sc.overall_risk_level)}`}>{sc.overall_risk_level}</span>
+                  <span className="text-slate-400">{sc.scanned_at.slice(0, 10)}</span>
                 </div>
-                <p className="text-slate-200">{sc.summary_short || 'Scan completed.'}</p>
+                <p className="text-slate-200 leading-relaxed">{sc.summary_short || 'Scan completed.'}</p>
+                {sc.total_one_off_net_lkr != null && (
+                  <div className="text-[10px] font-mono text-amber-200">Net one-off items: {fmtCompactLkr(sc.total_one_off_net_lkr)}</div>
+                )}
+                {(sc.red_flags_json || []).length > 0 && (
+                  <div className="text-[10px] text-rose-300">Red Flags: {sc.red_flags_json.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('; ')}</div>
+                )}
+                {(sc.catalysts_json || []).length > 0 && (
+                  <div className="text-[10px] text-emerald-300">Catalysts: {sc.catalysts_json.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('; ')}</div>
+                )}
               </div>
             ))}
-            {announcements.slice(0, 5).map((a) => (
+            {announcements.slice(0, 6).map((a) => (
               <div key={a.id} className="glass-sub rounded-xl p-2.5 text-xs">
                 <div className="text-[10px] font-mono text-slate-400">{a.published_at?.slice(0, 10)} · {a.category}</div>
                 <div className="text-slate-200">{a.title}</div>
               </div>
             ))}
             {scans.length === 0 && announcements.length === 0 && (
-              <div className="text-xs text-slate-400">No qualitative scans or announcements synced for {company.symbol}.</div>
+              <div className="text-xs text-slate-400">No qualitative scans or announcements synced yet.</div>
             )}
           </div>
         </div>

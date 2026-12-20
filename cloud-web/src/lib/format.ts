@@ -20,9 +20,9 @@ export function fmtNum(val: number | null | undefined, digits = 2): string {
   return val.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
-export function fmtPct(val: number | null | undefined, digits = 1): string {
+export function fmtSigned(val: number | null | undefined, digits = 1, suffix = ''): string {
   if (val === null || val === undefined || !Number.isFinite(val)) return '—';
-  return `${val >= 0 ? '' : ''}${val.toFixed(digits)}%`;
+  return `${val > 0 ? '+' : ''}${val.toFixed(digits)}${suffix}`;
 }
 
 export function fmtCompactLkr(val: number | null | undefined): string {
@@ -65,6 +65,62 @@ export function ratingBadgeClass(rating: string | null | undefined): string {
   }
 }
 
+export function actionBadgeClass(status: string | null | undefined): string {
+  switch (status) {
+    case 'BUY NOW (Aligned)':
+      return 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40';
+    case 'ACCUMULATE (Value Dip)':
+      return 'bg-sky-500/20 text-sky-300 border-sky-400/40';
+    case 'WAIT FOR BREAKOUT':
+      return 'bg-amber-500/20 text-amber-300 border-amber-400/40';
+    case 'TRADER MOMENTUM':
+      return 'bg-purple-500/20 text-purple-300 border-purple-400/40';
+    case 'AVOID / EXIT':
+      return 'bg-rose-500/20 text-rose-300 border-rose-400/40';
+    default:
+      return 'bg-slate-700/40 text-slate-300 border-slate-600/40';
+  }
+}
+
+export function safetyBadgeClass(tier: string | null | undefined): string {
+  switch (tier) {
+    case 'Safe':
+      return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+    case 'Moderate':
+      return 'bg-sky-500/15 text-sky-300 border-sky-500/30';
+    case 'Caution':
+      return 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+    case 'High Risk':
+      return 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+    default:
+      return 'bg-slate-700/30 text-slate-400 border-slate-600/40';
+  }
+}
+
+export function techBadgeClass(sig: string | null | undefined): string {
+  if (!sig) return 'bg-slate-700/30 text-slate-400 border-slate-600/40';
+  if (sig.includes('Strong Bullish')) return 'bg-emerald-500/25 text-emerald-200 border-emerald-400/40';
+  if (sig.includes('Bullish')) return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+  if (sig.includes('Strong Bearish')) return 'bg-rose-500/25 text-rose-200 border-rose-400/40';
+  if (sig.includes('Bearish')) return 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+  return 'bg-slate-700/40 text-slate-300 border-slate-600/40';
+}
+
+export function qualRiskBadgeClass(level: string | null | undefined): string {
+  switch ((level || '').toLowerCase()) {
+    case 'clean':
+      return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+    case 'watch':
+    case 'medium':
+      return 'bg-amber-500/20 text-amber-300 border-amber-400/40';
+    case 'high':
+    case 'red_flag':
+      return 'bg-rose-500/20 text-rose-300 border-rose-400/40';
+    default:
+      return 'bg-slate-700/30 text-slate-400 border-slate-600/40';
+  }
+}
+
 export function verificationBadgeInfo(method: string): { label: string; cls: string } {
   switch (method) {
     case 'manual':
@@ -76,6 +132,21 @@ export function verificationBadgeInfo(method: string): { label: string; cls: str
     default:
       return { label: 'Rule Verified', cls: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/35' };
   }
+}
+
+export function getEmaAlignmentLabel(
+  price: number | null | undefined,
+  ema9: number | null | undefined,
+  ema21: number | null | undefined,
+  ema50: number | null | undefined,
+  ema200: number | null | undefined,
+): string {
+  if (price == null || ema9 == null || ema21 == null || ema50 == null) return '—';
+  if (ema200 != null && ema9 > ema21 && ema21 > ema50 && ema50 > ema200) return 'Bull Stack';
+  if (ema200 != null && ema9 < ema21 && ema21 < ema50 && ema50 < ema200) return 'Bear Stack';
+  if (ema9 > ema21 && ema21 > ema50) return 'Short Bull';
+  if (ema9 < ema21 && ema21 < ema50) return 'Short Bear';
+  return 'Mixed';
 }
 
 export function downloadCsv(filename: string, rows: Record<string, unknown>[]) {

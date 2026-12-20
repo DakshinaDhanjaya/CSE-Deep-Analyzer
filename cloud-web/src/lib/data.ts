@@ -22,6 +22,19 @@ let screenerCache: ScreenerItem[] | null = null;
 let syncMetaCache: SyncMetadata | null = null;
 let companiesCache: Company[] | null = null;
 
+function parsePlaybooks(raw: unknown): string[] {
+  if (Array.isArray(raw)) return raw.filter((x): x is string => typeof x === 'string');
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const p = JSON.parse(raw);
+      return Array.isArray(p) ? p.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
 export async function fetchSyncMetadata(): Promise<SyncMetadata | null> {
   if (!supabase) return null;
   if (syncMetaCache) return syncMetaCache;
@@ -41,26 +54,38 @@ export async function fetchCompanies(): Promise<Company[]> {
 export async function fetchScreenerData(): Promise<ScreenerItem[]> {
   if (!supabase) return [];
   if (screenerCache) return screenerCache;
-  const [compRes, scoreRes, ratioRes, mergedRes, optRes] = await Promise.all([
+
+  const [compRes, scoreRes, ratioRes, mergedRes, optRes, techRes, qualRes] = await Promise.all([
     supabase.from('companies').select('*').order('symbol'),
     supabase.from('scores').select('*'),
     supabase.from('computed_ratios').select('*'),
     supabase.from('merged_fundamentals').select('*'),
     supabase.from('optimizer_inputs').select('*'),
+    supabase.from('technical_signals_latest').select('*'),
+    supabase.from('report_qualitative_scans').select('*').order('scanned_at', { ascending: false }),
   ]);
+
   const companies = (compRes.data as Company[]) || [];
   companiesCache = companies;
   const scoreMap = new Map(((scoreRes.data as ScoreRow[]) || []).map((s) => [s.symbol, s]));
   const ratioMap = new Map(((ratioRes.data as ComputedRatio[]) || []).map((r) => [r.symbol, r]));
-  // IMPORTANT: merged_fundamentals is keyed on std_symbol, NOT symbol
+  // merged_fundamentals is keyed on std_symbol, NOT symbol
   const mergedMap = new Map(((mergedRes.data as MergedFundamental[]) || []).map((m) => [m.std_symbol, m]));
   const optMap = new Map(((optRes.data as OptimizerInput[]) || []).map((o) => [o.symbol, o]));
+  const techMap = new Map(((techRes.data as TechnicalSignalLatest[]) || []).map((t) => [t.symbol, t]));
+  const qualMap = new Map<string, QualitativeScan>();
+  for (const q of (qualRes.data as QualitativeScan[]) || []) {
+    if (!qualMap.has(q.ticker)) qualMap.set(q.ticker, q);
+  }
 
   const items: ScreenerItem[] = companies.map((c) => {
     const sc = scoreMap.get(c.symbol);
     const rt = ratioMap.get(c.symbol);
     const mf = mergedMap.get(rt?.std_symbol || c.symbol);
     const op = optMap.get(c.symbol);
+    const tech = techMap.get(c.symbol) ?? null;
+    const qual = qualMap.get(c.symbol) ?? null;
+
     return {
       symbol: c.symbol,
       name: c.name,
@@ -68,30 +93,73 @@ export async function fetchScreenerData(): Promise<ScreenerItem[]> {
       is_sp_sl20: c.is_sp_sl20,
       fiscal_year_end_month: c.fiscal_year_end_month,
       market_cap: rt?.market_cap ?? mf?.market_cap ?? c.market_cap,
-      price: rt?.latest_price ?? mf?.cse_close ?? mf?.tv_close ?? null,
-      price_date: rt?.latest_price_date ?? null,
+      price: rt?.latest_price ?? tech?.close ?? mf?.cse_close ?? mf?.tv_close ?? null,
+      price_date: rt?.latest_price_date ?? tech?.trade_date ?? null,
+      week_52_high: rt?.week_52_high ?? mf?.week_52_high ?? null,
+      week_52_low: rt?.week_52_low ?? mf?.week_52_low ?? null,
+      tv_ticker: mf?.tv_ticker ?? null,
+      eps_ttm: mf?.earnings_per_share_basic_ttm ?? null,
+
       composite: sc?.composite ?? null,
+      base_composite: sc?.base_composite ?? null,
       rating: sc?.rating ?? 'Insufficient data',
+      base_rating: sc?.base_rating ?? null,
+      rating_note: sc?.rating_note ?? null,
       confidence: sc?.confidence ?? 'Low',
+      data_source: sc?.data_source ?? null,
       safety_tier: sc?.safety_tier ?? null,
       fair_value: sc?.fair_value ?? null,
       mos_pct: sc?.mos_pct ?? null,
-      pe: rt?.pe_ttm ?? mf?.price_earnings_ttm ?? null,
-      pb: rt?.pb ?? mf?.price_book_fq ?? null,
-      roe: rt?.roe ?? mf?.return_on_equity ?? null,
-      roa: mf?.return_on_assets ?? null,
-      debt_to_equity: rt?.debt_to_equity ?? mf?.debt_to_equity ?? null,
-      div_yield: rt?.div_yield ?? mf?.dividends_yield ?? null,
-      net_margin: rt?.net_margin ?? null,
-      beta: op?.beta_vs_aspi ?? rt?.beta ?? mf?.beta ?? null,
+      base_mos_pct: sc?.base_mos_pct ?? null,
       macro_impact_score: sc?.macro_impact_score ?? null,
       macro_stance: sc?.macro_stance ?? null,
-      tech_signal: sc?.tech_signal ?? null,
-      action_status: sc?.action_status ?? null,
+      macro_drivers: sc?.macro_drivers ?? null,
+      pillars_json: sc?.pillars_json ?? {},
+      drivers_json: sc?.drivers_json ?? {},
+      flags_json: Array.isArray(sc?.flags_json) ? sc.flags_json : [],
+      playbooks: parsePlaybooks(sc?.playbooks_json),
       report_period_used: sc?.report_period_used ?? null,
+      computed_at: sc?.computed_at ?? null,
+
+      pe: rt?.pe_ttm ?? mf?.price_earnings_ttm ?? null,
+      pe_reason: rt?.pe_reason ?? null,
+      pb: rt?.pb ?? mf?.price_book_fq ?? null,
+      pb_reason: rt?.pb_reason ?? null,
+      roe: rt?.roe ?? mf?.return_on_equity ?? null,
+      roe_reason: rt?.roe_reason ?? null,
+      roa: mf?.return_on_assets ?? null,
+      debt_to_equity: rt?.debt_to_equity ?? mf?.debt_to_equity ?? null,
+      de_reason: rt?.de_reason ?? null,
+      div_yield: rt?.div_yield ?? mf?.dividends_yield ?? null,
+      div_yield_reason: rt?.div_yield_reason ?? null,
+      net_margin: rt?.net_margin ?? null,
+      net_margin_reason: rt?.net_margin_reason ?? null,
+      beta: op?.beta_vs_aspi ?? rt?.beta ?? mf?.beta ?? null,
+
+      tech_signal: sc?.tech_signal ?? null,
+      rs_rating: sc?.rs_rating ?? null,
+      rs_vs_aspi_63d_pct: sc?.rs_vs_aspi_63d_pct ?? null,
+      rvol_20d: sc?.rvol_20d ?? null,
+      accum_ratio_10d: sc?.accum_ratio_10d ?? null,
+      smart_money_signal: sc?.smart_money_signal ?? null,
+      market_stage: sc?.market_stage ?? null,
+      pct_from_52w_high: sc?.pct_from_52w_high ?? null,
+      vcp_tightness: sc?.vcp_tightness ?? null,
+      action_status: sc?.action_status ?? null,
+      action_reason: sc?.action_reason ?? null,
+      entry_zone_low: sc?.entry_zone_low ?? null,
+      entry_zone_high: sc?.entry_zone_high ?? null,
+      stop_loss: sc?.stop_loss ?? null,
+      target_price: sc?.target_price ?? null,
+      net_rr_ratio: sc?.net_rr_ratio ?? null,
+      net_upside_pct: sc?.net_upside_pct ?? null,
+      net_risk_pct: sc?.net_risk_pct ?? null,
+
+      tech,
       avg_daily_turnover: op?.avg_daily_turnover ?? null,
       annualized_return: op?.annualized_return ?? null,
       annualized_vol: op?.annualized_vol ?? null,
+      qual,
     };
   });
 
@@ -133,12 +201,23 @@ export async function fetchRecentAnnouncements(limit = 12): Promise<Announcement
   return (data as AnnouncementRow[]) || [];
 }
 
+export async function fetchLatestQualitativeScans(limit = 10): Promise<QualitativeScan[]> {
+  if (!supabase) return [];
+  const { data } = await supabase
+    .from('report_qualitative_scans')
+    .select('*')
+    .order('scanned_at', { ascending: false })
+    .limit(limit);
+  return (data as QualitativeScan[]) || [];
+}
+
 export async function fetchCompanyBundle(symbol: string) {
   if (!supabase) {
     return {
       company: null,
       score: null,
       ratio: null,
+      merged: null,
       reports: [] as ReportRow[],
       prices: [] as PriceDaily[],
       signal: null,
@@ -165,12 +244,16 @@ export async function fetchCompanyBundle(symbol: string) {
       .select('id, symbol, published_at, title, category')
       .eq('symbol', sym)
       .order('published_at', { ascending: false })
-      .limit(15),
+      .limit(20),
   ]);
+  const ratio = (ratioRes.data as ComputedRatio) || null;
+  const stdSym = ratio?.std_symbol || sym;
+  const { data: mergedData } = await supabase.from('merged_fundamentals').select('*').eq('std_symbol', stdSym).maybeSingle();
   return {
     company: (compRes.data as Company) || null,
     score: (scoreRes.data as ScoreRow) || null,
-    ratio: (ratioRes.data as ComputedRatio) || null,
+    ratio,
+    merged: (mergedData as MergedFundamental) || null,
     reports: (repRes.data as ReportRow[]) || [],
     prices: (priceRes.data as PriceDaily[]) || [],
     signal: (sigRes.data as TechnicalSignalLatest) || null,

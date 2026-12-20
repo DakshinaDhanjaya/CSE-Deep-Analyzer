@@ -23,15 +23,30 @@ export interface Company {
   fiscal_year_end_month: number | null;
 }
 
+export interface PillarDetail {
+  score?: number | null;
+  weight?: number;
+  effective_weight?: number;
+  coverage?: number;
+  coverage_weight?: number;
+}
+
+export interface ScoreDriverItem {
+  pillar: string;
+  label: string;
+  impact: number;
+  detail: string;
+}
+
 export interface ScoreRow {
   symbol: string;
   composite: number | null;
   rating: string;
   confidence: string;
-  pillars_json: Record<string, { score?: number | null; weight?: number; effective_weight?: number; coverage?: number }>;
+  pillars_json: Record<string, PillarDetail>;
   drivers_json: {
-    positive_drivers?: Array<{ pillar: string; label: string; impact: number; detail: string }>;
-    negative_drivers?: Array<{ pillar: string; label: string; impact: number; detail: string }>;
+    positive_drivers?: ScoreDriverItem[];
+    negative_drivers?: ScoreDriverItem[];
     metrics?: Record<string, number | string | null>;
     green_flags?: string[];
   };
@@ -60,7 +75,7 @@ export interface ScoreRow {
   vcp_tightness: number | null;
   action_status: string | null;
   action_reason: string | null;
-  playbooks_json: unknown;
+  playbooks_json: string[] | null;
   entry_zone_low: number | null;
   entry_zone_high: number | null;
   stop_loss: number | null;
@@ -148,6 +163,7 @@ export interface ReportRow {
   gross_profit: number | null;
   eps_diluted: number | null;
   profit_attributable_to_parent: number | null;
+  results_from_operating_activities: number | null;
   profit_before_tax: number | null;
   investing_cash_flow: number | null;
   financing_cash_flow: number | null;
@@ -158,19 +174,32 @@ export interface ReportRow {
   npl_ratio: number | null;
   capital_adequacy_ratio: number | null;
   cost_of_sales: number | null;
-  total_debt: number | null;
+  income_tax_expense: number | null;
+  finance_income: number | null;
+  equity_attributable_to_parent: number | null;
+  non_controlling_interest: number | null;
+  stated_capital: number | null;
   short_term_debt: number | null;
   lease_liabilities: number | null;
+  total_debt: number | null;
   depreciation_amortization: number | null;
+  fair_value_gains: number | null;
+  inventories: number | null;
+  trade_receivables: number | null;
   dividends_paid: number | null;
+  impairment_charges: number | null;
   status: string;
   verified_at: string | null;
+  created_at: string;
   units_multiplier: number;
   units_source: string;
+  needs_unit_confirmation: boolean;
   extraction_status: string | null;
+  profile_used: string | null;
   period_end_date: string | null;
   months_covered: number | null;
   fiscal_year_end_month: number | null;
+  llm_assisted: boolean;
   verification_method: 'manual' | 'ai_verified' | 'pdfplumber' | 'rule';
   has_derived_component: boolean;
   has_ytd_adjustment: boolean;
@@ -194,11 +223,15 @@ export interface MacroRegimeSnapshot {
   regime_label: string;
   overall_macro_score: number;
   volatility_multiplier: number;
-  factors_json: Array<{ key: string; label: string; short_label?: string; score: number; trend?: string; rationale?: string }>;
+  factors_json: Array<{ key: string; label: string; short_label?: string; score: number; confidence?: number; trend?: string; rationale?: string }>;
   sector_tilts_json: Record<string, number>;
   summary: string;
   catalysts_json: string[];
   created_at: string;
+  official_indicators_json?: Record<string, unknown> | Array<Record<string, unknown>> | null;
+  sources_json?: Array<{ title?: string; url?: string; name?: string } | string> | null;
+  forward_risks_json?: string[] | null;
+  sector_catalysts_json?: Record<string, string | string[]> | null;
 }
 
 export interface CalibrationRow {
@@ -280,10 +313,10 @@ export interface QualitativeScan {
   scanned_at: string;
   provider_model: string | null;
   status: string;
-  one_off_items_json: unknown[];
+  one_off_items_json: Array<Record<string, unknown> | string>;
   total_one_off_net_lkr: number | null;
-  red_flags_json: unknown[];
-  catalysts_json: unknown[];
+  red_flags_json: Array<Record<string, unknown> | string>;
+  catalysts_json: Array<Record<string, unknown> | string>;
   overall_risk_level: string;
   summary_short: string | null;
 }
@@ -297,28 +330,73 @@ export interface ScreenerItem {
   market_cap: number | null;
   price: number | null;
   price_date: string | null;
+  week_52_high: number | null;
+  week_52_low: number | null;
+  tv_ticker: string | null;
+  eps_ttm: number | null;
+  // Score & Macro
   composite: number | null;
+  base_composite: number | null;
   rating: string;
+  base_rating: string | null;
+  rating_note: string | null;
   confidence: string;
+  data_source: string | null;
   safety_tier: string | null;
   fair_value: number | null;
   mos_pct: number | null;
-  pe: number | null;
-  pb: number | null;
-  roe: number | null;
-  roa: number | null;
-  debt_to_equity: number | null;
-  div_yield: number | null;
-  net_margin: number | null;
-  beta: number | null;
+  base_mos_pct: number | null;
   macro_impact_score: number | null;
   macro_stance: string | null;
-  tech_signal: string | null;
-  action_status: string | null;
+  macro_drivers: string | null;
+  pillars_json: Record<string, PillarDetail>;
+  drivers_json: ScoreRow['drivers_json'];
+  flags_json: string[];
+  playbooks: string[];
   report_period_used: string | null;
+  computed_at: string | null;
+  // Ratios + reasons
+  pe: number | null;
+  pe_reason: string | null;
+  pb: number | null;
+  pb_reason: string | null;
+  roe: number | null;
+  roe_reason: string | null;
+  roa: number | null;
+  debt_to_equity: number | null;
+  de_reason: string | null;
+  div_yield: number | null;
+  div_yield_reason: string | null;
+  net_margin: number | null;
+  net_margin_reason: string | null;
+  beta: number | null;
+  // Trader Radar & Trade Setup
+  tech_signal: string | null;
+  rs_rating: number | null;
+  rs_vs_aspi_63d_pct: number | null;
+  rvol_20d: number | null;
+  accum_ratio_10d: number | null;
+  smart_money_signal: string | null;
+  market_stage: string | null;
+  pct_from_52w_high: number | null;
+  vcp_tightness: number | null;
+  action_status: string | null;
+  action_reason: string | null;
+  entry_zone_low: number | null;
+  entry_zone_high: number | null;
+  stop_loss: number | null;
+  target_price: number | null;
+  net_rr_ratio: number | null;
+  net_upside_pct: number | null;
+  net_risk_pct: number | null;
+  // Technical Signals Latest
+  tech: TechnicalSignalLatest | null;
+  // Optimizer inputs
   avg_daily_turnover: number | null;
   annualized_return: number | null;
   annualized_vol: number | null;
+  // Qualitative Scan Latest
+  qual: QualitativeScan | null;
 }
 
 export interface UserProfile {
