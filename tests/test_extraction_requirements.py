@@ -1,5 +1,6 @@
 from pathlib import Path
 import pymupdf
+import pytest
 from server.extraction.classify import classify_pdf
 from server.extraction.models import ValueProvenance
 from server.extraction.period import (
@@ -14,7 +15,15 @@ from server.extraction.validate import run_validation_suite
 from server.models import CompanyRecord, ReportRecord
 from server.services.pdf_library import resolve_library_pdf_path
 
-GOLDEN_PDF = resolve_library_pdf_path('150ba6a38f16a3c4f4268a5dd1146316978e4502be686d21542224f572a55959')
+try:
+    GOLDEN_PDF = resolve_library_pdf_path('150ba6a38f16a3c4f4268a5dd1146316978e4502be686d21542224f572a55959')
+except FileNotFoundError:
+    GOLDEN_PDF = None
+
+_SKIP_NO_GOLDEN_PDF = pytest.mark.skipif(
+    GOLDEN_PDF is None,
+    reason='Local golden PDF library not present in CI environment',
+)
 
 
 def test_scanned_pdf_returns_needs_review_with_scanned_code(tmp_path: Path) -> None:
@@ -73,6 +82,7 @@ def test_unit_detection_variants_and_anchor_agreement() -> None:
     assert mismatch_bad is True
 
 
+@_SKIP_NO_GOLDEN_PDF
 def test_section_keyed_duplicate_labels_remain_distinct() -> None:
     comp = CompanyRecord(
         symbol='DIAL.N0000',
@@ -94,6 +104,7 @@ def test_section_keyed_duplicate_labels_remain_distinct() -> None:
     assert res.group_current['current_other_financial_liabilities'] == 4_253_426_000.0
 
 
+@_SKIP_NO_GOLDEN_PDF
 def test_column_resolution_period_pairing_and_group_company_isolation() -> None:
     comp = CompanyRecord(
         symbol='DIAL.N0000',
@@ -191,6 +202,7 @@ def test_cash_flow_validator_fx_and_overdraft_reconciliation() -> None:
     assert 'cash_flow_reconciliation_mismatch' in [i.code for i in broken_issues]
 
 
+@_SKIP_NO_GOLDEN_PDF
 def test_eps_ignores_net_assets_per_share_and_checks_consistency() -> None:
     comp = CompanyRecord(
         symbol='DIAL.N0000',
@@ -220,6 +232,7 @@ def test_eps_ignores_net_assets_per_share_and_checks_consistency() -> None:
     assert 'eps_consistency_mismatch' in [i.code for i in issues]
 
 
+@_SKIP_NO_GOLDEN_PDF
 def test_provenance_tracks_page_index_printed_label_line_and_bbox() -> None:
     comp = CompanyRecord(
         symbol='DIAL.N0000',
