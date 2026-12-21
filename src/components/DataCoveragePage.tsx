@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatColomboTime } from '../lib/utils';
 import {
   AlertCircle,
@@ -100,6 +100,8 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
   const [activeSubTab, setActiveSubTab] = useState<'ai_center' | 'companies'>('ai_center');
   const [tier3Status, setTier3Status] = useState<any>(null);
   const [tier3Triggering, setTier3Triggering] = useState(false);
+  const [controlPending, setControlPending] = useState<'pause' | 'resume' | 'stop' | null>(null);
+  const controlEpochRef = useRef(0);
 
   const [verSummary, setVerSummary] = useState<VerificationSummary | null>(null);
   const [verBucket, setVerBucket] = useState<'complete' | 'partial' | 'unverified'>('partial');
@@ -144,9 +146,12 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
   const [notice, setNotice] = useState<string | null>(null);
 
   const fetchTier3Status = async () => {
+    const reqEpoch = controlEpochRef.current;
     try {
       const res = await fetch('/api/extraction/tier3-backfill/status');
-      if (res.ok) setTier3Status(await res.json());
+      if (res.ok && reqEpoch === controlEpochRef.current) {
+        setTier3Status(await res.json());
+      }
     } catch {
     }
   };
@@ -214,6 +219,9 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
   };
 
   const handleBatchControl = async (action: 'pause' | 'resume' | 'stop') => {
+    // Bump epoch immediately so stale in-flight polls cannot overwrite this action
+    controlEpochRef.current += 1;
+    setControlPending(action);
     try {
       const res = await fetch(`/api/extraction/tier3-backfill/${action}`, { method: 'POST' });
       if (res.ok) {
@@ -221,6 +229,8 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
         if (d.status) setTier3Status(d.status);
       }
     } catch {
+    } finally {
+      setControlPending(null);
     }
   };
 
@@ -738,25 +748,28 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
                       <button
                         type="button"
                         onClick={() => handleBatchControl('resume')}
-                        className="flex-1 px-3 py-1.5 bg-emerald-600 text-white text-[10px] font-bold uppercase rounded-lg hover:bg-emerald-700 flex items-center justify-center gap-1"
+                        disabled={controlPending !== null}
+                        className="flex-1 px-3 py-1.5 bg-emerald-600 text-white text-[10px] font-bold uppercase rounded-lg hover:bg-emerald-700 disabled:opacity-50 flex items-center justify-center gap-1"
                       >
-                        <Play size={12} /> Resume
+                        <Play size={12} /> {controlPending === 'resume' ? 'Resuming...' : 'Resume'}
                       </button>
                     ) : (
                       <button
                         type="button"
                         onClick={() => handleBatchControl('pause')}
-                        className="flex-1 px-3 py-1.5 bg-amber-600 text-white text-[10px] font-bold uppercase rounded-lg hover:bg-amber-700 flex items-center justify-center gap-1"
+                        disabled={controlPending !== null || tier3Status.state === 'stopping'}
+                        className="flex-1 px-3 py-1.5 bg-amber-600 text-white text-[10px] font-bold uppercase rounded-lg hover:bg-amber-700 disabled:opacity-50 flex items-center justify-center gap-1"
                       >
-                        <Pause size={12} /> Pause
+                        <Pause size={12} /> {controlPending === 'pause' ? 'Pausing...' : 'Pause'}
                       </button>
                     )}
                     <button
                       type="button"
                       onClick={() => handleBatchControl('stop')}
-                      className="flex-1 px-3 py-1.5 bg-rose-600 text-white text-[10px] font-bold uppercase rounded-lg hover:bg-rose-700 flex items-center justify-center gap-1"
+                      disabled={controlPending !== null || tier3Status.state === 'stopping'}
+                      className="flex-1 px-3 py-1.5 bg-rose-600 text-white text-[10px] font-bold uppercase rounded-lg hover:bg-rose-700 disabled:opacity-50 flex items-center justify-center gap-1"
                     >
-                      <Square size={12} /> Stop
+                      <Square size={12} /> {controlPending === 'stop' || tier3Status.state === 'stopping' ? 'Stopping...' : 'Stop'}
                     </button>
                   </>
                 )}

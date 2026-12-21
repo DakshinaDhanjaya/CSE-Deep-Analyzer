@@ -45,6 +45,8 @@ _tier3_status: Dict[str, Any] = {
 }
 _tier3_lock = threading.Lock()
 _cooldown_wait_lock = threading.Lock()
+_stop_event = threading.Event()
+_pause_event = threading.Event()
 _started_mono: Optional[float] = None
 _ended_mono: Optional[float] = None
 _paused_accum_sec: float = 0.0
@@ -138,6 +140,8 @@ def get_tier3_backfill_status() -> Dict[str, Any]:
 
 def pause_tier3_backfill() -> Dict[str, Any]:
     global _pause_started_mono
+    # Signal pause immediately without waiting on worker I/O locks
+    _pause_event.set()
     with _tier3_lock:
         if _tier3_status['running'] and not _tier3_status['paused']:
             _tier3_status['paused'] = True
@@ -148,6 +152,7 @@ def pause_tier3_backfill() -> Dict[str, Any]:
 
 def resume_tier3_backfill() -> Dict[str, Any]:
     global _paused_accum_sec, _pause_started_mono
+    _pause_event.clear()
     with _tier3_lock:
         if _tier3_status['running']:
             if _pause_started_mono is not None:
@@ -160,6 +165,9 @@ def resume_tier3_backfill() -> Dict[str, Any]:
 
 def stop_tier3_backfill() -> Dict[str, Any]:
     global _paused_accum_sec, _pause_started_mono
+    # Signal stop immediately (wakes all Event.wait sleeps in <50ms)
+    _stop_event.set()
+    _pause_event.clear()
     with _tier3_lock:
         if _tier3_status['running']:
             if _pause_started_mono is not None:
@@ -560,8 +568,10 @@ def _wait_for_cooldown_if_recoverable() -> bool:
                     _tier3_status['cooldown_message'] = f'Waiting {rem}s for {label} TPM reset...'
                     _tier3_status['updated_at'] = _now_iso()
                     break
-            time.sleep(0.5)
-        time.sleep(1.0)
+            if _stop_event.wait(0.5):
+                return False
+        if _stop_event.wait(1.0):
+            return False
     with _tier3_lock:
         if not _tier3_status['stop_requested'] and not _tier3_status['paused']:
             _tier3_status['state'] = 'running'
@@ -577,6 +587,8 @@ def run_tier3_ai_backfill(
     target: str = 'partial_first',
     symbol: Optional[str] = None,
 ) -> Dict[str, Any]:
+    _stop_event.clear()
+    _pause_event.clear()
     now_iso = _now_iso()
     with _tier3_lock:
         _reset_telemetry_locked(now_iso)
@@ -700,7 +712,7 @@ def run_tier3_ai_backfill(
                     _tier3_status['updated_at'] = _now_iso()
                 return
 
-            while not abort_event.is_set():
+            while not abort_event.is_set() and not _stop_event.is_set():
                 with _tier3_lock:
                     if _tier3_status['stop_requested']:
                         return
@@ -711,7 +723,10 @@ def run_tier3_ai_backfill(
                         fiscal_year=int(cand['fiscal_year']),
                         period=str(cand['period']),
                         report_id=str(cand['id']),
+                        stop_event=_stop_event,
                     )
+                    if _stop_event.is_set() or meta.get('stopped'):
+                        return
                     prov_str = meta.get('provider')
                     klabel = meta.get('key_label')
                     with _tier3_lock:
@@ -840,9 +855,9 @@ def run_tier3_ai_backfill(
                     with _tier3_lock:
                         stop_req = _tier3_status['stop_requested']
                         is_paused = _tier3_status['paused']
-                    if stop_req or abort_event.is_set() or not is_paused:
+                    if stop_req or abort_event.is_set() or _stop_event.is_set() or not is_paused:
                         break
-                    time.sleep(0.5)
+                    _stop_event.wait(0.25)
 
                 with _tier3_lock:
                     stop_req = _tier3_status['stop_requested']
@@ -901,11 +916,13 @@ def run_tier3_ai_backfill(
             _tier3_status['active_workers'] = 0
             _tier3_status['cooldown_message'] = None
             _tier3_status['state'] = (
-                'idle'
-                if _tier3_status['stop_requested']
+                'stopped'
+                if (_tier3_status['stop_requested'] or _stop_event.is_set())
                 else ('paused' if 'exhausted' in str(_tier3_status.get('last_error') or '').lower() else 'completed')
             )
             _tier3_status['stop_requested'] = False
+            _stop_event.clear()
+            _pause_event.clear()
             _tier3_status['updated_at'] = _now_iso()
 
     return get_tier3_backfill_status()

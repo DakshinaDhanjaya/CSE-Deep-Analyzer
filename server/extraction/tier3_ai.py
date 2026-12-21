@@ -895,7 +895,7 @@ def _call_gemini(
                 'contents': [{'parts': parts}],
                 'generationConfig': gen_cfg,
             },
-            timeout=(10, 45),
+            timeout=(10, 35 if page_images else 25),
         )
         if resp.status_code == 400:
             gen_cfg_fallback = {k: v for k, v in gen_cfg.items() if k != 'responseMimeType'}
@@ -906,7 +906,7 @@ def _call_gemini(
                     'contents': [{'parts': parts}],
                     'generationConfig': gen_cfg_fallback,
                 },
-                timeout=(10, 45),
+                timeout=(10, 35 if page_images else 25),
             )
         if resp.status_code == 404 and idx + 1 < len(candidate_models):
             continue
@@ -961,7 +961,7 @@ def _call_openai_compat(
     low_m = model_name.lower()
     if 'groq.com' in endpoint and ('gpt-oss' in low_m or 'qwen' in low_m):
         body['reasoning_effort'] = 'low'
-    resp = requests.post(endpoint, headers=headers, json=body, timeout=(10, 45))
+    resp = requests.post(endpoint, headers=headers, json=body, timeout=(10, 25))
     resp_headers = dict(resp.headers)
     if resp.status_code >= 400:
         err = RuntimeError(f'HTTP {resp.status_code}: {resp.text[:240]}')
@@ -1083,8 +1083,11 @@ def extract_with_tier3_ai(
     prefer_stronger: bool = False,
     force_vision: bool = False,
     report_id: Optional[str] = None,
+    stop_event: Optional[Any] = None,
     _wait_retried: bool = False,
 ) -> Tuple[Optional[Tier3ExtractionPayload], Dict[str, Any]]:
+    if stop_event is not None and stop_event.is_set():
+        return None, {'error': 'stopped_by_user', 'provider': None, 'stopped': True}
     ai_cfg = get_ai_control_settings()
     raw_mp = ai_cfg.get('max_pages')
     max_pages = 0 if (raw_mp is None or int(raw_mp) <= 0) else max(6, min(20, int(raw_mp)))
@@ -1135,6 +1138,8 @@ def extract_with_tier3_ai(
     last_klabel: Optional[str] = None
     logged_in_pool = False
     for krec in ordered_keys[:max_attempts]:
+        if stop_event is not None and stop_event.is_set():
+            return None, {'error': 'stopped_by_user', 'provider': last_prov, 'context': ctx, 'stopped': True}
         kid = int(krec['id'])
         prov = krec['provider']
         secret = krec['api_key']
@@ -1146,6 +1151,8 @@ def extract_with_tier3_ai(
             with acquire_key_slot(kid, prov):
                 attempted_models = set()
                 for _rot_attempt in range(6):
+                    if stop_event is not None and stop_event.is_set():
+                        return None, {'error': 'stopped_by_user', 'provider': f'{prov}:{used_model}', 'context': ctx, 'stopped': True}
                     attempted_models.add(used_model)
                     try:
                         if prov == 'gemini':
@@ -1237,7 +1244,11 @@ def extract_with_tier3_ai(
                                 continue
                         raise
             if delay > 0:
-                time.sleep(delay)
+                if stop_event is not None:
+                    if stop_event.wait(delay):
+                        return None, {'error': 'stopped_by_user', 'provider': f'{prov}:{used_model}', 'context': ctx, 'stopped': True}
+                else:
+                    time.sleep(delay)
             return payload, {
                 'provider': f'{prov}:{used_model}',
                 'key_id': kid,
@@ -1251,6 +1262,8 @@ def extract_with_tier3_ai(
             last_klabel = klabel
             sc = getattr(exc, 'status_code', None)
             hdrs = getattr(exc, 'headers', None)
+            if stop_event is not None and stop_event.is_set():
+                return None, {'error': 'stopped_by_user', 'provider': last_prov, 'context': ctx, 'stopped': True}
             record_key_error(
                 kid,
                 sc,
@@ -1262,10 +1275,15 @@ def extract_with_tier3_ai(
             )
             logged_in_pool = True
 
-    if not _wait_retried:
+    if not _wait_retried and not (stop_event is not None and stop_event.is_set()):
         cd = get_soonest_cooldown_info()
         if cd and cd['wait_seconds'] <= 45:
-            time.sleep(float(cd['wait_seconds']))
+            wait_sec = float(cd['wait_seconds'])
+            if stop_event is not None:
+                if stop_event.wait(wait_sec):
+                    return None, {'error': 'stopped_by_user', 'provider': last_prov, 'context': ctx, 'stopped': True}
+            else:
+                time.sleep(wait_sec)
             return extract_with_tier3_ai(
                 pdf_path=pdf_path,
                 symbol=symbol,
@@ -1276,6 +1294,7 @@ def extract_with_tier3_ai(
                 prefer_stronger=prefer_stronger,
                 force_vision=force_vision,
                 report_id=report_id,
+                stop_event=stop_event,
                 _wait_retried=True,
             )
 
