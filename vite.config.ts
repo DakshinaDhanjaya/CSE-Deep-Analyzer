@@ -7,6 +7,16 @@ export default defineConfig(() => {
   const apiOrigin = process.env.VITE_API_ORIGIN || 'http://127.0.0.1:8000';
   return {
     plugins: [react(), tailwindcss()],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            'charts-vendor': ['recharts'],
+            'icons-vendor': ['lucide-react'],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

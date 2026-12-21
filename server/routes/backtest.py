@@ -1,3 +1,4 @@
+import logging
 from fastapi import APIRouter
 from ..db.prices import get_prices_by_symbol
 from ..db.settings import get_settings
@@ -16,16 +17,16 @@ async def run_backtest(params: BacktestParams):
     if len(stock_bars) < 30:
         try:
             await get_company_chart_data(symbol)
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.getLogger(__name__).debug('Chart fetch skipped for %s: %s', symbol, exc)
         stock_bars = get_prices_by_symbol(symbol)
 
     aspi_bars = get_prices_by_symbol('ASPI')
     if len(aspi_bars) < 30:
         try:
             await get_aspi_data()
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.getLogger(__name__).debug('ASPI fetch skipped: %s', exc)
         aspi_bars = get_prices_by_symbol('ASPI')
 
     settings = get_settings()

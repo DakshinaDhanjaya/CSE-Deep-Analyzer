@@ -1,3 +1,4 @@
+import logging
 import os
 import sqlite3
 import threading
@@ -67,8 +68,8 @@ def get_db() -> sqlite3.Connection:
     if conn is not None:
         try:
             conn.close()
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.getLogger(__name__).debug('Failed closing previous sqlite connection: %s', exc)
     new_conn = create_database(target)
     _thread_local.conn = new_conn
     _thread_local.db_path = target
