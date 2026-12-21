@@ -293,8 +293,6 @@ SLFRS_SYNONYM_LIBRARY: Dict[str, Dict[str, Any]] = {
             'interest bearing loans and borrowings',
             'interest-bearing loans and borrowings',
             'loans and borrowings',
-            'lease liabilities',
-            'lease liability',
             'lease liability - due after one year',
         ],
     },
@@ -523,9 +521,7 @@ CORE_INDICATOR_FIELDS = frozenset({
 
 _NON_CORE_INTERMEDIATE_LABELS = {
     'other operating income',
-    'inventories',
     'intangible assets',
-    'fair value gain on investment properties',
     'gain on bargain purchase',
     'net fee and commission income',
     'investment in equity accounted investee',
@@ -539,13 +535,6 @@ _NON_CORE_INTERMEDIATE_LABELS = {
     'business promotion expenses',
     'spare parts sales',
     'interest paid to government and other on lease',
-    'equity attributable to owners of the company',
-    'equity attributable to owners of the',
-    'equity attributable to owners of the parent',
-    'equity attributable to equity holders of the parent',
-    'total equity attributable to equity holders',
-    'total equity attributable to equity holders of the company',
-    'total equity attributable to equity holders of the',
     'deferred tax asset',
     'deferred tax assets',
     'deferred tax liability',
@@ -560,7 +549,6 @@ _NON_CORE_INTERMEDIATE_LABELS = {
     'operating expenses personnel costs',
     'personnel costs',
     'tax liability',
-    'net gains arising from changes in fair value of investment properties',
     'trade and other payables',
     'other income',
     'interest paid',
@@ -577,7 +565,44 @@ _NON_CORE_INTERMEDIATE_LABELS = {
     'income tax payable',
     'retirement benefit obligations',
     'amounts due from related parties',
+    # Bucket 3 schedule lines (zero ratio/score dependency)
+    'net assets per share',
+    'right of use asset',
+    'other reserves',
+    'other components of equity',
+    'other assets',
+    'other liabilities',
+    'other current financial assets',
+    'derivative financial instruments',
+    'retirement benefit obligation',
+    'employee benefits',
+    'provision for gratuity',
+    'amounts due to related parties',
+    'investment properties',
+    'investment in subsidiaries',
+    'trade other payables',
+    'other expenses',
+    'total',
 }
+
+_CASH_FLOW_RECON_NOISE_LABELS = frozenset({
+    'profit before tax',
+    'profit before taxation',
+    'interest expense',
+    'interest expenses',
+    'finance cost',
+    'finance costs',
+    'interest income',
+    'dividend income',
+    'finance income',
+    'tax paid',
+    'finance cost paid',
+    'finance income received',
+    'dividend received',
+    'proceeds from sale of property plant and equipment',
+    'acquisition of intangible assets',
+    'purchase of intangible assets',
+})
 
 
 def normalize_slfrs_label(text: str) -> str:
@@ -628,7 +653,10 @@ def is_non_review_noise_label(
         return True
     if norm in _SECTION_BANNER_LABELS or norm in _NON_CORE_INTERMEDIATE_LABELS:
         return True
-    if statement_type == 'cash_flows' and norm == 'finance income':
+    if statement_type == 'cash_flows' and (
+        norm in _CASH_FLOW_RECON_NOISE_LABELS
+        or norm.startswith('increase decrease in ')
+    ):
         return True
     if statement_type == 'financial_position' and norm in ('non-controlling interests', 'non controlling interests', 'minority interest', 'minority interests'):
         return True

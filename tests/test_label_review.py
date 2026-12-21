@@ -659,5 +659,74 @@ def test_noise_label_filter_annualised_non_core_and_finance_income() -> None:
 
     # Deliberately held for manual review (not ignored)
     assert is_non_review_noise_label('Lease liability', statement_type='financial_position') is False
-    assert is_non_review_noise_label('Interest Income', statement_type='cash_flows') is False
-    assert is_non_review_noise_label('Dividend Income', statement_type='cash_flows') is False
+    assert is_non_review_noise_label('Interest Income', statement_type='cash_flows') is True
+    assert is_non_review_noise_label('Dividend Income', statement_type='cash_flows') is True
+
+
+def test_surgical_slfrs_overlaps_and_statement_guards() -> None:
+    from server.extraction.term_library import SLFRS_SYNONYM_LIBRARY, is_non_review_noise_label
+
+    # Overlap bugs fixed: these real canonical fields must NOT be ignored
+    for lbl, stmt in (
+        ('Equity attributable to owners of the parent', 'financial_position'),
+        ('Equity attributable to owners of the company', 'financial_position'),
+        ('Total equity attributable to equity holders of the company', 'financial_position'),
+        ('Equity attributable to equity holders of the parent', 'financial_position'),
+        ('Inventories', 'financial_position'),
+        ('Fair value gain on investment properties', 'comprehensive_income'),
+        ('Net gains arising from changes in fair value of investment properties', 'comprehensive_income'),
+    ):
+        assert is_non_review_noise_label(lbl, statement_type=stmt) is False, f'Must NOT ignore: {lbl}'
+
+    # Bare lease liability removed from non_current_borrowings to prevent double-counting
+    ncb = SLFRS_SYNONYM_LIBRARY['non_current_borrowings']['aliases']
+    assert 'lease liability' not in ncb
+    assert 'lease liabilities' not in ncb
+
+    # Income statement lines must NOT be ignored
+    for lbl in ('Profit before tax', 'Interest expense', 'Finance cost', 'Finance income', 'Fee and commission income', 'Dividend income'):
+        assert is_non_review_noise_label(lbl, statement_type='comprehensive_income') is False, f'Must NOT ignore IS: {lbl}'
+
+    # Cash flow reconciliation lines MUST be ignored
+    for lbl in (
+        'Profit before tax',
+        'Profit before taxation',
+        'Interest expense',
+        'Interest expenses',
+        'Finance cost',
+        'Finance costs',
+        'Interest income',
+        'Dividend income',
+        '(Increase) / Decrease in trade and other payables',
+        '(Increase) / Decrease in inventories',
+        'Tax paid',
+        'Finance cost paid',
+        'Finance income received',
+        'Dividend received',
+        'Proceeds from sale of property, plant and equipment',
+        'Acquisition of intangible assets',
+        'Purchase of intangible assets',
+    ):
+        assert is_non_review_noise_label(lbl, statement_type='cash_flows') is True, f'Must ignore CF: {lbl}'
+
+    # Bucket 3 schedule lines MUST be ignored
+    for lbl in (
+        'Net assets per share',
+        'Right of use asset',
+        'Other reserves',
+        'Other components of equity',
+        'Other assets',
+        'Other liabilities',
+        'Other current financial assets',
+        'Derivative financial instruments',
+        'Retirement benefit obligation',
+        'Employee benefits',
+        'Provision for gratuity',
+        'Amounts due to related parties',
+        'Investment properties',
+        'Investment in subsidiaries',
+        'Trade other payables',
+        'Other expenses',
+        'Total',
+    ):
+        assert is_non_review_noise_label(lbl, statement_type='financial_position') is True, f'Must ignore Bucket 3: {lbl}'

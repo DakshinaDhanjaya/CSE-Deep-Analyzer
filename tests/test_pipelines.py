@@ -756,14 +756,14 @@ def test_db_findings_synonyms_normalization_and_guards() -> None:
     assert all(h['field_name'] != 'operating_cash_flow' for h in compute_rapidfuzz_hints('Cash generated from operations', 'cash_flows'))
     assert all(h['field_name'] != 'finance_income' for h in compute_rapidfuzz_hints('Other Operating Income', 'comprehensive_income'))
 
-    assert is_non_review_noise_label('Inventories') is True
+    assert is_non_review_noise_label('Inventories') is False
     assert is_non_review_noise_label('Other Operating Income') is True
-    assert is_non_review_noise_label('Fair value gain on Investment Properties') is True
+    assert is_non_review_noise_label('Fair value gain on Investment Properties') is False
     assert is_non_review_noise_label('Gain on bargain purchase') is True
     assert is_non_review_noise_label('Net Fee and Commission Income') is True
     assert is_non_review_noise_label('Investment in Equity Accounted Investee') is True
     assert is_non_review_noise_label('Basic/Diluted') is False
-    assert is_non_review_noise_label('Equity attributable to owners of the Company') is True
+    assert is_non_review_noise_label('Equity attributable to owners of the Company') is False
     assert is_non_review_noise_label('Non-controlling interests', statement_type='financial_position') is True
     assert is_non_review_noise_label('Non-controlling interests', statement_type='comprehensive_income') is False
 
