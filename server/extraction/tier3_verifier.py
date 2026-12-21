@@ -32,7 +32,7 @@ CORE_GROUNDING_FIELDS = (
     'operating_cash_flow',
 )
 
-PER_SHARE_FIELDS = {'eps_basic', 'eps_diluted', 'dps', 'nav_per_share'}
+PER_SHARE_FIELDS = {'eps_basic', 'eps_diluted', 'dps', 'dividends_per_share', 'nav_per_share'}
 
 
 def _strip_num_token(raw: str) -> str:

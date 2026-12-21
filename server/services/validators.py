@@ -83,10 +83,10 @@ def check_implausible_period(r: ReportRecord, today: Optional[date] = None) -> O
     return None
 
 
-def validate_report_for_scoring(r: ReportRecord) -> ReportValidationResult:
+def validate_report_for_scoring(r: ReportRecord, today: Optional[date] = None) -> ReportValidationResult:
     reasons: List[str] = []
 
-    future_reason = check_implausible_period(r)
+    future_reason = check_implausible_period(r, today=today)
     if future_reason:
         reasons.append(future_reason)
 

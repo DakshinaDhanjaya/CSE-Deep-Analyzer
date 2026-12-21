@@ -2341,7 +2341,7 @@ def test_implausible_future_period_detection_and_chronological_order(pipeline_db
         status='valid',
     )
     assert check_implausible_period(future_fy27_q3, today=ref_today) is not None
-    v_future = validate_report_for_scoring(future_fy27_q3)
+    v_future = validate_report_for_scoring(future_fy27_q3, today=ref_today)
     assert v_future.usable is False
     assert any('Future period_end_date' in r for r in v_future.reasons)
 

@@ -362,11 +362,15 @@ def _call_qualitative_ai(
 
             data = _extract_json_object(raw_txt)
             if not data:
-                raise ValueError(f'{prov} returned non-JSON output')
+                last_err = f'{prov} returned non-JSON output'
+                continue
             return QualitativeScanPayload(**data), f'{prov}:{model}', None
         except Exception as exc:
             last_err = str(exc)
-            record_key_error(kid, getattr(exc, 'status_code', None), last_err, headers=getattr(exc, 'headers', None))
+            sc = getattr(exc, 'status_code', None)
+            # Only penalize the key for HTTP/network errors, not 200 OK JSON parse errors
+            if sc is not None or not isinstance(exc, ValueError):
+                record_key_error(kid, sc, last_err, headers=getattr(exc, 'headers', None))
 
     return None, None, last_err or 'all_providers_failed'
 

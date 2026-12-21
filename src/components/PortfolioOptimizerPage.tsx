@@ -1327,7 +1327,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                                 isDark ? 'bg-slate-900 border-slate-700 text-slate-300' : 'bg-white border-slate-200 text-slate-700'
                               }`}
                             >
-                              <strong>{sec}:</strong> {note}
+                              <strong>{sec}:</strong> {String(note)}
                             </span>
                           ))}
                         </div>

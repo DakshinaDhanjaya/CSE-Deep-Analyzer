@@ -296,25 +296,14 @@ def _compute_row_for_company(
         (r for r in valid_annuals if _num(r.get('dividends_paid')) is not None and abs(_num(r.get('dividends_paid')) or 0) > 0),
         None,
     )
-    if latest_price is None or latest_price <= 0:
-        div_yield_reason = 'missing_price'
-    elif dps_ttm is not None and dps_ttm > 0:
-        div_yield = round((dps_ttm / latest_price) * 100.0, 2)
-        div_yield_reason = None
-    elif latest_annual_with_dps is not None:
-        ann_dps = float(latest_annual_with_dps['dividends_per_share'])
-        div_yield = round((ann_dps / latest_price) * 100.0, 2)
-        div_yield_reason = 'annual_dps_fallback'
-    elif latest_annual_with_div_paid is not None and shares is not None and shares > 0:
-        ann_div_paid = abs(float(latest_annual_with_div_paid['dividends_paid']))
-        est_dps = ann_div_paid / shares
-        est_yield = (est_dps / latest_price) * 100.0
-        if 0 < est_yield <= 35.0:
-            div_yield = round(est_yield, 2)
-            div_yield_reason = 'estimated_from_annual_dividends_paid'
-        else:
-            div_yield_reason = 'outlier_estimated_dividend'
-    else:
+    def _div_paid_fallback() -> tuple[Optional[float], str]:
+        if latest_annual_with_div_paid is not None and shares is not None and shares > 0:
+            ann_div_paid = abs(float(latest_annual_with_div_paid['dividends_paid']))
+            est_dps = ann_div_paid / shares
+            est_yield = (est_dps / latest_price) * 100.0
+            if 0 < est_yield <= 30.0:
+                return round(est_yield, 2), 'estimated_from_annual_dividends_paid'
+            return None, 'outlier_estimated_dividend'
         latest_q_with_div_paid = next(
             (r for r in flow_reps if _num(r.get('dividends_paid')) is not None and abs(_num(r.get('dividends_paid')) or 0) > 0),
             None,
@@ -323,13 +312,34 @@ def _compute_row_for_company(
             q_div_paid = abs(float(latest_q_with_div_paid['dividends_paid']))
             est_dps = q_div_paid / shares
             est_yield = (est_dps / latest_price) * 100.0
-            if 0 < est_yield <= 35.0:
-                div_yield = round(est_yield, 2)
-                div_yield_reason = 'estimated_from_latest_ytd_dividends_paid'
-            else:
-                div_yield_reason = 'outlier_estimated_dividend'
+            if 0 < est_yield <= 30.0:
+                return round(est_yield, 2), 'estimated_from_latest_ytd_dividends_paid'
+            return None, 'outlier_estimated_dividend'
+        return None, 'missing_dividends'
+
+    if latest_price is None or latest_price <= 0:
+        div_yield_reason = 'missing_price'
+    elif dps_ttm is not None and dps_ttm > 0:
+        ttm_yield = (dps_ttm / latest_price) * 100.0
+        if 0 < ttm_yield <= 30.0:
+            div_yield = round(ttm_yield, 2)
+            div_yield_reason = None
         else:
-            div_yield_reason = 'missing_dividends'
+            div_yield, div_yield_reason = _div_paid_fallback()
+            if div_yield is None:
+                div_yield_reason = 'outlier_annual_dps'
+    elif latest_annual_with_dps is not None:
+        ann_dps = float(latest_annual_with_dps['dividends_per_share'])
+        ann_yield = (ann_dps / latest_price) * 100.0
+        if 0 < ann_yield <= 30.0:
+            div_yield = round(ann_yield, 2)
+            div_yield_reason = 'annual_dps_fallback'
+        else:
+            div_yield, div_yield_reason = _div_paid_fallback()
+            if div_yield is None:
+                div_yield_reason = 'outlier_annual_dps'
+    else:
+        div_yield, div_yield_reason = _div_paid_fallback()
 
     return {
         'symbol': symbol,

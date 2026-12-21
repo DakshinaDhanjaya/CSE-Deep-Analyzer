@@ -807,6 +807,11 @@ def get_company_ratios_and_news(symbol: str):
     ).fetchone()
     merged = dict(merged_row) if merged_row else None
 
+    if ratio is None and merged is None:
+        exists = db.execute('SELECT 1 FROM companies WHERE symbol = ?', (canon,)).fetchone()
+        if not exists:
+            return JSONResponse(status_code=404, content={'error': f'Company not found: {canon}'})
+
     scan_rows = db.execute(
         """
         SELECT id, report_id, ticker AS symbol, scanned_at, overall_risk_level, summary_short,

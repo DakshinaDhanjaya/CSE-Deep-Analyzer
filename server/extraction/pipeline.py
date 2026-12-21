@@ -50,7 +50,7 @@ from .table_extract import extract_statement_page_rows
 from .units import detect_pdf_header_unit, verify_units_with_anchors
 from .validate import run_validation_suite
 
-PER_SHARE_FIELDS = {'eps_basic', 'eps_diluted'}
+PER_SHARE_FIELDS = {'eps_basic', 'eps_diluted', 'dividends_per_share', 'dps', 'nav_per_share'}
 
 
 def resolve_total_company_shares(

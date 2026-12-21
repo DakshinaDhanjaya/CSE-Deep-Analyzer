@@ -1481,7 +1481,7 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
                             : getBadgeClass('red', t.isDark)
                         }`}
                       >
-                        {etype}: {cnt}
+                        {etype}: {String(cnt)}
                       </button>
                     ))}
                   </div>
