@@ -635,7 +635,12 @@ def is_non_review_noise_label(
     sec_norm = (section or '').strip().lower()
     if sec_norm in ('oci', 'attributable_oci'):
         return True
-    if 'other comprehensive income' in norm or 'reclassification adjustment' in norm:
+    if ('other comprehensive income' in norm or 'reclassification adjustment' in norm):
+        return True
+    if (
+        ('total comprehensive' in raw_lower or 'other comprehensive' in raw_lower or 'comprehensive expense' in raw_lower or 'comprehensive loss' in raw_lower)
+        and not any(k in raw_lower for k in ('profit for the year', 'profit for the period', 'revenue'))
+    ):
         return True
     if norm.startswith('items that will not be reclassified') or norm.startswith('items that may be reclassified'):
         return True
