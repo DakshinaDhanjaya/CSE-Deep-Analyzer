@@ -77,6 +77,11 @@ def test_dry_run_against_live_db_excludes_secrets_and_forbidden_columns():
         pytest.skip('Live DB not present')
     db = sqlite3.connect(f'file:{DEFAULT_DB_PATH.as_posix()}?mode=ro', uri=True)
     try:
+        has_ratios = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='computed_ratios'"
+        ).fetchone()
+        if not has_ratios:
+            pytest.skip('Live DB schema not present')
         payload = build_payload(db)
     finally:
         db.close()

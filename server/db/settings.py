@@ -1,5 +1,5 @@
 import json
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 from ..models import AppSettings, PillarWeights
 from .connection import get_db, transaction
 from .migrations import DEFAULT_SETTINGS

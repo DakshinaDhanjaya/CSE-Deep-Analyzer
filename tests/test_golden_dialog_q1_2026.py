@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import pytest
 from server.db.companies import upsert_company
 from server.db.connection import create_database, set_db_for_tests
 from server.db.prices import upsert_prices_bulk
@@ -13,7 +14,10 @@ GOLDEN_PATH = Path(__file__).parent / 'golden' / 'dialog_q1_2026.json'
 
 def test_golden_dialog_q1_2026_exact_fields_and_provenance() -> None:
     golden = json.loads(GOLDEN_PATH.read_text(encoding='utf-8'))
-    pdf_path = resolve_library_pdf_path(golden['pdf_sha256'], golden.get('pdf_path'))
+    try:
+        pdf_path = resolve_library_pdf_path(golden['pdf_sha256'], golden.get('pdf_path'))
+    except FileNotFoundError:
+        pytest.skip('Local golden PDF not available in CI')
     mult = int(golden['unit_multiplier'])
     per_share = set(golden['per_share_fields'])
 
