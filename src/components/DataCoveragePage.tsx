@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatColomboTime } from '../lib/utils';
 import {
   AlertCircle,
   CheckCircle,
@@ -1517,7 +1518,7 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
                               className={`${t.tableRowHover} cursor-pointer`}
                             >
                               <td className={`px-2.5 py-1.5 whitespace-nowrap ${t.textMuted}`}>
-                                {String(el.created_at || '').slice(11, 19)}
+                                {formatColomboTime(el.created_at)}
                               </td>
                               <td className={`px-2.5 py-1.5 whitespace-nowrap font-bold ${t.textPrimary}`}>
                                 {el.ticker ? `${el.ticker} ${el.period_label || ''}` : el.source}

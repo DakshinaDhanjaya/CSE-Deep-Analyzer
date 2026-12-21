@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { formatColomboDateTime } from '../lib/utils';
 import {
   AlertCircle,
   ArrowDownRight,
@@ -584,7 +585,7 @@ export default function SignalView({ symbol, onOpenMethodology }: SignalViewProp
             </div>
             <div className="flex justify-between">
               <span>COMPUTED:</span>
-              <span>{new Date(score.computed_at).toLocaleString()}</span>
+              <span>{formatColomboDateTime(score.computed_at)} IST</span>
             </div>
           </div>
 

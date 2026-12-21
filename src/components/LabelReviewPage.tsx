@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { formatColomboDate } from '../lib/utils';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -1384,7 +1385,7 @@ export default function LabelReviewPage() {
               <tbody className={`divide-y ${t.divider}`}>
                 {aliases.map((a) => (
                   <tr key={a.id} className={t.tableRowHover}>
-                    <td className={`py-2 px-3 ${t.textMuted}`}>{a.created_at.slice(0, 10)}</td>
+                    <td className={`py-2 px-3 ${t.textMuted}`}>{formatColomboDate(a.created_at)}</td>
                     <td className={`py-2 px-3 ${t.textSecondary}`}>{a.scope_value || 'All companies'}</td>
                     <td className={`py-2 px-3 font-medium ${t.textPrimary}`}>{a.raw_label}</td>
                     <td className={`py-2 px-3 ${t.textSecondary}`}>{getHumanFieldInfo(a.target_field).name}</td>
@@ -1410,7 +1411,7 @@ export default function LabelReviewPage() {
                 ))}
                 {deferred.map((d, idx) => (
                   <tr key={`def-${idx}`} className={t.tableRowHover}>
-                    <td className={`py-2 px-3 ${t.textMuted}`}>{(d.created_at || '').slice(0, 10)}</td>
+                    <td className={`py-2 px-3 ${t.textMuted}`}>{formatColomboDate(d.created_at)}</td>
                     <td className={`py-2 px-3 ${t.textSecondary}`}>{d.symbols_csv || '-'}</td>
                     <td className={`py-2 px-3 font-medium ${t.textPrimary}`}>{d.label}</td>
                     <td className={`py-2 px-3 ${t.textSecondary}`}>{d.status === 'later' ? 'Ask me later' : 'Skipped'}</td>

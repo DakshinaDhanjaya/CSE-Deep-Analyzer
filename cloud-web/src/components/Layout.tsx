@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { fmtColomboDate } from '../lib/format';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
   Activity,
@@ -75,7 +76,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       .map((x) => x.c);
   }, [companies, searchQ]);
 
-  const syncedDate = syncMeta?.synced_at ? syncMeta.synced_at.slice(0, 10) : '—';
+  const syncedDate = syncMeta?.synced_at ? fmtColomboDate(syncMeta.synced_at) : '—';
   const priceDate = syncMeta?.latest_price_date || '—';
 
   return (

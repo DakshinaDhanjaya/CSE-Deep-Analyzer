@@ -48,6 +48,50 @@ export function fmtMonth(m: number | null | undefined): string {
   return names[m] || `${m}`;
 }
 
+export function parseUtcTimestamp(raw: string | null | undefined): Date | null {
+  if (!raw) return null;
+  let s = String(raw).trim();
+  if (!s) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const d = new Date(`${s}T00:00:00Z`);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(s)) {
+    s = s.replace(' ', 'T');
+  }
+  if (!/[zZ]$|[+-]\d{2}:?\d{2}$/.test(s)) {
+    s = `${s}Z`;
+  }
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export function fmtColomboDate(raw: string | null | undefined): string {
+  const d = parseUtcTimestamp(raw);
+  if (!d) return '—';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Colombo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+}
+
+export function fmtColomboDateTime(raw: string | null | undefined): string {
+  const d = parseUtcTimestamp(raw);
+  if (!d) return '—';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Colombo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).format(d).replace(',', '');
+}
+
 export function ratingBadgeClass(rating: string | null | undefined): string {
   switch (rating) {
     case 'Strong Buy':

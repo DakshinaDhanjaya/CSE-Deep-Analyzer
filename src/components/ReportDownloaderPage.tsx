@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { formatColomboDateTime } from '../lib/utils';
 import {
   AlertTriangle,
   Archive,
@@ -1154,7 +1155,7 @@ export default function ReportDownloaderPage() {
                 >
                   {recentJobs.map((rj) => (
                     <option key={rj.id} value={rj.id}>
-                      {rj.created_at.slice(0, 19)} — {rj.status} ({rj.completed_items + rj.skipped_items}/{rj.total_items})
+                      {formatColomboDateTime(rj.created_at)} — {rj.status} ({rj.completed_items + rj.skipped_items}/{rj.total_items})
                     </option>
                   ))}
                 </select>
