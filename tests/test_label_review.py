@@ -620,3 +620,41 @@ def test_ux_field_labels_hidden_queue_later_and_reopen(isolated_env) -> None:
         )
         assert reopen.status_code == 200
         assert len(client.get('/api/label-review/queue?blocks_only=true').json()['items']) == 1
+
+
+def test_noise_label_filter_annualised_non_core_and_finance_income() -> None:
+    from server.extraction.term_library import is_non_review_noise_label
+
+    # Annualised / annualized EPS & DPS memo rows must be ignored
+    assert is_non_review_noise_label('Earnings Per Share (Annualised) - Rs.', statement_type='comprehensive_income') is True
+    assert is_non_review_noise_label('Basic/Diluted Earnings Per Share (Annualized) *', statement_type='comprehensive_income') is True
+    assert is_non_review_noise_label('(Annualised) Dividend Per Share paid', statement_type='cash_flows') is True
+
+    # Approved non-core intermediate / schedule lines
+    for lbl, stmt in (
+        ('Trade and other payables', 'financial_position'),
+        ('Other Income', 'comprehensive_income'),
+        ('Interest paid', 'cash_flows'),
+        ('Income Tax Paid', 'cash_flows'),
+        ('Operating profit before working capital changes', 'cash_flows'),
+        ('Cash generated from operations', 'cash_flows'),
+        ('Gratuity paid', 'cash_flows'),
+        ('Right-of-use assets', 'financial_position'),
+        ('Right of use assets', 'financial_position'),
+        ('Investment Property', 'financial_position'),
+        ('Investments in subsidiaries', 'financial_position'),
+        ('Revaluation Reserve', 'financial_position'),
+        ('Income Tax Payable', 'financial_position'),
+        ('Retirement benefit obligations', 'financial_position'),
+        ('Amounts due from related parties', 'financial_position'),
+    ):
+        assert is_non_review_noise_label(lbl, statement_type=stmt) is True, f'Expected noise: {lbl}'
+
+    # Finance Income: ignored ONLY on cash_flows, kept on comprehensive_income
+    assert is_non_review_noise_label('Finance Income', statement_type='cash_flows') is True
+    assert is_non_review_noise_label('Finance Income', statement_type='comprehensive_income') is False
+
+    # Deliberately held for manual review (not ignored)
+    assert is_non_review_noise_label('Lease liability', statement_type='financial_position') is False
+    assert is_non_review_noise_label('Interest Income', statement_type='cash_flows') is False
+    assert is_non_review_noise_label('Dividend Income', statement_type='cash_flows') is False

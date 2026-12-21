@@ -561,6 +561,22 @@ _NON_CORE_INTERMEDIATE_LABELS = {
     'personnel costs',
     'tax liability',
     'net gains arising from changes in fair value of investment properties',
+    'trade and other payables',
+    'other income',
+    'interest paid',
+    'income tax paid',
+    'interest received',
+    'operating profit before working capital changes',
+    'investment property',
+    'cash generated from operations',
+    'gratuity paid',
+    'right-of-use assets',
+    'right of use assets',
+    'investments in subsidiaries',
+    'revaluation reserve',
+    'income tax payable',
+    'retirement benefit obligations',
+    'amounts due from related parties',
 }
 
 
@@ -600,12 +616,19 @@ def is_non_review_noise_label(
         return True
     if 'earnings per share' in raw_lower and ':' in raw_lower:
         return True
+    # Exclude annualised/annualized EPS & DPS memo rows so they never overwrite standalone/TTM values
+    if ('annualised' in raw_lower or 'annualized' in raw_lower) and any(
+        k in raw_lower for k in ('earning', 'loss per share', 'eps', 'dividend per share', 'dps')
+    ):
+        return True
     norm = normalize_slfrs_label(raw)
     if not norm or len(norm) < 3:
         return True
     if norm.isdigit():
         return True
     if norm in _SECTION_BANNER_LABELS or norm in _NON_CORE_INTERMEDIATE_LABELS:
+        return True
+    if statement_type == 'cash_flows' and norm == 'finance income':
         return True
     if statement_type == 'financial_position' and norm in ('non-controlling interests', 'non controlling interests', 'minority interest', 'minority interests'):
         return True
