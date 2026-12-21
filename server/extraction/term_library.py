@@ -8,6 +8,7 @@ SLFRS_SYNONYM_LIBRARY: Dict[str, Dict[str, Any]] = {
         'statement': 'comprehensive_income',
         'aliases': [
             'revenue',
+            'group revenue',
             'net revenue',
             'revenue/ income',
             'revenue / income',
@@ -134,6 +135,8 @@ SLFRS_SYNONYM_LIBRARY: Dict[str, Dict[str, Any]] = {
         'statement': 'comprehensive_income',
         'aliases': [
             'profit for the period',
+            'profit for the quarter',
+            'profit / (loss) for the quarter',
             'profit for the year',
             'net profit',
             'profit/(loss) for the period',
@@ -199,6 +202,9 @@ SLFRS_SYNONYM_LIBRARY: Dict[str, Dict[str, Any]] = {
             'earnings per share - lkr',
             'earnings / (loss) per share - lkr',
             'earnings/ (loss) per share (rs',
+            'earnings / (deficit) per share (rs.)',
+            'basic loss per ordinary share - (rs)',
+            'basic profit/ (loss) per share - basic (rs.)',
             'basic/diluted earnings/(loss) per share (eps',
             'basic earnings / (loss) per share',
             'basic earnings per share (lkr',
@@ -583,7 +589,30 @@ _NON_CORE_INTERMEDIATE_LABELS = {
     'trade other payables',
     'other expenses',
     'total',
+    'balances',
+    'net',
+    'pvt',
+    'debt equity',
+    'debt to equity',
+    'gearing ratio',
+    'public shareholders',
+    'float adjusted market capitalization',
+    'float-adjusted market capitalization',
+    'float adjusted market capitalisation',
+    'lowest share price',
+    'highest share price',
+    'market price per share',
+    'core capital adequacy ratio',
 }
+
+_MONTH_NAMES = frozenset({
+    'january', 'february', 'march', 'april', 'may', 'june',
+    'july', 'august', 'september', 'october', 'november', 'december',
+})
+
+_SPACED_OCR_RE = re.compile(r'(?:\b[A-Za-z]\s+){4,}[A-Za-z]\b')
+_PERSON_PREFIX_RE = re.compile(r'^(?:mr|mrs|ms|miss|dr|prof|eng|rev)\.\s+[a-z]', re.I)
+_MULTI_SENTENCE_RE = re.compile(r'(?<!\bRs)(?<!\bNo)(?<!\bMr)(?<!\bDr)(?<!\bMs)\.\s+[A-Z]')
 
 _CASH_FLOW_RECON_NOISE_LABELS = frozenset({
     'profit before tax',
@@ -636,7 +665,30 @@ def is_non_review_noise_label(
         return True
     if raw.endswith(':'):
         return True
+    # Prose / note paragraphs (>105 chars, >=14 words, or multi-sentence)
+    if len(raw) > 105 or len(raw.split()) >= 14 or _MULTI_SENTENCE_RE.search(raw):
+        return True
+    # Mangled OCR spaced-letter junk (e.g. "T O T A L A S S")
+    if _SPACED_OCR_RE.search(raw):
+        return True
+    # Person-name headers (e.g. "Mr. A. B. Perera")
+    if _PERSON_PREFIX_RE.match(raw):
+        return True
     raw_lower = raw.lower()
+    if any(k in raw_lower for k in (
+        'debt/equity',
+        'gearing ratio',
+        'public shareholders',
+        'float-adjusted market cap',
+        'float adjusted market cap',
+        'lowest share price',
+        'highest share price',
+        'market price per share',
+        'core capital adequacy ratio',
+    )):
+        return True
+    if raw_lower in ('(pvt)', 'pvt', 'balances', 'net', 'total'):
+        return True
     if 'diluted and basic' in raw_lower or 'basic and diluted' in raw_lower:
         return True
     if 'earnings per share' in raw_lower and ':' in raw_lower:
@@ -649,7 +701,7 @@ def is_non_review_noise_label(
     norm = normalize_slfrs_label(raw)
     if not norm or len(norm) < 3:
         return True
-    if norm.isdigit():
+    if norm.isdigit() or norm in _MONTH_NAMES:
         return True
     if norm in _SECTION_BANNER_LABELS or norm in _NON_CORE_INTERMEDIATE_LABELS:
         return True

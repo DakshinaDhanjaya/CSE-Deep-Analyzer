@@ -730,3 +730,45 @@ def test_surgical_slfrs_overlaps_and_statement_guards() -> None:
         'Total',
     ):
         assert is_non_review_noise_label(lbl, statement_type='financial_position') is True, f'Must ignore Bucket 3: {lbl}'
+
+
+def test_root_cause_prose_metadata_ocr_and_hint_guards() -> None:
+    from server.extraction.term_library import SLFRS_SYNONYM_LIBRARY, is_non_review_noise_label
+    from server.services.label_review import compute_rapidfuzz_hints
+
+    # Prose / note paragraphs, ratio/governance metadata, month/person/garbage, spaced OCR
+    for junk in (
+        'Determination of fair values of investment properties and freehold land requires significant judgment by independent valuers.',
+        'Interim Financial Reporting. The condensed interim financial statements have been prepared in accordance with LKAS 34.',
+        'Debt/Equity',
+        'Gearing Ratio (%)',
+        'Float-adjusted Market Capitalization',
+        'Public Shareholders',
+        'Lowest Share Price',
+        'Market Price per Share',
+        'Core Capital Adequacy Ratio',
+        '(pvt)',
+        'April',
+        'Mr. A. B. Perera',
+        'Balances',
+        'F n i a n c e C o t s',
+    ):
+        assert is_non_review_noise_label(junk, statement_type='financial_position') is True, f'Must ignore junk: {junk}'
+
+    # Dangerous false-positive hint guards
+    rev_res_hints = compute_rapidfuzz_hints('Revenue Reserves', 'comprehensive_income')
+    assert all(h['field_name'] != 'revenue' for h in rev_res_hints)
+
+    assoc_hints = compute_rapidfuzz_hints('Share of profit of associates', 'comprehensive_income')
+    assert all(h['field_name'] != 'cost_of_sales' for h in assoc_hints)
+
+    net_assets_hints = compute_rapidfuzz_hints('Net Assets', 'financial_position')
+    assert all(h['field_name'] not in ('total_assets', 'non_current_assets', 'total_equity') for h in net_assets_hints)
+
+    net_fin_hints = compute_rapidfuzz_hints('Net finance income / (cost)', 'comprehensive_income')
+    assert all(h['field_name'] not in ('interest_expense', 'finance_expense') for h in net_fin_hints)
+
+    # Clear unambiguous synonyms registered
+    assert 'group revenue' in SLFRS_SYNONYM_LIBRARY['revenue']['aliases']
+    assert 'profit for the quarter' in SLFRS_SYNONYM_LIBRARY['profit_for_period']['aliases']
+    assert 'earnings / (deficit) per share (rs.)' in SLFRS_SYNONYM_LIBRARY['eps_basic']['aliases']

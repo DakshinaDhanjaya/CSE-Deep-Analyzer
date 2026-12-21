@@ -141,7 +141,25 @@ def validate_decision(decision: LabelDecisionInput) -> None:
         )
 
 
+def _is_forbidden_hint(raw_lower: str, norm_lower: str, field_name: str) -> bool:
+    if field_name == 'revenue' and any(k in norm_lower for k in ('reserve', 'reserves', 'tax', 'ratio')):
+        return True
+    if field_name == 'cost_of_sales' and any(
+        k in norm_lower
+        for k in ('impairment', 'associate', 'disposal', 'balances with central bank', 'loans and receivables')
+    ):
+        return True
+    if field_name in ('interest_expense', 'finance_expense') and 'net finance' in norm_lower:
+        return True
+    if field_name in ('total_assets', 'non_current_assets', 'total_equity') and any(
+        k in raw_lower for k in ('net assets', 'financial assets', 'deferred tax', 'public shareholders')
+    ):
+        return True
+    return False
+
+
 def compute_rapidfuzz_hints(label: str, statement_type: str, top_k: int = 3) -> List[Dict[str, Any]]:
+    raw_lower = (label or '').strip().lower()
     norm = normalize_label(label)
     if not norm:
         return []
@@ -153,6 +171,8 @@ def compute_rapidfuzz_hints(label: str, statement_type: str, top_k: int = 3) -> 
             if str(spec.get('statement') or '') != statement_type or fname in seen_fields:
                 continue
             seen_fields.add(fname)
+            if _is_forbidden_hint(raw_lower, norm, fname):
+                continue
             aliases_list = list(
                 dict.fromkeys([str(a) for a in (spec.get('aliases') or [])] + get_slfrs_aliases_for_field(fname))
             )
@@ -165,6 +185,8 @@ def compute_rapidfuzz_hints(label: str, statement_type: str, top_k: int = 3) -> 
         if str(entry.get('statement') or '') != statement_type or fname in seen_fields:
             continue
         seen_fields.add(fname)
+        if _is_forbidden_hint(raw_lower, norm, fname):
+            continue
         aliases_list = [str(a) for a in (entry.get('aliases') or [])]
         score = score_label_to_field(norm, fname, aliases_list)
         if score <= 0.0:
@@ -175,7 +197,7 @@ def compute_rapidfuzz_hints(label: str, statement_type: str, top_k: int = 3) -> 
     return [
         {'field_name': fname, 'score': round(score, 1), 'matched_alias': phrase}
         for score, fname, phrase in candidates[:top_k]
-        if score >= 65.0
+        if score >= 78.0
     ]
 
 
