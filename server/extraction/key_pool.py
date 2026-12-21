@@ -544,6 +544,14 @@ def cleanup_disabled_keys(include_quota_exhausted: bool = False) -> int:
         return int(cur.rowcount or 0)
 
 
+def is_vision_capable_key(krec: Dict[str, Any]) -> bool:
+    """Return True if a key/provider supports multimodal image/vision input."""
+    prov = str(krec.get('provider') or '').strip().lower()
+    if prov == 'gemini':
+        return True
+    return False
+
+
 def get_ai_control_settings() -> Dict[str, Any]:
     db = get_db()
     row = db.execute('SELECT * FROM ai_control_settings WHERE id = 1').fetchone()
@@ -553,7 +561,8 @@ def get_ai_control_settings() -> Dict[str, Any]:
             'provider_order': ['groq', 'gemini', 'openrouter'],
             'smart_vision_routing': True,
             'multimodal_enabled': True,
-            'max_pages': 6,
+            'max_pages': 0,
+            'page_mode': 'auto',
             'request_delay_sec': 1.0,
             'retry_failed_with_stronger_model': True,
             'auto_recompute_after_batch': True,
@@ -565,12 +574,18 @@ def get_ai_control_settings() -> Dict[str, Any]:
         order = ['groq', 'gemini', 'openrouter']
     keys = set(row.keys())
     conc = int(row['concurrency']) if 'concurrency' in keys and row['concurrency'] is not None else 4
+    mp = int(row['max_pages']) if row['max_pages'] is not None else 0
+    if mp < 0:
+        mp = 0
+    elif mp > 20:
+        mp = 20
     return {
         'rotation_mode': row['rotation_mode'],
         'provider_order': order,
         'smart_vision_routing': bool(row['smart_vision_routing']),
         'multimodal_enabled': bool(row['multimodal_enabled']),
-        'max_pages': int(row['max_pages']),
+        'max_pages': mp,
+        'page_mode': 'auto' if mp == 0 else 'manual',
         'request_delay_sec': float(row['request_delay_sec']),
         'retry_failed_with_stronger_model': bool(row['retry_failed_with_stronger_model']),
         'auto_recompute_after_batch': bool(row['auto_recompute_after_batch']),
@@ -581,6 +596,11 @@ def get_ai_control_settings() -> Dict[str, Any]:
 def save_ai_control_settings(payload: Dict[str, Any]) -> Dict[str, Any]:
     cur = get_ai_control_settings()
     merged = {**cur, **{k: v for k, v in payload.items() if v is not None}}
+    if str(payload.get('page_mode') or '').lower() == 'auto':
+        mp = 0
+    else:
+        raw_mp = int(merged.get('max_pages') if merged.get('max_pages') is not None else 0)
+        mp = 0 if raw_mp <= 0 else max(6, min(20, raw_mp))
     conc = max(1, min(8, int(merged.get('concurrency') or 4)))
     now_iso = _now_iso()
     db = get_db()
@@ -609,7 +629,7 @@ def save_ai_control_settings(payload: Dict[str, Any]) -> Dict[str, Any]:
                 json.dumps(merged['provider_order']),
                 1 if merged['smart_vision_routing'] else 0,
                 1 if merged['multimodal_enabled'] else 0,
-                int(merged['max_pages']),
+                mp,
                 float(merged['request_delay_sec']),
                 1 if merged['retry_failed_with_stronger_model'] else 0,
                 1 if merged['auto_recompute_after_batch'] else 0,
@@ -649,7 +669,7 @@ def select_ordered_keys(is_image_only: bool = False) -> List[Dict[str, Any]]:
                 continue
             if d['remaining_requests_header'] is not None and d['remaining_requests_header'] <= 0:
                 continue
-            if is_image_only and d['provider'] != 'gemini':
+            if is_image_only and not is_vision_capable_key(d):
                 continue
             eligible.append(d)
 

@@ -654,6 +654,7 @@ export interface AiControlSettings {
   smart_vision_routing: boolean;
   multimodal_enabled: boolean;
   max_pages: number;
+  page_mode?: 'auto' | 'manual';
   request_delay_sec: number;
   retry_failed_with_stronger_model: boolean;
   auto_recompute_after_batch: boolean;

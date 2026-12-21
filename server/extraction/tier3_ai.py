@@ -324,20 +324,159 @@ def _build_budgeted_text(
     return out[:total_budget] if len(out) > total_budget else out
 
 
-def select_statement_pages(pdf_path: str, max_pages: int = 8, force_vision: bool = False) -> Dict[str, Any]:
+def _score_page_for_focus(txt_lower: str, focus_fields: Optional[List[str]] = None) -> int:
+    score = 0
+    focus = {f.lower() for f in (focus_fields or [])}
+    if not focus:
+        return _score_page_for_statements(txt_lower)
+    if 'operating_cash_flow' in focus or 'capex' in focus or 'dividends_paid' in focus:
+        for kw in ('statement of cash flows', 'cash flow statement', 'cash flows from operating activities', 'net cash generated from', 'net cash used in operating', 'dividends paid'):
+            if kw in txt_lower:
+                score += 6
+    if 'eps_basic' in focus or 'eps_diluted' in focus or 'dividends_per_share' in focus:
+        for kw in ('earnings per share', 'basic earnings per share', 'diluted earnings per share', 'dividend per share', 'weighted average number of shares', 'basic eps'):
+            if kw in txt_lower:
+                score += 6
+    if any(k in focus for k in ('revenue', 'net_profit', 'profit_for_period', 'net_interest_income')):
+        for kw in ('statement of profit or loss', 'income statement', 'net interest income', 'profit for the period'):
+            if kw in txt_lower:
+                score += 5
+    if any(k in focus for k in ('total_assets', 'total_equity', 'total_liabilities')):
+        for kw in ('statement of financial position', 'total assets', 'total equity', 'total liabilities'):
+            if kw in txt_lower:
+                score += 5
+    if 'npl_ratio' in focus or 'capital_adequacy_ratio' in focus:
+        for kw in ('capital adequacy', 'tier 1', 'total capital ratio', 'stage 3', 'impaired loans', 'core capital'):
+            if kw in txt_lower:
+                score += 6
+    return score
+
+
+def _score_annual_note_page(txt_lower: str) -> int:
+    """Score key supplementary annual report pages (highlights, EPS/dividends, bank CAR/Stage 3)."""
+    score = 0
+    for kw in (
+        'financial highlights',
+        'five year summary',
+        'at a glance',
+        'earnings per share',
+        'dividends per share',
+        'capital adequacy',
+        'stage 3',
+        'impaired loans',
+        'total capital ratio',
+        'tier 1 ratio',
+    ):
+        if kw in txt_lower:
+            score += 4
+    return score
+
+
+def _distribute_scanned_pages(num_pages: int, cap: int, exclude_pages: Optional[set[int]] = None) -> List[int]:
+    """Distribute page selections across front, middle, and back clusters for scanned PDFs."""
+    excl = exclude_pages or set()
+    avail = [p for p in range(num_pages) if p not in excl]
+    if len(avail) <= cap:
+        return avail
+    if cap <= 0:
+        return []
+    front_n = max(1, cap // 3)
+    back_n = max(1, cap // 3)
+    mid_n = max(0, cap - front_n - back_n)
+    front = avail[:front_n]
+    back = avail[-back_n:]
+    mid_pool = avail[front_n : len(avail) - back_n]
+    mid: List[int] = []
+    if mid_n > 0 and mid_pool:
+        if len(mid_pool) <= mid_n:
+            mid = mid_pool
+        else:
+            step = (len(mid_pool) - 1) / max(1, mid_n - 1) if mid_n > 1 else 0
+            seen = set()
+            for i in range(mid_n):
+                idx = int(round(i * step))
+                cand = mid_pool[min(idx, len(mid_pool) - 1)]
+                if cand not in seen:
+                    seen.add(cand)
+                    mid.append(cand)
+    return sorted(set(front + mid + back))[:cap]
+
+
+def _extract_toc_statement_pages(doc: Any, num_pages: int) -> List[int]:
+    """Extract likely statement/note page indices from ToC pages in large annual reports."""
+    found: List[int] = []
+    toc_pages: List[int] = []
+    try:
+        toc = doc.get_toc() or []
+        for entry in toc:
+            if len(entry) < 3:
+                continue
+            title = str(entry[1] or '').lower()
+            p_one = int(entry[2])
+            if 1 <= p_one <= num_pages and any(
+                kw in title
+                for kw in (
+                    'profit or loss',
+                    'income statement',
+                    'financial position',
+                    'cash flow',
+                    'financial highlights',
+                    'earnings per share',
+                    'capital adequacy',
+                )
+            ):
+                toc_pages.append(p_one - 1)
+    except Exception:
+        pass
+    for p in toc_pages:
+        if p not in found:
+            found.append(p)
+        if p + 1 < num_pages and (p + 1) not in found:
+            found.append(p + 1)
+    return found
+
+
+def select_statement_pages(
+    pdf_path: str,
+    max_pages: Optional[int] = None,
+    force_vision: bool = False,
+    exclude_pages: Optional[set[int]] = None,
+    focus_fields: Optional[List[str]] = None,
+) -> Dict[str, Any]:
     located = locate_statements(pdf_path)
     doc = pymupdf.open(pdf_path)
+    excl = set(exclude_pages or ())
+    auto_mode = max_pages is None or int(max_pages) <= 0
     try:
         num_pages = len(doc)
         raw_page_lower: Dict[int, str] = {}
+        page_char_counts: List[int] = []
+
+        for pidx in range(num_pages):
+            txt = doc[pidx].get_text('text') or ''
+            raw_page_lower[pidx] = txt.lower()
+            page_char_counts.append(len(re.sub(r'\s+', '', txt)))
 
         def _page_low(idx: int) -> str:
-            if idx not in raw_page_lower:
-                raw_page_lower[idx] = (doc[idx].get_text('text') or '').lower()
-            return raw_page_lower[idx]
+            return raw_page_lower.get(idx, '')
+
+        zero_char_pages = {i for i, c in enumerate(page_char_counts) if c == 0}
+        low_text_all_pages = {i for i, c in enumerate(page_char_counts) if c < 500}
+        looks_scanned = (num_pages > 0) and (sum(page_char_counts) < 200 or all(c < 80 for c in page_char_counts))
+
+        # Determine adaptive page budget
+        if auto_mode:
+            if num_pages <= 14:
+                effective_max_pages = num_pages
+            elif num_pages <= 40:
+                effective_max_pages = 16
+            else:
+                effective_max_pages = 16
+        else:
+            effective_max_pages = max(1, int(max_pages))
 
         def _prefer_group(candidates: List[int]) -> List[int]:
-            valid = [p - 1 for p in candidates if 0 <= p - 1 < num_pages]
+            valid = [p - 1 for p in candidates if 0 <= p - 1 < num_pages and (p - 1) not in excl]
             if len(valid) <= 1:
                 return valid
             return sorted(
@@ -352,9 +491,9 @@ def select_statement_pages(pdf_path: str, max_pages: int = 8, force_vision: bool
         def _with_continuation(base_pages: List[int], cont_kws: Tuple[str, ...]) -> List[int]:
             out_p: List[int] = []
             for p in base_pages:
-                if p not in out_p:
+                if p not in excl and p not in out_p:
                     out_p.append(p)
-                if p + 1 < num_pages and (p + 1) not in out_p:
+                if p + 1 < num_pages and (p + 1) not in excl and (p + 1) not in out_p:
                     nxt = _page_low(p + 1)
                     if any(kw in nxt for kw in cont_kws):
                         out_p.append(p + 1)
@@ -375,6 +514,8 @@ def select_statement_pages(pdf_path: str, max_pages: int = 8, force_vision: bool
 
         if not inc_candidates or not bs_candidates or not cf_candidates:
             for pidx in range(num_pages):
+                if pidx in excl:
+                    continue
                 low = _page_low(pidx)
                 if _is_highlights_page(low):
                     continue
@@ -398,58 +539,141 @@ def select_statement_pages(pdf_path: str, max_pages: int = 8, force_vision: bool
         cf_pages = _with_continuation(cf_candidates, ('operating activities', 'net cash', 'cash flows from'))
 
         ordered: List[int] = []
-        for grp in (inc_pages, bs_pages, cf_pages):
-            for p in grp:
-                if p not in ordered and len(ordered) < max_pages:
-                    ordered.append(p)
-
         low_text_pages: set[int] = set()
-        if not inc_pages or not bs_pages or not cf_pages:
-            candidate_img_pages: List[int] = []
-            for base_p in list(ordered):
-                for adj in (base_p - 1, base_p + 1):
-                    if 0 <= adj < num_pages and adj not in ordered and adj not in candidate_img_pages:
-                        candidate_img_pages.append(adj)
-            for pidx in range(min(num_pages, 10)):
-                if pidx not in ordered and pidx not in candidate_img_pages:
-                    candidate_img_pages.append(pidx)
-            for pidx in candidate_img_pages:
-                if len(ordered) >= max_pages:
-                    break
-                nchars = len(re.sub(r'\s+', '', doc[pidx].get_text('text') or ''))
-                if nchars < 80:
-                    ordered.append(pidx)
-                    low_text_pages.add(pidx)
 
-        if len(ordered) < 3:
-            scored: List[Tuple[int, int]] = []
-            for pidx in range(num_pages):
-                sc = _score_page_for_statements(_page_low(pidx))
-                if sc > 0:
-                    scored.append((sc, pidx))
-            scored.sort(reverse=True)
-            for _, pidx in scored:
-                if pidx not in ordered:
+        # Pass 2 targeted focus selection (only remaining pages)
+        if focus_fields:
+            scored_focus = [
+                (_score_page_for_focus(_page_low(pidx), focus_fields), pidx)
+                for pidx in range(num_pages)
+                if pidx not in excl
+            ]
+            scored_focus.sort(reverse=True)
+            for sc, pidx in scored_focus:
+                if sc <= 0:
+                    continue
+                if pidx not in ordered and len(ordered) < effective_max_pages:
                     ordered.append(pidx)
-                if len(ordered) >= max_pages:
-                    break
-        if not ordered and num_pages > 0:
-            ordered = list(range(min(num_pages, max_pages)))
+            if not ordered and looks_scanned:
+                ordered = _distribute_scanned_pages(num_pages, min(effective_max_pages, 10), exclude_pages=excl)
+            elif not ordered:
+                avail = [p for p in range(num_pages) if p not in excl]
+                ordered = avail[: min(effective_max_pages, 8)]
+        # Short PDFs in Auto mode: send ALL pages (text or scanned)
+        elif auto_mode and num_pages > 0 and num_pages <= 14:
+            ordered = [p for p in range(num_pages) if p not in excl]
+            if looks_scanned:
+                low_text_pages.update(ordered)
+        # Scanned/image-only PDFs (auto or manual)
+        elif looks_scanned and num_pages > 0:
+            if num_pages <= 12:
+                effective_max_pages = num_pages
+                ordered = [p for p in range(num_pages) if p not in excl]
+                low_text_pages.update(ordered)
+            elif auto_mode:
+                # Medium/large scanned PDF in Auto mode: distribute front/middle/back clusters
+                ordered = _distribute_scanned_pages(num_pages, effective_max_pages, exclude_pages=excl)
+                low_text_pages.update(ordered)
+            else:
+                effective_max_pages = min(num_pages, max(effective_max_pages, 12), 14)
+                front_cap = max(1, effective_max_pages - 3)
+                front = [p for p in range(min(front_cap, num_pages)) if p not in excl]
+                back = [p for p in range(max(0, num_pages - 3), num_pages) if p not in front and p not in excl]
+                ordered = sorted((front + back)[:effective_max_pages])
+                low_text_pages.update(ordered)
+        else:
+            # Selectable-text or hybrid PDF: prioritize primary statements first
+            for grp in (inc_pages, bs_pages, cf_pages):
+                for p in grp:
+                    if p not in ordered and p not in excl and len(ordered) < effective_max_pages:
+                        ordered.append(p)
 
+            # For large annual reports (>40p) or Auto mode, enrich with ToC & key note pages
+            if auto_mode and num_pages > 40:
+                for p in _extract_toc_statement_pages(doc, num_pages):
+                    if p not in ordered and p not in excl and len(ordered) < effective_max_pages:
+                        ordered.append(p)
+                if len(ordered) < effective_max_pages:
+                    note_scored = [
+                        (_score_annual_note_page(_page_low(pidx)), pidx)
+                        for pidx in range(num_pages)
+                        if pidx not in ordered and pidx not in excl
+                    ]
+                    note_scored.sort(reverse=True)
+                    for sc, pidx in note_scored:
+                        if sc <= 0 or len(ordered) >= effective_max_pages:
+                            break
+                        ordered.append(pidx)
+
+            # Medium interim PDFs (15-40p) in Auto mode: top up with Highlights/EPS/Share Capital pages
+            elif auto_mode and num_pages > 14 and len(ordered) < effective_max_pages:
+                extra_scored = [
+                    (_score_annual_note_page(_page_low(pidx)) + max(0, _score_page_for_statements(_page_low(pidx))), pidx)
+                    for pidx in range(num_pages)
+                    if pidx not in ordered and pidx not in excl
+                ]
+                extra_scored.sort(reverse=True)
+                for sc, pidx in extra_scored:
+                    if sc <= 0 or len(ordered) >= effective_max_pages:
+                        break
+                    ordered.append(pidx)
+
+            if not inc_pages or not bs_pages or not cf_pages:
+                candidate_img_pages: List[int] = []
+                for base_p in list(ordered):
+                    for adj in (base_p - 1, base_p + 1):
+                        if 0 <= adj < num_pages and adj not in ordered and adj not in excl and adj not in candidate_img_pages:
+                            candidate_img_pages.append(adj)
+                for pidx in range(min(num_pages, 12)):
+                    if pidx not in ordered and pidx not in excl and pidx not in candidate_img_pages:
+                        candidate_img_pages.append(pidx)
+                for pidx in candidate_img_pages:
+                    if len(ordered) >= effective_max_pages:
+                        break
+                    if page_char_counts[pidx] < 500:
+                        ordered.append(pidx)
+                        low_text_pages.add(pidx)
+
+            if len(ordered) < 3:
+                scored: List[Tuple[int, int]] = []
+                for pidx in range(num_pages):
+                    if pidx in excl:
+                        continue
+                    sc = _score_page_for_statements(_page_low(pidx))
+                    if sc > 0:
+                        scored.append((sc, pidx))
+                scored.sort(reverse=True)
+                for _, pidx in scored:
+                    if pidx not in ordered:
+                        ordered.append(pidx)
+                    if len(ordered) >= effective_max_pages:
+                        break
+            if not ordered and num_pages > 0:
+                avail = [p for p in range(num_pages) if p not in excl]
+                ordered = avail[:effective_max_pages]
+
+        ordered = sorted(set(ordered))
         page_texts: Dict[int, str] = {}
         total_chars = 0
-        for pidx in sorted(ordered):
+        for pidx in ordered:
             raw = doc[pidx].get_text('text') or ''
             cleaned = _compact_statement_text(raw)
             page_texts[pidx] = cleaned
             nchars = len(re.sub(r'\s+', '', cleaned))
             total_chars += nchars
-            if nchars < 80:
+            if nchars < 500 or pidx in low_text_all_pages:
                 low_text_pages.add(pidx)
 
-        is_image_only = total_chars < 200
+        is_image_only = total_chars < 200 or looks_scanned
+        selected_low_text = sorted(p for p in ordered if p in low_text_pages)
+        needs_vision = bool(is_image_only or force_vision or selected_low_text)
+
         page_images: Dict[int, bytes] = {}
-        pages_to_render = sorted(ordered)[:max_pages] if (is_image_only or force_vision) else sorted(low_text_pages)[:max_pages]
+        pages_to_render = (
+            ordered[:effective_max_pages]
+            if (is_image_only or force_vision)
+            else selected_low_text[:effective_max_pages]
+        )
         for pidx in pages_to_render:
             pix = doc[pidx].get_pixmap(dpi=160, colorspace=pymupdf.csGRAY)
             page_images[pidx] = pix.tobytes('png')
@@ -467,17 +691,52 @@ def select_statement_pages(pdf_path: str, max_pages: int = 8, force_vision: bool
             total_budget=22000, inc_budget=7500, bs_budget=7500, cf_budget=7000,
         )
 
+        remaining_candidates = [p for p in range(num_pages) if p not in ordered and p not in excl]
+
         return {
-            'pages': sorted(ordered),
+            'pages': ordered,
             'page_texts': page_texts,
             'combined_text': combined_text,
             'combined_text_large': combined_text_large,
             'is_image_only': is_image_only,
+            'needs_vision': needs_vision,
             'page_images': page_images,
             'located': located,
+            'page_mode': 'auto' if auto_mode else 'manual',
+            'num_pages': num_pages,
+            'page_char_counts': page_char_counts,
+            'zero_char_pages': sorted(zero_char_pages),
+            'low_text_pages': sorted(low_text_all_pages),
+            'remaining_candidate_pages': remaining_candidates,
         }
     finally:
         doc.close()
+
+
+def merge_tier3_payloads(
+    base: Tier3ExtractionPayload,
+    supplement: Tier3ExtractionPayload,
+) -> Tier3ExtractionPayload:
+    """Merge non-NULL fields from supplement into base without overwriting existing values."""
+    merged_fields = dict(base.fields)
+    for fk, fv in supplement.fields.items():
+        if fv is None or fv.value is None:
+            continue
+        existing = merged_fields.get(fk)
+        if existing is None or existing.value is None:
+            merged_fields[fk] = fv
+    merged_stmt_pages = dict(base.statement_pages)
+    for sk, sp in supplement.statement_pages.items():
+        if merged_stmt_pages.get(sk) is None and sp is not None:
+            merged_stmt_pages[sk] = sp
+    return Tier3ExtractionPayload(
+        reporting_level=base.reporting_level,
+        unit_multiplier=base.unit_multiplier,
+        period_months=base.period_months,
+        cf_months=base.cf_months,
+        statement_pages=merged_stmt_pages,
+        fields=merged_fields,
+    )
 
 
 def _build_quarter_grounding_context(symbol: str, fiscal_year: int, period: str) -> str:
@@ -720,6 +979,100 @@ def _call_openai_compat(
     return Tier3ExtractionPayload(**data), toks, resp_headers
 
 
+def extract_missing_fields_pass2(
+    pdf_path: str,
+    symbol: str,
+    fiscal_year: int,
+    period: str,
+    missing_fields: List[str],
+    exclude_pages: set[int],
+    force_vision: bool = False,
+    report_id: Optional[str] = None,
+) -> Tuple[Optional[Tier3ExtractionPayload], Dict[str, Any]]:
+    """Focused Pass 2 gap-fill sending only remaining candidate pages for specific missing fields."""
+    if not missing_fields:
+        return None, {'error': 'no_missing_fields'}
+    ai_cfg = get_ai_control_settings()
+    ctx = select_statement_pages(
+        pdf_path,
+        max_pages=0,
+        force_vision=force_vision,
+        exclude_pages=exclude_pages,
+        focus_fields=missing_fields,
+    )
+    if not ctx.get('pages'):
+        return None, {'error': 'no_remaining_pages', 'context': ctx}
+
+    use_vision = bool(ctx['is_image_only'] or force_vision or ctx.get('needs_vision'))
+    if use_vision and not ai_cfg.get('multimodal_enabled', True):
+        return None, {'error': 'multimodal_disabled_for_scanned_pdf', 'context': ctx}
+
+    ordered_keys = select_ordered_keys(is_image_only=use_vision)
+    if not ordered_keys:
+        return None, {'error': 'no_eligible_api_keys', 'context': ctx}
+
+    focus_list = ', '.join(missing_fields)
+    prompt = (
+        f'Targeted gap-fill extraction for {symbol} ({fiscal_year} {period}).\n'
+        f'Extract ONLY these missing fields from the pages below: {focus_list}.\n'
+        'Report numbers AS PRINTED on the statement (do NOT multiply by 1000 or 1000000; put scale in unit_multiplier). '
+        'Convert bracketed negatives like (1,234) to -1234. '
+        'Include raw_verbatim, label_verbatim, and page for each found field. '
+        'Return ONLY compact minified JSON matching: '
+        '{"reporting_level": "Group"|"Company", "unit_multiplier": 1|1000|1000000, '
+        '"period_months": 3|6|9|12, "cf_months": 3|6|9|12, "statement_pages": {}, '
+        '"fields": {"<field_key>": {"value": float, "raw_verbatim": str, "label_verbatim": str, "page": int}}}.\n\n'
+        + (ctx.get('combined_text_large') or ctx.get('combined_text') or '')
+    )
+    page_images = ctx['page_images'] if use_vision else None
+    last_err = ''
+    for krec in ordered_keys[: min(3, len(ordered_keys))]:
+        kid = int(krec['id'])
+        prov = krec['provider']
+        secret = krec['api_key']
+        model = krec['model']
+        try:
+            with acquire_key_slot(kid, prov):
+                if prov == 'gemini':
+                    payload, toks, hdrs = _call_gemini(secret, model, prompt, page_images=page_images)
+                elif prov in ('groq', 'cerebras', 'mistral', 'sambanova'):
+                    ep_map = {
+                        'groq': 'https://api.groq.com/openai/v1/chat/completions',
+                        'cerebras': 'https://api.cerebras.ai/v1/chat/completions',
+                        'mistral': 'https://api.mistral.ai/v1/chat/completions',
+                        'sambanova': 'https://api.sambanova.ai/v1/chat/completions',
+                    }
+                    payload, toks, hdrs = _call_openai_compat(ep_map[prov], secret, model, prompt)
+                else:
+                    payload, toks, hdrs = _call_openai_compat(
+                        'https://openrouter.ai/api/v1/chat/completions',
+                        secret,
+                        model,
+                        prompt,
+                        extra_headers={'HTTP-Referer': 'https://localhost', 'X-Title': 'CSE Analyst Desktop'},
+                    )
+                record_key_success(kid, tokens_used=toks, headers=hdrs)
+            return payload, {
+                'provider': f'{prov}:{model}',
+                'key_id': kid,
+                'context': ctx,
+                'is_image_only': use_vision,
+                'pass2': True,
+            }
+        except Exception as exc:
+            last_err = str(exc)
+            record_key_error(
+                kid,
+                getattr(exc, 'status_code', None),
+                last_err,
+                headers=getattr(exc, 'headers', None),
+                ticker=symbol,
+                report_id=report_id,
+                period_label=f'{fiscal_year} {period} (pass2)',
+            )
+    return None, {'error': last_err or 'pass2_failed', 'context': ctx}
+
+
 def extract_with_tier3_ai(
     pdf_path: str,
     symbol: str,
@@ -733,9 +1086,10 @@ def extract_with_tier3_ai(
     _wait_retried: bool = False,
 ) -> Tuple[Optional[Tier3ExtractionPayload], Dict[str, Any]]:
     ai_cfg = get_ai_control_settings()
-    max_pages = max(3, min(8, int(ai_cfg.get('max_pages') or 8)))
+    raw_mp = ai_cfg.get('max_pages')
+    max_pages = 0 if (raw_mp is None or int(raw_mp) <= 0) else max(6, min(20, int(raw_mp)))
     ctx = select_statement_pages(pdf_path, max_pages=max_pages, force_vision=force_vision)
-    use_vision = bool(ctx['is_image_only'] or force_vision or ctx.get('page_images'))
+    use_vision = bool(ctx['is_image_only'] or force_vision or ctx.get('needs_vision'))
     if use_vision and not ai_cfg.get('multimodal_enabled', True):
         return None, {'error': 'multimodal_disabled_for_scanned_pdf', 'provider': None, 'context': ctx}
 

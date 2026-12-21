@@ -221,7 +221,20 @@ def run_validation_suite(
             eps_diff_pct = round(abs(implied_eps - eps_b) / denom * 100.0, 2)
             if abs(implied_eps - eps_b) > max(0.02, 0.05 * denom):
                 same_sign = (eps_b == 0) or ((eps_b > 0) == (attr_profit > 0))
+                bs_balances = (
+                    ta is not None
+                    and ta > 0
+                    and te is not None
+                    and tl is not None
+                    and _close(ta, te + tl, mult, rel=0.005)
+                )
                 share_ratio = (abs(attr_profit) / abs(eps_b)) / shares_outstanding if abs(eps_b) > 0 else 0.0
+                plausible_split_or_rights = (
+                    same_sign
+                    and abs(eps_b) > 0.0
+                    and bs_balances
+                    and (0.05 <= share_ratio <= 20.0)
+                )
                 plausible_hist = (
                     same_sign
                     and abs(eps_b) > 0.0
@@ -230,9 +243,15 @@ def run_validation_suite(
                         or (0.70 <= share_ratio <= 1.45)
                     )
                 )
-                severity = 'warning' if ((same_sign and eps_diff_pct <= 25.0) or plausible_hist) else 'error'
+                severity = (
+                    'warning'
+                    if ((same_sign and eps_diff_pct <= 25.0) or plausible_hist or plausible_split_or_rights)
+                    else 'error'
+                )
                 if severity == 'warning' and eps_diff_pct <= 25.0:
                     msg = f'Implied EPS {implied_eps:.4f} differs {eps_diff_pct:.2f}% (5-25% WANOS drift) from reported {eps_b:.2f}'
+                elif severity == 'warning' and plausible_split_or_rights:
+                    msg = f'Implied EPS {implied_eps:.4f} differs {eps_diff_pct:.2f}% (likely share split/rights/WANOS change, ratio={share_ratio:.2f}x; BS balances) from reported {eps_b:.2f}'
                 elif severity == 'warning':
                     msg = f'Implied EPS {implied_eps:.4f} differs {eps_diff_pct:.2f}% (historical share-count drift, ratio={share_ratio:.2f}x) from reported {eps_b:.2f}'
                 else:
@@ -377,14 +396,36 @@ def run_validation_suite(
                 ):
                     q_vals = [q_recs[qk][field_name] for qk in ('Q1', 'Q2', 'Q3', 'Q4')]
                     if ann_val is not None and all(v is not None for v in q_vals):
-                        q_sum = sum(float(v) for v in q_vals if v is not None)
+                        qv = [float(v) for v in q_vals if v is not None]
+                        q_sum = sum(qv)
                         if not _close(q_sum, ann_val, mult, rel=0.02):
-                            issues.append(
-                                ValidationIssue(
-                                    code='q_sum_vs_annual_mismatch',
-                                    message=f'Sum of Q1..Q4 {field_name} ({q_sum:,.0f}) != Annual ({ann_val:,.0f})',
+                            # Check if quarterly figures appear to be cumulative YTD instead of standalone 3M
+                            ytd_explanation = False
+                            if _close(qv[3], ann_val, mult, rel=0.03):
+                                ytd_explanation = True
+                            else:
+                                # Check if subtracting prior quarter(s) for Q2/Q3/Q4 reconciles to Annual
+                                for idx in (1, 2, 3):
+                                    prior_sum = sum(qv[:idx])
+                                    adj = q_sum - prior_sum
+                                    if _close(adj, ann_val, mult, rel=0.03):
+                                        ytd_explanation = True
+                                        break
+                            if ytd_explanation:
+                                issues.append(
+                                    ValidationIssue(
+                                        code='q_sum_vs_annual_mismatch',
+                                        severity='warning',
+                                        message=f'Sum of Q1..Q4 {field_name} ({q_sum:,.0f}) != Annual ({ann_val:,.0f}); likely cumulative YTD vs standalone 3M reporting',
+                                    )
                                 )
-                            )
+                            else:
+                                issues.append(
+                                    ValidationIssue(
+                                        code='q_sum_vs_annual_mismatch',
+                                        message=f'Sum of Q1..Q4 {field_name} ({q_sum:,.0f}) != Annual ({ann_val:,.0f})',
+                                    )
+                                )
 
     val_inputs = ValidatorInputs(
         level_used=level if level in ('Group', 'Company') else 'Group',

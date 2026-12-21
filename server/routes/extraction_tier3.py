@@ -66,6 +66,7 @@ class AiSettingsBody(BaseModel):
     smart_vision_routing: Optional[bool] = None
     multimodal_enabled: Optional[bool] = None
     max_pages: Optional[int] = None
+    page_mode: Optional[str] = None
     request_delay_sec: Optional[float] = None
     retry_failed_with_stronger_model: Optional[bool] = None
     auto_recompute_after_batch: Optional[bool] = None

@@ -1228,15 +1228,25 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
                   </select>
                 </div>
                 <div>
-                  <label className={`block text-[10px] font-bold uppercase ${t.textMuted} mb-1`}>Max Pages (3–8)</label>
-                  <input
-                    type="number"
-                    min={3}
-                    max={8}
-                    value={aiSettings.max_pages}
-                    onChange={(e) => setAiSettings({ ...aiSettings, max_pages: Number(e.target.value) })}
+                  <label className={`block text-[10px] font-bold uppercase ${t.textMuted} mb-1`}>Max Pages</label>
+                  <select
+                    value={aiSettings.max_pages <= 0 ? 'auto' : String(aiSettings.max_pages)}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (v === 'auto') {
+                        setAiSettings({ ...aiSettings, max_pages: 0, page_mode: 'auto' });
+                      } else {
+                        setAiSettings({ ...aiSettings, max_pages: Number(v), page_mode: 'manual' });
+                      }
+                    }}
                     className={`w-full ${t.input} px-2 py-1.5`}
-                  />
+                    title="Auto (Adaptive) sends all pages for <=14p PDFs and up to 16 scored pages for larger filings"
+                  >
+                    <option value="auto">Auto (Adaptive)</option>
+                    {[6, 8, 10, 12, 14, 16, 18, 20].map((n) => (
+                      <option key={n} value={String(n)}>Manual: {n} pages</option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className={`block text-[10px] font-bold uppercase ${t.textMuted} mb-1`}>Delay (sec)</label>

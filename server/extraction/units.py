@@ -152,6 +152,37 @@ def _pb_scale_candidates(
     return passed
 
 
+def auto_score_unit_candidates(
+    *,
+    net_profit: Optional[float] = None,
+    total_equity: Optional[float] = None,
+    total_assets: Optional[float] = None,
+    eps: Optional[float] = None,
+    shares_ref: Optional[float] = None,
+    market_cap: Optional[float] = None,
+    prior_total_assets: Optional[float] = None,
+    prior_total_equity: Optional[float] = None,
+) -> Tuple[Optional[UnitMultiplier], Dict[UnitMultiplier, int]]:
+    """Score unit multipliers (1, 1000, 1000000) against prior verified reports and EPS*shares bounds."""
+    scores: Dict[UnitMultiplier, int] = {1: 0, 1000: 0, 1000000: 0}
+    eps_scales = _eps_share_scale_candidates(net_profit, eps, shares_ref)
+    for s in eps_scales:
+        scores[s] += 3
+    asset_scales = _prior_assets_scale_candidates(total_assets, prior_total_assets)
+    for s in asset_scales:
+        scores[s] += 3
+    eq_scales = _prior_assets_scale_candidates(total_equity, prior_total_equity)
+    for s in eq_scales:
+        scores[s] += 2
+    pb_scales = _pb_scale_candidates(total_equity, market_cap)
+    for s in pb_scales:
+        scores[s] += 2
+    ranked = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
+    if ranked[0][1] >= 3 and ranked[0][1] > ranked[1][1]:
+        return ranked[0][0], scores
+    return None, scores
+
+
 def verify_units_with_anchors(
     header_multiplier: Optional[UnitMultiplier],
     header_label: Optional[str],
@@ -193,6 +224,17 @@ def verify_units_with_anchors(
             both = [s for s in eps_scales if s in asset_scales]
             if len(both) == 1:
                 return both[0], 'auto', anchor, False
+        scored_mult, _ = auto_score_unit_candidates(
+            net_profit=net_profit,
+            total_equity=total_equity,
+            total_assets=total_assets,
+            eps=eps,
+            shares_ref=shares_outstanding or quantity_issued,
+            market_cap=market_cap,
+            prior_total_assets=prior_total_assets,
+        )
+        if scored_mult is not None:
+            return scored_mult, 'auto', anchor, False
         return None, 'unconfirmed', anchor, True
 
     if anchor.status == 'detected' and anchor.multiplier is not None:

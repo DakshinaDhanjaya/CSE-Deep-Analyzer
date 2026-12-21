@@ -11,7 +11,13 @@ from ..models import CompanyRecord
 from .aliases import select_profile_for_sector
 from .key_pool import get_ai_control_settings
 from .models import ValidationIssue, ValueProvenance
-from .tier3_ai import Tier3ExtractionPayload, extract_with_tier3_ai, is_placeholder_str
+from .tier3_ai import (
+    Tier3ExtractionPayload,
+    extract_missing_fields_pass2,
+    extract_with_tier3_ai,
+    is_placeholder_str,
+    merge_tier3_payloads,
+)
 from .units import verify_units_with_anchors
 from .validate import run_validation_suite
 
@@ -105,6 +111,124 @@ def gate1_verbatim_grounding(
             verbatim = fobj.raw_verbatim or str(fobj.value)
             return f'verbatim_hallucination({fname}:{verbatim})'
     return None
+
+
+def apply_deterministic_derivations(
+    scaled_vals: Dict[str, float],
+    provenance: Optional[Dict[str, ValueProvenance]] = None,
+    *,
+    pdf_path: str = '',
+    lvl_prefix: str = 'group.current',
+    reporting_level: str = 'Group',
+    mult: int = 1,
+) -> List[Tuple[str, str]]:
+    """Run safe same-row deterministic math rules BEFORE checking required fields.
+
+    Fills only missing/None fields without overwriting existing extracted values.
+    """
+    notes: List[Tuple[str, str]] = []
+
+    def _set_derived(field: str, value: float, expr: str, stmt_type: str = 'comprehensive_income') -> None:
+        scaled_vals[field] = value
+        notes.append(('derived_component', f'{field} derived via {expr} ({value:,.2f})'))
+        if provenance is not None:
+            provenance[f'{lvl_prefix}.{field}'] = ValueProvenance(
+                field_name=field,
+                pdf_path=pdf_path,
+                page_index=0,
+                printed_page_label=None,
+                source_line_text=f'derived:{expr}',
+                bbox=[],
+                raw_text=str(value),
+                value=value,
+                unit_multiplier=mult,
+                entity_level=reporting_level,
+                statement_type=stmt_type,
+                period_role=f'{reporting_level.lower()}_current',
+                method='derived',
+                confidence=0.9,
+            )
+
+    # Profit aliases
+    if scaled_vals.get('net_profit') is not None and scaled_vals.get('profit_for_period') is None:
+        scaled_vals['profit_for_period'] = scaled_vals['net_profit']
+    elif scaled_vals.get('profit_for_period') is not None and scaled_vals.get('net_profit') is None:
+        scaled_vals['net_profit'] = scaled_vals['profit_for_period']
+
+    # Operating profit <-> EBIT
+    if scaled_vals.get('results_from_operating_activities') is None and scaled_vals.get('ebit') is not None:
+        _set_derived('results_from_operating_activities', scaled_vals['ebit'], 'ebit')
+    elif scaled_vals.get('ebit') is None and scaled_vals.get('results_from_operating_activities') is not None:
+        _set_derived('ebit', scaled_vals['results_from_operating_activities'], 'results_from_operating_activities')
+
+    # EBIT from PBT + interest_expense - finance_income
+    if (
+        scaled_vals.get('ebit') is None
+        and scaled_vals.get('profit_before_tax') is not None
+        and scaled_vals.get('interest_expense') is not None
+    ):
+        fin_inc = scaled_vals.get('finance_income') or 0.0
+        _set_derived(
+            'ebit',
+            scaled_vals['profit_before_tax'] + abs(scaled_vals['interest_expense']) - fin_inc,
+            'profit_before_tax+interest_expense-finance_income',
+        )
+
+    # Gross profit <-> revenue - cost_of_sales
+    rev = scaled_vals.get('revenue')
+    cos = scaled_vals.get('cost_of_sales')
+    gp = scaled_vals.get('gross_profit')
+    if gp is None and rev is not None and cos is not None:
+        _set_derived('gross_profit', rev - abs(cos), 'revenue-cost_of_sales')
+    elif cos is None and rev is not None and gp is not None:
+        _set_derived('cost_of_sales', rev - gp, 'revenue-gross_profit')
+
+    # Balance sheet identities
+    ta = scaled_vals.get('total_assets')
+    te = scaled_vals.get('total_equity')
+    tl = scaled_vals.get('total_liabilities')
+    if te is None and ta is not None and tl is not None:
+        _set_derived('total_equity', ta - tl, 'total_assets-total_liabilities', 'financial_position')
+        te = scaled_vals.get('total_equity')
+    elif tl is None and ta is not None and te is not None:
+        _set_derived('total_liabilities', ta - te, 'total_assets-total_equity', 'financial_position')
+        tl = scaled_vals.get('total_liabilities')
+
+    # Liabilities breakdown (only when non-negative)
+    cl = scaled_vals.get('current_liabilities')
+    ncl = scaled_vals.get('non_current_liabilities')
+    if tl is not None:
+        if cl is None and ncl is not None and tl - ncl >= 0:
+            _set_derived('current_liabilities', tl - ncl, 'total_liabilities-non_current_liabilities', 'financial_position')
+        elif ncl is None and cl is not None and tl - cl >= 0:
+            _set_derived('non_current_liabilities', tl - cl, 'total_liabilities-current_liabilities', 'financial_position')
+
+    # Equity breakdown
+    eq_p = scaled_vals.get('equity_attributable_to_parent')
+    nci = scaled_vals.get('non_controlling_interest')
+    if te is not None:
+        if nci is None and eq_p is not None:
+            _set_derived('non_controlling_interest', te - eq_p, 'total_equity-equity_attributable_to_parent', 'financial_position')
+        elif eq_p is None and nci is not None:
+            _set_derived('equity_attributable_to_parent', te - nci, 'total_equity-non_controlling_interest', 'financial_position')
+
+    # Total debt from components
+    if scaled_vals.get('total_debt') is None:
+        debt_parts = [
+            scaled_vals.get(k)
+            for k in ('short_term_debt', 'long_term_debt', 'lease_liabilities')
+            if scaled_vals.get(k) is not None
+        ]
+        if debt_parts:
+            _set_derived('total_debt', sum(float(x) for x in debt_parts), 'sum(debt_components)', 'financial_position')
+
+    # Free cash flow
+    ocf = scaled_vals.get('operating_cash_flow')
+    capex = scaled_vals.get('capex')
+    if scaled_vals.get('free_cash_flow') is None and ocf is not None and capex is not None:
+        _set_derived('free_cash_flow', ocf - abs(capex), 'operating_cash_flow-abs(capex)', 'cash_flows')
+
+    return notes
 
 
 def gate4_group_first(
@@ -359,6 +483,16 @@ def verify_and_persist_tier3(
         if fin_inc is not None and int_exp is not None:
             scaled_vals['net_interest_income'] = fin_inc - abs(int_exp)
 
+    # Step 4: Run deterministic same-row math BEFORE checking required fields
+    pre_gate_derived_notes = apply_deterministic_derivations(
+        scaled_vals,
+        provenance=provenance,
+        pdf_path=pdf_path,
+        lvl_prefix=lvl_prefix,
+        reporting_level=payload.reporting_level,
+        mult=mult,
+    )
+
     req_fields = ['revenue', 'profit_for_period', 'total_assets', 'total_equity', 'total_liabilities', 'eps_basic', 'operating_cash_flow']
     if profile_name == 'bank':
         req_fields = ['net_interest_income', 'profit_for_period', 'total_assets', 'total_equity', 'total_liabilities', 'eps_basic', 'operating_cash_flow']
@@ -368,6 +502,59 @@ def verify_and_persist_tier3(
         req_fields = ['net_interest_income', 'profit_for_period', 'total_assets', 'total_equity', 'total_liabilities', 'eps_basic', 'operating_cash_flow']
 
     missing_req = [f for f in req_fields if scaled_vals.get(f) is None]
+
+    # Step 3: Two-pass targeted gap-fill when core statements succeeded and only 1-2 fields are missing
+    has_core_statements = (
+        (scaled_vals.get('revenue') is not None or scaled_vals.get('net_interest_income') is not None)
+        and (scaled_vals.get('net_profit') is not None or scaled_vals.get('profit_for_period') is not None)
+        and scaled_vals.get('total_assets') is not None
+    )
+    if (
+        missing_req
+        and len(missing_req) <= 2
+        and has_core_statements
+        and not meta.get('_gap_fill_retried')
+        and pdf_path
+        and os.path.exists(pdf_path)
+    ):
+        pass1_pages = set(ctx.get('pages') or [])
+        try:
+            p2_payload, p2_meta = extract_missing_fields_pass2(
+                pdf_path=pdf_path,
+                symbol=company.symbol,
+                fiscal_year=fiscal_year,
+                period=period,
+                missing_fields=missing_req,
+                exclude_pages=pass1_pages,
+                force_vision=is_image_only,
+                report_id=existing_report_id,
+            )
+        except Exception:
+            p2_payload, p2_meta = None, {}
+        if p2_payload is not None and p2_payload.fields:
+            merged_payload = merge_tier3_payloads(payload, p2_payload)
+            p2_ctx = p2_meta.get('context') or {}
+            merged_page_texts = {**page_texts, **(p2_ctx.get('page_texts') or {})}
+            merged_pages = sorted(set(ctx.get('pages') or []) | set(p2_ctx.get('pages') or []))
+            merged_ctx = {**ctx, 'pages': merged_pages, 'page_texts': merged_page_texts}
+            return verify_and_persist_tier3(
+                pdf_path=pdf_path,
+                company=company,
+                fiscal_year=fiscal_year,
+                period=period,
+                payload=merged_payload,
+                meta={
+                    **meta,
+                    'context': merged_ctx,
+                    'provider': f"{provider}+pass2({p2_meta.get('provider') or 'ai'})",
+                    '_gap_fill_retried': True,
+                    '_g4_retried': True,
+                },
+                existing_report_id=existing_report_id,
+                period_end_date=period_end_date,
+                fiscal_year_end_month=fiscal_year_end_month,
+            )
+
     if missing_req:
         ai_cfg = get_ai_control_settings()
         if (
@@ -405,8 +592,8 @@ def verify_and_persist_tier3(
 
     stored_reports = list_reports_by_symbol(company.symbol)
 
-    derived_component = False
-    derived_notes: List[Tuple[str, str]] = []
+    derived_component = bool(pre_gate_derived_notes)
+    derived_notes: List[Tuple[str, str]] = list(pre_gate_derived_notes)
     ta_v = scaled_vals.get('total_assets')
     te_v = scaled_vals.get('total_equity')
     tl_v = scaled_vals.get('total_liabilities')
