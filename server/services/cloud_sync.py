@@ -529,6 +529,32 @@ def push_sync(
                 'skipped': skipped,
                 'failed': t_failed,
             })
+
+        # Keep Supabase sync_metadata (id=1) fresh so cloud-web header shows latest sync date
+        if total_synced > 0:
+            try:
+                user_ver = int(db.execute('PRAGMA user_version').fetchone()[0] or 0)
+                latest_p_date = db.execute('SELECT MAX(date) FROM prices').fetchone()[0] if _table_exists(db, 'prices') else None
+                latest_rep = db.execute('SELECT MAX(period_end_date) FROM reports').fetchone()[0] if _table_exists(db, 'reports') else None
+                comp_cnt = int(db.execute('SELECT COUNT(*) FROM companies').fetchone()[0] or 0) if _table_exists(db, 'companies') else 0
+                score_cnt = int(db.execute('SELECT COUNT(*) FROM scores').fetchone()[0] or 0) if _table_exists(db, 'scores') else 0
+                rep_cnt = int(db.execute('SELECT COUNT(*) FROM reports').fetchone()[0] or 0) if _table_exists(db, 'reports') else 0
+                meta_row = ptc.sanitize_row({
+                    'id': 1,
+                    'synced_at': now_iso,
+                    'db_user_version': user_ver,
+                    'latest_price_date': ptc._empty_to_none(latest_p_date),
+                    'latest_report_period': ptc._empty_to_none(latest_rep),
+                    'companies_count': comp_cnt,
+                    'scores_count': score_cnt,
+                    'reports_count': rep_cnt,
+                    'notes': 'Updated via in-app Cloud Sync',
+                })
+                meta_ok, meta_err = _send('sync_metadata', [meta_row], ctx_client)
+                if not meta_ok:
+                    logger.warning('Failed to update Supabase sync_metadata: %s', meta_err)
+            except Exception as meta_exc:
+                logger.warning('Could not build/push sync_metadata: %s', meta_exc)
     finally:
         if ctx_client is not None:
             ctx_client.close()

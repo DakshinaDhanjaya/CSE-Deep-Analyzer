@@ -91,7 +91,9 @@ def test_mark_pending_preview_strip_and_partial_failure_push():
 
         # Simulate batch failure on companies where BBB.N0000 fails per-row fallback while AAA.N0000 succeeds
         captured_payloads = []
+        captured_tables = []
         def mock_poster(table_name, batch, conflict_mode):
+            captured_tables.append(table_name)
             captured_payloads.extend(batch)
             if table_name == 'companies' and len(batch) > 1:
                 return False, 'batch error simulated'
@@ -109,6 +111,11 @@ def test_mark_pending_preview_strip_and_partial_failure_push():
         assert res['synced'] == 2  # AAA company + rep-a1
         assert res['failed'] == 1  # BBB company
         assert res['skipped'] == 1  # unverified rep-b1
+        assert 'sync_metadata' in captured_tables
+        meta_sent = [row for row in captured_payloads if row.get('notes') == 'Updated via in-app Cloud Sync']
+        assert len(meta_sent) == 1
+        assert meta_sent[0]['id'] == 1
+        assert meta_sent[0]['synced_at'] == res['synced_at']
         assert all('pdf_path' not in row for row in captured_payloads)
         assert all('sync_status' not in row for row in captured_payloads)
 
