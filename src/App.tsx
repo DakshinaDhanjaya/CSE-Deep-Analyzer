@@ -6,6 +6,7 @@ import {
   Briefcase,
   Building2,
   ChevronLeft,
+  Cloud,
   Cpu,
   Database,
   Download,
@@ -18,6 +19,7 @@ import {
   Tags,
 } from 'lucide-react';
 import BacktestPage from './components/BacktestPage.js';
+import CloudSyncModal, { type SyncStatusResponse } from './components/CloudSyncModal.js';
 import CompanyExplorer from './components/CompanyExplorer.js';
 import Dashboard from './components/Dashboard.js';
 import DataCoveragePage from './components/DataCoveragePage.js';
@@ -138,6 +140,78 @@ export default function App() {
   });
   const [navHistory, setNavHistory] = useState<NavEntry[]>(() => readInitialNavHistory());
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatusResponse | null>(null);
+  const [quickSyncing, setQuickSyncing] = useState(false);
+  const [syncToast, setSyncToast] = useState<string | null>(null);
+
+  const fetchSyncStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/sync/status');
+      if (res.ok) {
+        setSyncStatus((await res.json()) as SyncStatusResponse);
+      }
+    } catch {
+      // ignore when backend is offline
+    }
+  }, []);
+
+  const handleHeaderQuickSync = useCallback(async () => {
+    if (quickSyncing) return;
+    const perTable = (syncStatus?.per_table || {}) as Record<string, { pending: number; failed: number }>;
+    const pendingTables = Object.entries(perTable)
+      .filter(([, counts]) => counts.pending > 0 || counts.failed > 0)
+      .map(([tbl]) => tbl);
+    if (pendingTables.length === 0) return;
+
+    setQuickSyncing(true);
+    setSyncToast(null);
+    try {
+      const res = await fetch('/api/sync/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          scope: 'all_pending',
+          tickers: [],
+          tables: pendingTables,
+          verified_only: true,
+          conflict_mode: 'upsert',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setSyncToast(`Sync error: ${data.error || `HTTP ${res.status}`}`);
+      } else {
+        setSyncToast(`Synced: ${data.synced ?? 0}, Failed: ${data.failed ?? 0}`);
+        await fetchSyncStatus();
+      }
+    } catch {
+      setSyncToast('Quick sync failed (network error)');
+    } finally {
+      setQuickSyncing(false);
+      window.setTimeout(() => setSyncToast(null), 5000);
+    }
+  }, [fetchSyncStatus, quickSyncing, syncStatus]);
+
+  useEffect(() => {
+    void fetchSyncStatus();
+    const timer = window.setInterval(() => void fetchSyncStatus(), 30_000);
+    const onDirty = () => void fetchSyncStatus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.key.toLowerCase() !== 's') return;
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      e.preventDefault();
+      setSyncModalOpen(true);
+    };
+    window.addEventListener('cse:sync-dirty', onDirty);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('cse:sync-dirty', onDirty);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [fetchSyncStatus]);
   const [isGlassTheme, setIsGlassTheme] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem(LIQUID_GLASS_KEY) !== 'false';
@@ -340,6 +414,52 @@ export default function App() {
         </div>
 
         <div className="order-2 2xl:order-3 ml-auto shrink-0 flex items-center gap-2">
+          {syncStatus && syncStatus.total_pending > 0 && (
+            <button
+              type="button"
+              onClick={handleHeaderQuickSync}
+              disabled={quickSyncing || !syncStatus.configured}
+              title="1-click sync all pending verified rows to Supabase"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors disabled:opacity-50"
+            >
+              <RefreshCw size={11} className={quickSyncing ? 'animate-spin' : ''} />
+              <span className="whitespace-nowrap">{quickSyncing ? 'Syncing...' : 'Quick Sync'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setSyncModalOpen(true)}
+            title="Open Cloud Sync (Ctrl+Shift+S)"
+            className={cn(
+              'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-semibold border transition-all duration-200',
+              syncStatus && syncStatus.total_failed > 0
+                ? 'bg-rose-500/15 border-rose-500/40 text-rose-400 hover:bg-rose-500/25'
+                : syncStatus && syncStatus.total_pending > 0
+                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-400 hover:bg-amber-500/25'
+                  : isDark
+                    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25'
+                    : 'bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100'
+            )}
+          >
+            <span
+              className={cn(
+                'w-1.5 h-1.5 rounded-full',
+                syncStatus && syncStatus.total_failed > 0
+                  ? 'bg-rose-400 animate-pulse'
+                  : syncStatus && syncStatus.total_pending > 0
+                    ? 'bg-amber-400 animate-pulse'
+                    : 'bg-emerald-400'
+              )}
+            />
+            <Cloud size={12} />
+            <span className="whitespace-nowrap">
+              {syncStatus && syncStatus.total_failed > 0
+                ? `Sync Failed (${syncStatus.total_failed})`
+                : syncStatus && syncStatus.total_pending > 0
+                  ? `Unsynced (${syncStatus.total_pending})`
+                  : 'Cloud Synced'}
+            </span>
+          </button>
           <button
             type="button"
             onClick={() => setIsGlassTheme((prev) => !prev)}
@@ -397,6 +517,19 @@ export default function App() {
           })}
         </div>
       </nav>
+
+      <CloudSyncModal
+        open={syncModalOpen}
+        onClose={() => setSyncModalOpen(false)}
+        status={syncStatus}
+        onStatusRefresh={fetchSyncStatus}
+      />
+
+      {syncToast && (
+        <div className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-900/95 text-slate-100 text-xs font-semibold shadow-xl">
+          {syncToast}
+        </div>
+      )}
 
       <main className={`flex-1 overflow-y-auto min-w-0 app-scroll ${t.pageBg}`}>
         <div className="max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-4 space-y-5 min-h-full flex flex-col">

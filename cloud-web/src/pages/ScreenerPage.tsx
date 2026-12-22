@@ -28,8 +28,17 @@ import {
   techBadgeClass,
 } from '../lib/format.ts';
 
-type ViewMode = 'fundamental' | 'technical' | 'trade' | 'all';
+type ViewMode = 'overview' | 'fundamentals' | 'trader';
+type PlaybookFilter =
+  | 'ALL'
+  | 'BUY_NOW'
+  | 'Buffett Moat'
+  | 'Minervini Leader'
+  | 'Lynch GARP'
+  | 'Dividend Fortress'
+  | 'SMART_ACCUM';
 type SortKey =
+  | 'actionable'
   | 'composite'
   | 'mos_pct'
   | 'rs_rating'
@@ -46,10 +55,63 @@ type SortKey =
   | 'price'
   | 'rsi_14';
 
+const RATING_RANK: Record<string, number> = {
+  'Strong Buy': 5,
+  Buy: 4,
+  Hold: 3,
+  Sell: 2,
+  'Strong Sell': 1,
+  'Insufficient data': 0,
+};
+
 function getSortValue(it: ScreenerItem, key: SortKey): number | null {
+  if (key === 'actionable') {
+    const rank = RATING_RANK[it.rating] ?? 0;
+    const comp = typeof it.composite === 'number' && Number.isFinite(it.composite) ? it.composite : -1;
+    return rank * 1000 + comp;
+  }
   if (key === 'rsi_14') return it.tech?.rsi_14 ?? null;
   const v = it[key];
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+function formatTimingShort(st?: string | null): { label: string; cls: string } {
+  if (!st) return { label: '-', cls: 'bg-slate-500/15 text-slate-400 border-slate-500/20' };
+  if (st === 'BUY NOW (Aligned)') return { label: 'BUY NOW', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' };
+  if (st === 'ACCUMULATE (Value Dip)') return { label: 'ACCUMULATE', cls: 'bg-sky-500/20 text-sky-300 border-sky-500/30' };
+  if (st === 'WAIT FOR BREAKOUT') return { label: 'WAIT', cls: 'bg-amber-500/20 text-amber-300 border-amber-500/30' };
+  if (st === 'TRADER MOMENTUM') return { label: 'MOMENTUM', cls: 'bg-purple-500/20 text-purple-300 border-purple-500/30' };
+  if (st === 'AVOID / EXIT') return { label: 'AVOID', cls: 'bg-rose-500/20 text-rose-300 border-rose-500/30' };
+  return { label: 'WATCH', cls: 'bg-slate-500/15 text-slate-300 border-slate-500/25' };
+}
+
+function formatSafetyShort(grade?: string | null): string {
+  if (grade === 'Safe') return 'Safe';
+  if (grade === 'Moderate') return 'Mod';
+  if (grade === 'Caution') return 'Caution';
+  if (grade === 'High Risk') return 'Risk';
+  return '-';
+}
+
+function formatPlaybookShort(pb: string): string {
+  if (pb === 'Buffett Moat') return 'Buffett';
+  if (pb === 'Minervini Leader') return 'Minervini';
+  if (pb === 'Lynch GARP') return 'GARP';
+  if (pb === 'Dividend Fortress') return 'Div';
+  return pb;
+}
+
+function formatMacroShort(stance?: string | null): { label: string; cls: string } {
+  if (!stance) return { label: 'Neut', cls: 'bg-slate-500/15 text-slate-300 border-slate-500/25' };
+  if (stance.includes('Tailwind')) return { label: 'Tail', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' };
+  if (stance.includes('Headwind')) return { label: 'Head', cls: 'bg-rose-500/20 text-rose-300 border-rose-500/30' };
+  return { label: 'Neut', cls: 'bg-slate-500/15 text-slate-300 border-slate-500/25' };
+}
+
+function techTagCls(tag: string): string {
+  if (tag === 'GC' || tag === 'OS' || tag === 'BB_BREAK') return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+  if (tag === 'OB') return 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+  return 'bg-amber-500/15 text-amber-300 border-amber-500/30';
 }
 
 export default function ScreenerPage() {
@@ -57,7 +119,13 @@ export default function ScreenerPage() {
   const navigate = useNavigate();
   const [items, setItems] = useState<ScreenerItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [view, setView] = useState<ViewMode>((searchParams.get('view') as ViewMode) || 'fundamental');
+  const [view, setView] = useState<ViewMode>(() => {
+    const raw = searchParams.get('view');
+    if (raw === 'fundamentals' || raw === 'fundamental') return 'fundamentals';
+    if (raw === 'trader' || raw === 'technical' || raw === 'trade') return 'trader';
+    return 'overview';
+  });
+  const [activePlaybook, setActivePlaybook] = useState<PlaybookFilter>('ALL');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [expandedSym, setExpandedSym] = useState<string | null>(null);
 
@@ -84,7 +152,7 @@ export default function ScreenerPage() {
   const [rsiObOnly, setRsiObOnly] = useState(false);
   const [volSpikeOnly, setVolSpikeOnly] = useState(searchParams.get('volSpike') === '1');
   const [vcpOnly, setVcpOnly] = useState(false);
-  const [sortBy, setSortBy] = useState<SortKey>('composite');
+  const [sortBy, setSortBy] = useState<SortKey>('actionable');
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
   const [compareTray, setCompareTray] = useState<string[]>([]);
 
@@ -121,7 +189,8 @@ export default function ScreenerPage() {
     setRsiObOnly(false);
     setVolSpikeOnly(false);
     setVcpOnly(false);
-    setSortBy('composite');
+    setActivePlaybook('ALL');
+    setSortBy('actionable');
     setSortDir('desc');
   };
 
@@ -129,7 +198,7 @@ export default function ScreenerPage() {
     resetFilters();
     switch (preset) {
       case 'top':
-        setSortBy('composite');
+        setSortBy('actionable');
         break;
       case 'value':
         setMinMos('10');
@@ -139,38 +208,38 @@ export default function ScreenerPage() {
         setSafety('Safe');
         break;
       case 'rs':
-        setView('technical');
+        setView('trader');
         setMinRs('70');
         setSortBy('rs_rating');
         break;
       case 'gc':
-        setView('technical');
+        setView('trader');
         setGcOnly(true);
         setSortBy('rs_rating');
         break;
       case 'rsi_os':
-        setView('technical');
+        setView('trader');
         setRsiOsOnly(true);
         setSortBy('rsi_14');
         setSortDir('asc');
         break;
       case 'vol':
-        setView('technical');
+        setView('trader');
         setVolSpikeOnly(true);
         setSortBy('rvol_20d');
         break;
       case 'accum':
-        setView('technical');
+        setView('trader');
         setSmartMoney('Accumulation');
         setSortBy('accum_ratio_10d');
         break;
       case 'stage2':
-        setView('technical');
+        setView('trader');
         setStage('Stage 2 (Uptrend)');
         setSortBy('rs_rating');
         break;
       case 'vcp':
-        setView('technical');
+        setView('trader');
         setVcpOnly(true);
         setSortBy('rs_rating');
         break;
@@ -208,7 +277,17 @@ export default function ScreenerPage() {
 
     return items
       .filter((it) => {
-        if (query && !it.symbol.toLowerCase().includes(query) && !it.name.toLowerCase().includes(query)) return false;
+        if (query && !it.symbol.toLowerCase().includes(query) && !it.name.toLowerCase().includes(query) && !it.sector.toLowerCase().includes(query)) return false;
+        if (activePlaybook === 'BUY_NOW' && it.action_status !== 'BUY NOW (Aligned)') return false;
+        if (activePlaybook === 'SMART_ACCUM' && it.smart_money_signal !== 'Accumulation') return false;
+        if (
+          activePlaybook !== 'ALL' &&
+          activePlaybook !== 'BUY_NOW' &&
+          activePlaybook !== 'SMART_ACCUM' &&
+          !it.playbooks.includes(activePlaybook)
+        ) {
+          return false;
+        }
         if (rating !== 'All' && it.rating !== rating) return false;
         if (actionStatus !== 'All' && it.action_status !== actionStatus) return false;
         if (safety !== 'All' && it.safety_tier !== safety) return false;
@@ -243,7 +322,7 @@ export default function ScreenerPage() {
         return sortDir === 'desc' ? bv - av : av - bv;
       });
   }, [
-    items, q, rating, actionStatus, safety, stage, techSig, smartMoney, macroStance, confidence,
+    items, q, activePlaybook, rating, actionStatus, safety, stage, techSig, smartMoney, macroStance, confidence,
     sector, shareClass, qualRisk, spSl20Only, maxPe, minRoe, minRs, minMos, minRr,
     gcOnly, rsiOsOnly, rsiObOnly, volSpikeOnly, vcpOnly, sortBy, sortDir,
   ]);
@@ -336,10 +415,29 @@ export default function ScreenerPage() {
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex rounded-xl bg-slate-900/70 border border-white/10 p-0.5 text-[11px]">
             {([
-              ['fundamental', 'Fundamental'],
-              ['technical', 'Tech & Radar'],
-              ['trade', 'Trade Setup'],
-              ['all', 'All'],
+              ['actionable', 'Actionable First'],
+              ['composite', 'Score Only'],
+            ] as [SortKey, string][]).map(([m, lbl]) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => {
+                  setSortBy(m);
+                  setSortDir('desc');
+                }}
+                className={`px-2.5 py-1 rounded-lg font-semibold transition-colors whitespace-nowrap ${
+                  sortBy === m ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/30' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+          <div className="inline-flex rounded-xl bg-slate-900/70 border border-white/10 p-0.5 text-[11px]">
+            {([
+              ['overview', 'Overview'],
+              ['fundamentals', 'Fundamentals'],
+              ['trader', 'Trader'],
             ] as [ViewMode, string][]).map(([m, lbl]) => (
               <button
                 key={m}
@@ -371,6 +469,47 @@ export default function ScreenerPage() {
         <div className="glass-card rounded-xl p-3"><div className="text-[10px] text-slate-400 uppercase">GC / Vol Spike</div><div className="text-lg font-bold text-amber-300">{kpis.gcVol}</div></div>
         <div className="glass-card rounded-xl p-3"><div className="text-[10px] text-slate-400 uppercase">Avg Score</div><div className="text-lg font-bold text-white">{fmtNum(kpis.avgComp, 1)}</div></div>
         <div className="glass-card rounded-xl p-3"><div className="text-[10px] text-slate-400 uppercase">Avg MoS%</div><div className="text-lg font-bold text-white">{fmtSigned(kpis.avgMos, 1, '%')}</div></div>
+      </div>
+
+      {/* Playbooks & Radar Tab Bar (matches local main app) */}
+      <div className="glass-card rounded-2xl flex flex-wrap items-center gap-1.5 px-3 py-2">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">
+          Playbooks &amp; Radar:
+        </span>
+        {(
+          [
+            { id: 'ALL', label: 'All Radar' },
+            { id: 'BUY_NOW', label: '⚡ BUY NOW (Aligned)' },
+            { id: 'Buffett Moat', label: '🏛️ Buffett Moat' },
+            { id: 'Minervini Leader', label: '🚀 Minervini Leaders' },
+            { id: 'Lynch GARP', label: '📈 Lynch GARP' },
+            { id: 'Dividend Fortress', label: '💰 Dividend Fortress' },
+            { id: 'SMART_ACCUM', label: '🐋 Smart Money Accum' },
+          ] as Array<{ id: PlaybookFilter; label: string }>
+        ).map((pb) => {
+          const cnt =
+            pb.id === 'ALL'
+              ? items.length
+              : pb.id === 'BUY_NOW'
+                ? items.filter((r) => r.action_status === 'BUY NOW (Aligned)').length
+                : pb.id === 'SMART_ACCUM'
+                  ? items.filter((r) => r.smart_money_signal === 'Accumulation').length
+                  : items.filter((r) => r.playbooks.includes(pb.id)).length;
+          return (
+            <button
+              key={pb.id}
+              type="button"
+              onClick={() => setActivePlaybook(pb.id)}
+              className={`px-2.5 py-1 text-[10px] font-bold tracking-wide rounded-lg transition-colors whitespace-nowrap ${
+                activePlaybook === pb.id
+                  ? 'bg-sky-500/25 text-sky-200 border border-sky-400/40'
+                  : 'bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10'
+              }`}
+            >
+              {pb.label} <span className="opacity-75 font-mono">({cnt})</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Multi-Preset Chips */}
@@ -414,7 +553,7 @@ export default function ScreenerPage() {
             ))}
           </select>
           <select value={actionStatus} onChange={(e) => setActionStatus(e.target.value)} className="glass-input px-2 py-1.5">
-            {['All', 'BUY NOW (Aligned)', 'ACCUMULATE (Value Dip)', 'WAIT FOR BREAKOUT', 'WATCHLIST', 'AVOID / EXIT'].map((a) => (
+            {['All', 'BUY NOW (Aligned)', 'ACCUMULATE (Value Dip)', 'WAIT FOR BREAKOUT', 'TRADER MOMENTUM', 'WATCHLIST', 'AVOID / EXIT'].map((a) => (
               <option key={a} value={a}>{a === 'All' ? 'All Actions' : a}</option>
             ))}
           </select>
@@ -428,7 +567,8 @@ export default function ScreenerPage() {
             {sectors.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
           <select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortKey)} className="glass-input px-2 py-1.5">
-            <option value="composite">Sort: Score</option>
+            <option value="actionable">Sort: Actionable First</option>
+            <option value="composite">Sort: Score Only</option>
             <option value="mos_pct">Sort: MoS%</option>
             <option value="rs_rating">Sort: RS Rating</option>
             <option value="rs_vs_aspi_63d_pct">Sort: RS vs ASPI 63d</option>
@@ -522,46 +662,70 @@ export default function ScreenerPage() {
 
       {/* Desktop Rich Table + Expandable Row Drawer */}
       <div className="hidden md:block glass-card rounded-2xl overflow-x-auto">
-        <table className="w-full text-[11px]">
+        <table className="w-full text-[11px] tabular-nums">
           <thead>
-            <tr className="text-slate-400 border-b border-white/10 text-left uppercase font-mono text-[10px]">
-              <th className="p-2.5">Company</th>
-              <th className="p-2.5">Score / Rating</th>
-              {(view === 'fundamental' || view === 'all') && (
-                <>
-                  <th className="p-2.5 text-right">FV / MoS%</th>
-                  <th className="p-2.5 text-right">P/E · P/B</th>
-                  <th className="p-2.5 text-right">ROE · D/E · Div%</th>
-                  <th className="p-2.5">Safety / Macro</th>
-                </>
-              )}
-              {(view === 'technical' || view === 'all') && (
-                <>
-                  <th className="p-2.5">Tech / Stage</th>
-                  <th className="p-2.5 text-right">RS / 63D</th>
-                  <th className="p-2.5 text-right">RVOL / Accum</th>
-                  <th className="p-2.5 text-right">RSI / EMA</th>
-                  <th className="p-2.5">Signals</th>
-                </>
-              )}
-              {(view === 'trade' || view === 'all') && (
-                <>
-                  <th className="p-2.5">Action Status</th>
-                  <th className="p-2.5 text-right">Entry Zone</th>
-                  <th className="p-2.5 text-right">SL / Target</th>
-                  <th className="p-2.5 text-right">R:R / Upside</th>
-                </>
-              )}
-              <th className="p-2.5 text-right">Cmp</th>
-            </tr>
+            {view === 'overview' && (
+              <tr className="text-slate-400 border-b border-white/10 text-left uppercase font-mono text-[10px]">
+                <th className="p-2.5">Company</th>
+                <th className="p-2.5 text-right">Price &amp; Value</th>
+                <th className="p-2.5">Rating &amp; Safety</th>
+                <th className="p-2.5">Timing &amp; Stage</th>
+                <th className="p-2.5" title="Composite 0-100 Score & 5-Pillar Breakdown (V / Q / G / M / L)">Score &amp; 5 Pillars</th>
+                <th className="p-2.5" title="Technical Confluence, RS Rating vs ASPI & 10D Smart Money">Smart $ &amp; Tech</th>
+                <th className="p-2.5 text-right" title="Net Risk:Reward after 2.24% CSE round-trip fees">Net R:R</th>
+                <th className="p-2.5 text-center" title="Sri Lanka Macro & Political Regime Impact">Macro</th>
+                <th className="p-2.5 text-right">Ratios</th>
+                <th className="p-2.5 text-right">Cmp</th>
+              </tr>
+            )}
+            {view === 'fundamentals' && (
+              <tr className="text-slate-400 border-b border-white/10 text-left uppercase font-mono text-[10px]">
+                <th className="p-2.5">Company</th>
+                <th className="p-2.5 text-right">Price</th>
+                <th className="p-2.5 text-right">Fair Val &amp; MoS</th>
+                <th className="p-2.5">Rating &amp; Safety</th>
+                <th className="p-2.5 text-right">P/E &amp; P/B</th>
+                <th className="p-2.5 text-right">Div Yield</th>
+                <th className="p-2.5 text-right">ROIC / ROE</th>
+                <th className="p-2.5 text-right">EV/EBIT</th>
+                <th className="p-2.5 text-right">FCF Yield &amp; Liq</th>
+                <th className="p-2.5 text-right">Cmp</th>
+              </tr>
+            )}
+            {view === 'trader' && (
+              <tr className="text-slate-400 border-b border-white/10 text-left uppercase font-mono text-[10px]">
+                <th className="p-2.5">Company</th>
+                <th className="p-2.5 text-right">Price</th>
+                <th className="p-2.5">Timing &amp; Stage</th>
+                <th className="p-2.5">Playbooks</th>
+                <th className="p-2.5 text-right">RS vs ASPI</th>
+                <th className="p-2.5">Smart $ (10D/RVOL)</th>
+                <th className="p-2.5 text-right">52W High &amp; VCP</th>
+                <th className="p-2.5 text-right">Stop &amp; Target</th>
+                <th className="p-2.5 text-right">Net R:R</th>
+                <th className="p-2.5 text-right">Cmp</th>
+              </tr>
+            )}
           </thead>
           <tbody>
             {filtered.map((it) => {
               const fin = isFinancialSector(it.sector);
               const isOpen = expandedSym === it.symbol;
               const emaLabel = getEmaAlignmentLabel(it.price, it.tech?.ema_9, it.tech?.ema_21, it.tech?.ema_50, it.tech?.ema_200);
-              const scoreDelta = it.composite != null && it.base_composite != null ? it.composite - it.base_composite : null;
               const inTray = compareTray.includes(it.symbol);
+              const confChar = it.confidence === 'High' ? 'H' : it.confidence === 'Medium' ? 'M' : 'L';
+              const confCls = it.confidence === 'High' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' : it.confidence === 'Medium' ? 'bg-sky-500/20 text-sky-300 border-sky-500/30' : 'bg-slate-500/20 text-slate-300 border-slate-500/30';
+              const isGenuineCap = Boolean(it.rating_note) && (it.rating_note!.startsWith('Capped at') || it.rating_note!.startsWith('Rating capped')) && (it.composite ?? 0) >= 60 && it.rating === 'Hold';
+              const timing = formatTimingShort(it.action_status);
+              const stageShort = it.market_stage ? it.market_stage.split(' ').slice(0, 2).join(' ') : null;
+              const macro = formatMacroShort(it.macro_stance);
+              const pillarItems = [
+                { k: 'V', v: it.pillars_json?.valuation?.score },
+                { k: 'Q', v: it.pillars_json?.quality?.score },
+                { k: 'G', v: it.pillars_json?.growth?.score },
+                { k: 'M', v: it.pillars_json?.momentum?.score },
+                { k: 'L', v: it.pillars_json?.liquidity?.score },
+              ];
               return (
                 <React.Fragment key={it.symbol}>
                   <tr
@@ -572,136 +736,222 @@ export default function ScreenerPage() {
                       <div className="flex items-center gap-1.5">
                         {isOpen ? <ChevronDown size={13} className="text-sky-400 shrink-0" /> : <ChevronRight size={13} className="text-slate-500 shrink-0" />}
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1">
                             <Link to={`/company/${encodeURIComponent(it.symbol)}`} onClick={(e) => e.stopPropagation()} className="font-mono font-bold text-sky-300 hover:underline">
                               {it.symbol}
                             </Link>
+                            {it.data_source === 'tv_estimate' && (
+                              <span className="text-[8px] px-1 rounded border bg-amber-500/20 text-amber-300 border-amber-500/30" title="Estimated from TradingView fundamentals">TV</span>
+                            )}
+                            <span className={`text-[8px] px-1 rounded border font-bold ${confCls}`} title={`Data Confidence: ${it.confidence}`}>{confChar}</span>
                             {it.is_sp_sl20 && <span className="text-[8px] px-1 rounded bg-amber-500/20 text-amber-300">SL20</span>}
                             {it.qual && (
                               <span className={`w-2 h-2 rounded-full ${it.qual.overall_risk_level === 'clean' ? 'bg-emerald-400' : 'bg-amber-400'}`} title={`Qual Scan: ${it.qual.overall_risk_level}`} />
                             )}
                           </div>
-                          <div className="text-[10px] text-slate-400 truncate max-w-[175px]">{it.name}</div>
-                          <div className="text-[9px] text-slate-500 font-mono">Rs {fmtNum(it.price)} · {it.sector}</div>
+                          <div className="text-[10px] text-slate-400 truncate max-w-[175px]" title={`${it.name} · ${it.sector}`}>{it.name}</div>
+                          <div className="text-[9px] text-slate-500 truncate max-w-[175px]">{it.sector}</div>
                         </div>
                       </div>
                     </td>
 
-                    <td className="p-2.5">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono font-bold text-sm text-white">{fmtNum(it.composite, 1)}</span>
-                        {scoreDelta != null && Math.abs(scoreDelta) >= 0.1 && (
-                          <span className={`text-[9px] font-mono ${scoreDelta > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                            {fmtSigned(scoreDelta, 1)}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                        <span
-                          title={it.base_rating && it.base_rating !== it.rating ? `Base rating: ${it.base_rating}` : it.rating_note || undefined}
-                          className={`px-1.5 py-0.5 rounded-full border text-[9px] font-semibold ${ratingBadgeClass(it.rating)}`}
-                        >
-                          {it.rating}
-                        </span>
-                        <span className="text-[9px] text-slate-400 font-mono">{it.confidence}</span>
-                      </div>
-                      <div className="flex gap-0.5 mt-1 w-24">
-                        {['valuation', 'quality', 'growth', 'momentum'].map((pk) => {
-                          const s = it.pillars_json?.[pk]?.score ?? 0;
-                          return (
-                            <div key={pk} title={`${pk}: ${fmtNum(s, 1)}`} className="flex-1 h-1 rounded-full bg-slate-800 overflow-hidden">
-                              <div className={`h-full ${s >= 65 ? 'bg-emerald-400' : s >= 45 ? 'bg-amber-400' : 'bg-rose-400'}`} style={{ width: `${Math.min(100, Math.max(0, s))}%` }} />
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </td>
-
-                    {(view === 'fundamental' || view === 'all') && (
+                    {view === 'overview' && (
                       <>
                         <td className="p-2.5 text-right font-mono">
-                          <div className="text-white">{fmtNum(it.fair_value, 1)}</div>
-                          <div className={`text-[10px] ${(it.mos_pct ?? 0) >= 10 ? 'text-emerald-400' : (it.mos_pct ?? 0) < 0 ? 'text-rose-400' : 'text-slate-300'}`}>
-                            {fmtSigned(it.mos_pct, 1, '%')}
-                          </div>
-                        </td>
-                        <td className="p-2.5 text-right font-mono">
-                          <div title={it.pe_reason || undefined}>{fmtNum(it.pe, 1)}</div>
-                          <div title={it.pb_reason || undefined} className="text-slate-400 text-[10px]">{fmtNum(it.pb, 2)}</div>
-                        </td>
-                        <td className="p-2.5 text-right font-mono">
-                          <span title={it.roe_reason || undefined} className="text-slate-100">{fmtNum(it.roe, 1)}%</span>
-                          <div className="text-[10px] text-slate-400">
-                            <span title={it.de_reason || undefined}>{fin ? 'N/A' : fmtNum(it.debt_to_equity, 2)}</span> · <span title={it.div_yield_reason || undefined}>{fmtNum(it.div_yield, 1)}%</span>
-                          </div>
-                        </td>
-                        <td className="p-2.5">
-                          <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${safetyBadgeClass(it.safety_tier)}`}>
-                            {it.safety_tier || '—'}
-                          </span>
-                          <div className={`text-[9px] font-mono mt-0.5 ${it.macro_stance === 'Headwind' ? 'text-rose-300' : it.macro_stance === 'Tailwind' ? 'text-emerald-300' : 'text-slate-400'}`}>
-                            {it.macro_stance || '—'} {it.macro_impact_score != null ? `(${fmtSigned(it.macro_impact_score, 1)})` : ''}
-                          </div>
-                        </td>
-                      </>
-                    )}
-
-                    {(view === 'technical' || view === 'all') && (
-                      <>
-                        <td className="p-2.5">
-                          <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${techBadgeClass(it.tech_signal)}`}>
-                            {it.tech_signal || '—'}
-                          </span>
-                          <div className="text-[9px] text-slate-400 mt-0.5">{it.market_stage || '—'}</div>
-                        </td>
-                        <td className="p-2.5 text-right font-mono">
-                          <div className={`font-bold ${(it.rs_rating ?? 0) >= 70 ? 'text-emerald-400' : 'text-white'}`}>
-                            {it.rs_rating != null ? `${it.rs_rating}/99` : '—'}
-                          </div>
-                          <div className="text-[10px] text-slate-400">{fmtSigned(it.rs_vs_aspi_63d_pct, 1, '%')}</div>
-                        </td>
-                        <td className="p-2.5 text-right font-mono">
-                          <div>{it.rvol_20d != null ? `${it.rvol_20d.toFixed(2)}x` : '—'}</div>
-                          <div className="text-[10px] text-slate-400">{it.accum_ratio_10d != null ? `${it.accum_ratio_10d.toFixed(2)}x` : '—'}</div>
-                        </td>
-                        <td className="p-2.5 text-right font-mono">
-                          <div className={it.tech?.rsi_14 != null && it.tech.rsi_14 < 35 ? 'text-emerald-400' : it.tech?.rsi_14 != null && it.tech.rsi_14 > 70 ? 'text-rose-400' : ''}>
-                            {fmtNum(it.tech?.rsi_14, 1)}
-                          </div>
-                          <div className="text-[9px] text-slate-400">{emaLabel}</div>
-                        </td>
-                        <td className="p-2.5">
-                          <div className="flex flex-wrap gap-1 max-w-[130px]">
-                            {it.smart_money_signal && it.smart_money_signal !== 'Neutral' && (
-                              <span className={`px-1 rounded text-[8px] font-bold ${it.smart_money_signal === 'Accumulation' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}`}>
-                                {it.smart_money_signal === 'Accumulation' ? 'ACCUM' : 'DIST'}
+                          <div className="font-bold text-white">{fmtNum(it.price, 2)}</div>
+                          <div className="text-[10px] mt-0.5">
+                            <span className="text-slate-400">{it.fair_value != null ? `FV ${it.fair_value.toFixed(1)}` : 'FV -'}</span>
+                            {it.mos_pct != null && (
+                              <span className={`ml-1 font-bold ${it.mos_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                {fmtSigned(it.mos_pct, 1, '%')}
                               </span>
                             )}
-                            {it.tech?.signal_golden_cross && <span className="px-1 rounded text-[8px] font-bold bg-amber-500/20 text-amber-300">GC</span>}
-                            {it.tech?.signal_rsi_oversold && <span className="px-1 rounded text-[8px] font-bold bg-emerald-500/20 text-emerald-300">OS</span>}
-                            {it.tech?.signal_rsi_overbought && <span className="px-1 rounded text-[8px] font-bold bg-rose-500/20 text-rose-300">OB</span>}
-                            {it.tech?.signal_volume_spike && <span className="px-1 rounded text-[8px] font-bold bg-sky-500/20 text-sky-300">VOL</span>}
+                          </div>
+                        </td>
+
+                        <td className="p-2.5" title={it.rating_note || undefined}>
+                          <div className="flex items-center gap-1">
+                            <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${ratingBadgeClass(it.rating)}`}>
+                              {it.rating}
+                            </span>
+                            {isGenuineCap && (
+                              <span className="px-1 py-0.5 rounded border text-[8px] font-bold bg-amber-500/20 text-amber-300 border-amber-500/30" title={it.rating_note || undefined}>Cap</span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1 mt-1">
+                            {it.safety_tier ? (
+                              <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${safetyBadgeClass(it.safety_tier)}`}>
+                                {formatSafetyShort(it.safety_tier)}
+                              </span>
+                            ) : <span className="text-[9px] text-slate-500">-</span>}
+                            {it.illiquid && (
+                              <span className="px-1 py-0.5 rounded border text-[8px] font-bold bg-rose-500/20 text-rose-300 border-rose-500/30" title="Illiquid order book">Illiq</span>
+                            )}
+                          </div>
+                        </td>
+
+                        <td className="p-2.5" title={it.action_reason || undefined}>
+                          <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${timing.cls}`}>
+                            {timing.label}
+                          </span>
+                          <div className="flex items-center gap-1 mt-1">
+                            {stageShort && <span className="text-[9px] text-slate-400" title={it.market_stage || undefined}>{stageShort}</span>}
+                            {it.playbooks.length > 0 && (
+                              <span className="px-1 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-sky-300 text-[8px] font-semibold" title={it.playbooks.join(', ')}>
+                                {formatPlaybookShort(it.playbooks[0])}{it.playbooks.length > 1 ? ` +${it.playbooks.length - 1}` : ''}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+
+                        <td className="p-2.5 font-mono">
+                          <div className="flex items-center gap-1.5">
+                            <span className={`font-bold text-xs w-8 shrink-0 ${(it.composite ?? 0) >= 65 ? 'text-emerald-400' : (it.composite ?? 0) >= 45 ? 'text-white' : 'text-rose-400'}`}>
+                              {fmtNum(it.composite, 1)}
+                            </span>
+                            <div className="w-20 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${(it.composite ?? 0) >= 65 ? 'bg-emerald-500' : (it.composite ?? 0) >= 45 ? 'bg-sky-500' : 'bg-rose-500'}`}
+                                style={{ width: `${Math.min(100, Math.max(0, it.composite ?? 0))}%` }}
+                              />
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 mt-1 text-[9px]">
+                            {pillarItems.map((p) => (
+                              <span
+                                key={p.k}
+                                className={
+                                  p.v == null ? 'text-slate-500' : p.v >= 70 ? 'text-emerald-400' : p.v < 45 ? 'text-rose-400' : 'text-slate-300'
+                                }
+                              >
+                                {p.k}{p.v != null ? Math.round(p.v) : '-'}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+
+                        <td className="p-2.5">
+                          <div className="flex items-center gap-1">
+                            {it.tech_signal ? (
+                              <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${techBadgeClass(it.tech_signal)}`}>
+                                {it.tech_signal === 'Strong Bullish' ? 'Bull+' : it.tech_signal === 'Strong Bearish' ? 'Bear+' : it.tech_signal}
+                              </span>
+                            ) : <span className="text-[9px] text-slate-500">-</span>}
+                            {it.rs_rating != null && (
+                              <span className={`px-1 py-0.5 rounded border text-[8px] font-bold ${it.rs_rating >= 80 ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' : it.rs_rating >= 50 ? 'bg-sky-500/20 text-sky-300 border-sky-500/30' : 'bg-slate-500/15 text-slate-300 border-slate-500/25'}`}>
+                                RS {it.rs_rating}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1 mt-1 flex-wrap">
+                            <span className={`text-[9px] font-semibold ${it.smart_money_signal === 'Accumulation' ? 'text-emerald-400' : it.smart_money_signal === 'Distribution' ? 'text-rose-400' : 'text-slate-400'}`}>
+                              {it.smart_money_signal === 'Accumulation' ? 'Accum' : it.smart_money_signal === 'Distribution' ? 'Dist' : 'Neutral'}
+                            </span>
+                            {it.tech_tags.slice(0, 3).map((tag) => (
+                              <span key={tag} className={`px-1 py-0 text-[8px] font-bold uppercase border rounded ${techTagCls(tag)}`}>{tag}</span>
+                            ))}
+                          </div>
+                        </td>
+
+                        <td className="p-2.5 text-right font-mono">
+                          <div className={`font-bold ${it.net_rr_ratio != null && it.net_rr_ratio >= 2.0 ? 'text-emerald-400' : it.net_rr_ratio != null && it.net_rr_ratio >= 1.2 ? 'text-amber-400' : it.net_rr_ratio != null && it.net_rr_ratio > 0 ? 'text-rose-400' : 'text-slate-500'}`}>
+                            {it.net_rr_ratio != null && it.net_rr_ratio > 0 ? `1 : ${it.net_rr_ratio.toFixed(1)}` : '-'}
+                          </div>
+                          <div className="text-[9px] text-slate-400 mt-0.5">
+                            {it.stop_loss != null && it.target_price != null ? `SL ${Math.round(it.stop_loss)} · T ${Math.round(it.target_price)}` : '-'}
+                          </div>
+                        </td>
+
+                        <td className="p-2.5 text-center" title={it.macro_drivers || undefined}>
+                          <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${macro.cls}`}>
+                            {macro.label}
+                          </span>
+                          <div className="text-[9px] text-slate-400 font-mono mt-0.5">
+                            {it.macro_impact_score != null ? fmtSigned(it.macro_impact_score, 0) : '-'}
+                          </div>
+                        </td>
+
+                        <td className="p-2.5 text-right font-mono">
+                          <div className="text-slate-100">
+                            <span title={it.pe_reason || undefined}>{it.pe != null ? `${it.pe.toFixed(1)}x` : '-'}</span>
+                            <span className="text-slate-500 mx-0.5">/</span>
+                            <span title={it.pb_reason || undefined}>{it.pb != null ? `${it.pb.toFixed(1)}x` : '-'}</span>
+                          </div>
+                          <div className="text-[9px] text-slate-400 mt-0.5" title={it.div_yield_reason || undefined}>
+                            {it.div_yield != null ? `Div ${it.div_yield.toFixed(1)}%` : 'Div -'}
                           </div>
                         </td>
                       </>
                     )}
 
-                    {(view === 'trade' || view === 'all') && (
+                    {view === 'fundamentals' && (
                       <>
+                        <td className="p-2.5 text-right font-mono font-bold text-white">{fmtNum(it.price, 2)}</td>
+                        <td className="p-2.5 text-right font-mono">
+                          <div className="font-bold text-white">{fmtNum(it.fair_value, 2)}</div>
+                          <div className={`text-[10px] font-bold ${(it.mos_pct ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{fmtSigned(it.mos_pct, 1, '%')}</div>
+                        </td>
                         <td className="p-2.5">
-                          <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold whitespace-nowrap ${actionBadgeClass(it.action_status)}`}>
-                            {it.action_status || '—'}
-                          </span>
-                        </td>
-                        <td className="p-2.5 text-right font-mono text-slate-200 whitespace-nowrap">
-                          {it.entry_zone_low != null && it.entry_zone_high != null ? `${it.entry_zone_low.toFixed(1)}–${it.entry_zone_high.toFixed(1)}` : '—'}
-                        </td>
-                        <td className="p-2.5 text-right font-mono whitespace-nowrap">
-                          <span className="text-rose-400">{fmtNum(it.stop_loss, 1)}</span> / <span className="text-emerald-400">{fmtNum(it.target_price, 1)}</span>
+                          <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${ratingBadgeClass(it.rating)}`}>{it.rating}</span>
+                          <div className="mt-1">
+                            <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${safetyBadgeClass(it.safety_tier)}`}>{formatSafetyShort(it.safety_tier)}</span>
+                          </div>
                         </td>
                         <td className="p-2.5 text-right font-mono">
-                          <div className="text-white font-bold">{it.net_rr_ratio != null ? `${it.net_rr_ratio.toFixed(2)}x` : '—'}</div>
-                          <div className="text-[10px] text-emerald-400">{fmtSigned(it.net_upside_pct, 1, '%')}</div>
+                          <div title={it.pe_reason || undefined}>{it.pe != null ? `PE ${it.pe.toFixed(2)}x` : 'PE -'}</div>
+                          <div title={it.pb_reason || undefined} className="text-[10px] text-slate-400">{it.pb != null ? `PB ${it.pb.toFixed(2)}x` : 'PB -'}</div>
+                        </td>
+                        <td className="p-2.5 text-right font-mono font-semibold" title={it.div_yield_reason || undefined}>{it.div_yield != null ? `${it.div_yield.toFixed(2)}%` : '-'}</td>
+                        <td className="p-2.5 text-right font-mono">
+                          <div>{it.roic != null ? `${it.roic.toFixed(1)}%` : '-'}</div>
+                          <div className="text-[10px] text-slate-400">{it.roe != null ? `ROE ${it.roe.toFixed(1)}%` : 'ROE -'}</div>
+                        </td>
+                        <td className="p-2.5 text-right font-mono">{it.ev_ebit != null ? `${it.ev_ebit.toFixed(2)}x` : '-'}</td>
+                        <td className="p-2.5 text-right font-mono">
+                          <div>{it.fcf_yield != null ? `${it.fcf_yield.toFixed(1)}%` : '-'}</div>
+                          <div className="mt-0.5">
+                            {it.illiquid ? <span className="px-1 py-0.5 rounded border text-[8px] font-bold bg-rose-500/20 text-rose-300 border-rose-500/30">Illiquid</span> : <span className="text-[9px] text-slate-400">Liquid OK</span>}
+                          </div>
+                        </td>
+                      </>
+                    )}
+
+                    {view === 'trader' && (
+                      <>
+                        <td className="p-2.5 text-right font-mono font-bold text-white">{fmtNum(it.price, 2)}</td>
+                        <td className="p-2.5">
+                          <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${timing.cls}`}>{timing.label}</span>
+                          <div className="text-[9px] text-slate-400 mt-0.5">{it.market_stage || '-'}</div>
+                        </td>
+                        <td className="p-2.5">
+                          <div className="flex flex-wrap gap-1">
+                            {it.playbooks.length > 0 ? it.playbooks.slice(0, 2).map((pb) => (
+                              <span key={pb} className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-sky-300 text-[9px] font-semibold">{formatPlaybookShort(pb)}</span>
+                            )) : <span className="text-[9px] text-slate-500">-</span>}
+                            {it.playbooks.length > 2 && <span className="text-[9px] text-slate-400">+{it.playbooks.length - 2}</span>}
+                          </div>
+                        </td>
+                        <td className="p-2.5 text-right font-mono">
+                          {it.rs_rating != null ? <span className={`px-1.5 py-0.5 rounded border text-[9px] font-bold ${it.rs_rating >= 80 ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' : 'bg-sky-500/20 text-sky-300 border-sky-500/30'}`}>RS {it.rs_rating}</span> : '-'}
+                          <div className="text-[9px] text-slate-400 mt-0.5">{fmtSigned(it.rs_vs_aspi_63d_pct, 1, '%')}</div>
+                        </td>
+                        <td className="p-2.5 font-mono">
+                          <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${it.smart_money_signal === 'Accumulation' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' : it.smart_money_signal === 'Distribution' ? 'bg-rose-500/20 text-rose-300 border-rose-500/30' : 'bg-slate-500/15 text-slate-300 border-slate-500/25'}`}>
+                            {it.smart_money_signal || 'Neutral'}
+                          </span>
+                          <div className="text-[9px] text-slate-400 mt-0.5">{it.accum_ratio_10d != null ? `${it.accum_ratio_10d.toFixed(2)}x` : '-'} · RVOL {it.rvol_20d != null ? `${it.rvol_20d.toFixed(1)}x` : '-'}</div>
+                        </td>
+                        <td className="p-2.5 text-right font-mono">
+                          <div>{it.pct_from_52w_high != null ? `${it.pct_from_52w_high.toFixed(1)}%` : '-'}</div>
+                          <div className="text-[9px] text-slate-400">VCP {it.vcp_tightness != null ? it.vcp_tightness.toFixed(2) : '-'} · RSI {fmtNum(it.tech?.rsi_14, 0)}</div>
+                        </td>
+                        <td className="p-2.5 text-right font-mono whitespace-nowrap">
+                          <div className="text-rose-400 font-semibold">{it.stop_loss != null ? `SL ${it.stop_loss.toFixed(2)}` : 'SL -'}</div>
+                          <div className="text-emerald-400 text-[10px] font-semibold">{it.target_price != null ? `T ${it.target_price.toFixed(2)}` : 'T -'}</div>
+                        </td>
+                        <td className="p-2.5 text-right font-mono">
+                          <div className="font-bold text-white">{it.net_rr_ratio != null && it.net_rr_ratio > 0 ? `1 : ${it.net_rr_ratio.toFixed(2)}` : '-'}</div>
+                          <div className="text-[9px] text-slate-400">{emaLabel}</div>
                         </td>
                       </>
                     )}
@@ -763,6 +1013,16 @@ export default function ScreenerPage() {
                               <div><span className="text-slate-400">52W Dist / VCP:</span> {fmtNum(it.pct_from_52w_high, 1)}% / {fmtNum(it.vcp_tightness, 2)}</div>
                               <div><span className="text-slate-400">Upside / Risk:</span> <span className="text-emerald-400">{fmtSigned(it.net_upside_pct, 1, '%')}</span> / <span className="text-rose-400">{fmtNum(it.net_risk_pct, 1)}%</span></div>
                               <div><span className="text-slate-400">Avg TOV:</span> {fmtCompactLkr(it.avg_daily_turnover)}</div>
+                              <div><span className="text-slate-400">Parent P/B:</span> {fmtNum(it.parent_pb ?? it.pb, 2)}x</div>
+                              <div><span className="text-slate-400">Cash Conv:</span> {it.cash_conversion != null ? `${it.cash_conversion.toFixed(2)}x` : '-'}</div>
+                              {!fin && (
+                                <>
+                                  <div><span className="text-slate-400">ROIC / ROCE:</span> {fmtNum(it.roic, 1)}% / {fmtNum(it.roce, 1)}%</div>
+                                  <div><span className="text-slate-400">EV/EBIT(DA):</span> {fmtNum(it.ev_ebit, 1)}x / {fmtNum(it.ev_ebitda, 1)}x</div>
+                                  <div><span className="text-slate-400">FCF Yield / IntCov:</span> {fmtNum(it.fcf_yield, 1)}% / {fmtNum(it.interest_coverage, 1)}x</div>
+                                  <div><span className="text-slate-400">Z'' / F-Score:</span> {fmtNum(it.altman_z2, 2)} / {it.piotroski_f != null ? `${it.piotroski_f}/9` : '-'}</div>
+                                </>
+                              )}
                             </div>
                           </div>
 

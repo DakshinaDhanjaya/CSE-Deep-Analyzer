@@ -762,6 +762,57 @@ def _up_v21(db: sqlite3.Connection) -> None:
         db.execute('ALTER TABLE api_key_pool ADD COLUMN last_tested_at TEXT')
 
 
+def _up_v22(db: sqlite3.Connection) -> None:
+    """Add idempotent cloud sync tracking columns (default 'synced' for existing rows) and sync_logs."""
+    tracked_tables = (
+        'companies',
+        'reports',
+        'computed_ratios',
+        'merged_fundamentals',
+        'scores',
+        'sector_benchmarks',
+        'macro_official_indicators',
+        'macro_regime_snapshots',
+        'calibration',
+        'announcements',
+        'report_qualitative_scans',
+    )
+    for tbl in tracked_tables:
+        exists = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            (tbl,),
+        ).fetchone()
+        if not exists:
+            continue
+        cols = {r[1] for r in db.execute(f'PRAGMA table_info([{tbl}])').fetchall()}
+        if 'updated_at' not in cols:
+            db.execute(f'ALTER TABLE [{tbl}] ADD COLUMN updated_at TEXT')
+        if 'last_synced_at' not in cols:
+            db.execute(f'ALTER TABLE [{tbl}] ADD COLUMN last_synced_at TEXT')
+        if 'sync_status' not in cols:
+            db.execute(f"ALTER TABLE [{tbl}] ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'synced'")
+
+    db.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sync_logs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          ticker TEXT,
+          table_name TEXT NOT NULL,
+          action TEXT NOT NULL,
+          status TEXT NOT NULL,
+          message TEXT,
+          synced_at TEXT NOT NULL
+        );
+        """
+    )
+    db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_sync_logs_synced_at ON sync_logs(synced_at DESC);'
+    )
+    db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_sync_logs_ticker ON sync_logs(ticker);'
+    )
+
+
 MIGRATIONS: List[Migration] = [
     Migration(version=1, name='initial_schema', up=_up_v1),
     Migration(version=2, name='seed_default_settings', up=_up_v2),
@@ -783,6 +834,7 @@ MIGRATIONS: List[Migration] = [
     Migration(version=19, name='system_error_logs', up=_up_v19),
     Migration(version=20, name='key_pool_model_rotation_columns', up=_up_v20),
     Migration(version=21, name='key_pool_last_tested_at', up=_up_v21),
+    Migration(version=22, name='cloud_sync_tracking', up=_up_v22),
 ]
 
 

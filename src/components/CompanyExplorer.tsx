@@ -60,6 +60,25 @@ export default function CompanyExplorer({
   const chart = getChartTheme(t.isDark ? 'dark' : 'light');
   const [search, setSearch] = useState('');
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
+  const [tickerSyncMap, setTickerSyncMap] = useState<Record<string, { pending: number; failed: number }>>({});
+
+  useEffect(() => {
+    const loadSync = async () => {
+      try {
+        const res = await fetch('/api/sync/status');
+        if (res.ok) {
+          const d = await res.json();
+          setTickerSyncMap(d?.per_ticker || {});
+        }
+      } catch {
+        // ignore when offline
+      }
+    };
+    void loadSync();
+    const onDirty = () => void loadSync();
+    window.addEventListener('cse:sync-dirty', onDirty);
+    return () => window.removeEventListener('cse:sync-dirty', onDirty);
+  }, [selectedSymbol]);
 
   const [companyInfo, setCompanyInfo] = useState<any>(null);
   const [chartData, setChartData] = useState<any>(null);
@@ -1061,6 +1080,30 @@ export default function CompanyExplorer({
                           {pf}
                         </button>
                       ))}
+                      {selectedSymbol && (() => {
+                        const st = tickerSyncMap[selectedSymbol.toUpperCase()];
+                        const failed = st?.failed ?? 0;
+                        const pending = st?.pending ?? 0;
+                        if (failed > 0) {
+                          return (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold border border-rose-500/40 bg-rose-500/15 text-rose-400">
+                              Sync Failed ({failed})
+                            </span>
+                          );
+                        }
+                        if (pending > 0) {
+                          return (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold border border-amber-500/40 bg-amber-500/15 text-amber-400">
+                              Pending ({pending})
+                            </span>
+                          );
+                        }
+                        return (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold border border-emerald-500/35 bg-emerald-500/10 text-emerald-400">
+                            Synced
+                          </span>
+                        );
+                      })()}
                       {(['Group', 'Company'] as const).map((b) => (
                         <button
                           key={b}

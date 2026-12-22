@@ -22,6 +22,40 @@ let screenerCache: ScreenerItem[] | null = null;
 let syncMetaCache: SyncMetadata | null = null;
 let companiesCache: Company[] | null = null;
 
+const INDEX_SYMBOLS = new Set(['ASPI', 'SNP', 'SNP20']);
+const NON_EQUITY_SUFFIXES = new Set(['.R0000', '.R0001', '.U0000', '.W0000', '.P0000', '.D0000']);
+
+export function isEquitySymbol(symbol: string): boolean {
+  const clean = symbol.trim().toUpperCase();
+  if (!clean || INDEX_SYMBOLS.has(clean)) return false;
+  const dot = clean.indexOf('.');
+  if (dot !== -1) {
+    const suffix = clean.slice(dot);
+    if (NON_EQUITY_SUFFIXES.has(suffix) || suffix.startsWith('.R')) return false;
+  }
+  return true;
+}
+
+function numOrNull(v: unknown): number | null {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+function deriveTechTags(tech: TechnicalSignalLatest | null, price: number | null): string[] {
+  if (!tech) return [];
+  const tags: string[] = [];
+  if (tech.signal_golden_cross || tech.signal_golden_cross_entry) tags.push('GC');
+  if (tech.signal_rsi_oversold) tags.push('OS');
+  if (tech.signal_rsi_overbought) tags.push('OB');
+  if (price != null && tech.bb_upper != null && price > tech.bb_upper) tags.push('BB_BREAK');
+  if (tech.signal_volume_spike) tags.push('VOL');
+  return tags;
+}
+
 function parsePlaybooks(raw: unknown): string[] {
   if (Array.isArray(raw)) return raw.filter((x): x is string => typeof x === 'string');
   if (typeof raw === 'string' && raw.trim()) {
@@ -78,13 +112,27 @@ export async function fetchScreenerData(): Promise<ScreenerItem[]> {
     if (!qualMap.has(q.ticker)) qualMap.set(q.ticker, q);
   }
 
-  const items: ScreenerItem[] = companies.map((c) => {
+  const items: ScreenerItem[] = companies
+    .filter((c) => isEquitySymbol(c.symbol))
+    .map((c) => {
     const sc = scoreMap.get(c.symbol);
     const rt = ratioMap.get(c.symbol);
     const mf = mergedMap.get(rt?.std_symbol || c.symbol);
     const op = optMap.get(c.symbol);
     const tech = techMap.get(c.symbol) ?? null;
     const qual = qualMap.get(c.symbol) ?? null;
+    const flags = Array.isArray(sc?.flags_json) ? sc.flags_json : [];
+    const drivers = sc?.drivers_json ?? {};
+    const metrics = (drivers.metrics ?? {}) as Record<string, unknown>;
+    const price = rt?.latest_price ?? tech?.close ?? mf?.cse_close ?? mf?.tv_close ?? null;
+    const ratingEligible =
+      drivers.rating_eligible != null
+        ? Boolean(drivers.rating_eligible)
+        : Boolean(sc && sc.rating !== 'Insufficient data');
+    const technicalOnly =
+      drivers.technical_only != null
+        ? Boolean(drivers.technical_only)
+        : Boolean(!ratingEligible && sc?.pillars_json?.momentum?.score != null);
 
     return {
       symbol: c.symbol,
@@ -93,20 +141,20 @@ export async function fetchScreenerData(): Promise<ScreenerItem[]> {
       is_sp_sl20: c.is_sp_sl20,
       fiscal_year_end_month: c.fiscal_year_end_month,
       market_cap: rt?.market_cap ?? mf?.market_cap ?? c.market_cap,
-      price: rt?.latest_price ?? tech?.close ?? mf?.cse_close ?? mf?.tv_close ?? null,
+      price,
       price_date: rt?.latest_price_date ?? tech?.trade_date ?? null,
       week_52_high: rt?.week_52_high ?? mf?.week_52_high ?? null,
       week_52_low: rt?.week_52_low ?? mf?.week_52_low ?? null,
       tv_ticker: mf?.tv_ticker ?? null,
       eps_ttm: mf?.earnings_per_share_basic_ttm ?? null,
 
-      composite: sc?.composite ?? null,
+      composite: ratingEligible ? (sc?.composite ?? null) : null,
       base_composite: sc?.base_composite ?? null,
-      rating: sc?.rating ?? 'Insufficient data',
+      rating: ratingEligible ? (sc?.rating ?? 'Insufficient data') : 'Insufficient data',
       base_rating: sc?.base_rating ?? null,
       rating_note: sc?.rating_note ?? null,
       confidence: sc?.confidence ?? 'Low',
-      data_source: sc?.data_source ?? null,
+      data_source: sc?.data_source ?? (ratingEligible && sc ? 'db' : 'none'),
       safety_tier: sc?.safety_tier ?? null,
       fair_value: sc?.fair_value ?? null,
       mos_pct: sc?.mos_pct ?? null,
@@ -115,24 +163,24 @@ export async function fetchScreenerData(): Promise<ScreenerItem[]> {
       macro_stance: sc?.macro_stance ?? null,
       macro_drivers: sc?.macro_drivers ?? null,
       pillars_json: sc?.pillars_json ?? {},
-      drivers_json: sc?.drivers_json ?? {},
-      flags_json: Array.isArray(sc?.flags_json) ? sc.flags_json : [],
+      drivers_json: drivers,
+      flags_json: flags,
       playbooks: parsePlaybooks(sc?.playbooks_json),
       report_period_used: sc?.report_period_used ?? null,
       computed_at: sc?.computed_at ?? null,
 
-      pe: rt?.pe_ttm ?? mf?.price_earnings_ttm ?? null,
+      pe: numOrNull(metrics.pe) ?? rt?.pe_ttm ?? mf?.price_earnings_ttm ?? null,
       pe_reason: rt?.pe_reason ?? null,
-      pb: rt?.pb ?? mf?.price_book_fq ?? null,
+      pb: numOrNull(metrics.pb) ?? rt?.pb ?? mf?.price_book_fq ?? null,
       pb_reason: rt?.pb_reason ?? null,
-      roe: rt?.roe ?? mf?.return_on_equity ?? null,
+      roe: numOrNull(metrics.roe) ?? rt?.roe ?? mf?.return_on_equity ?? null,
       roe_reason: rt?.roe_reason ?? null,
       roa: mf?.return_on_assets ?? null,
-      debt_to_equity: rt?.debt_to_equity ?? mf?.debt_to_equity ?? null,
+      debt_to_equity: numOrNull(metrics.debt_equity) ?? rt?.debt_to_equity ?? mf?.debt_to_equity ?? null,
       de_reason: rt?.de_reason ?? null,
-      div_yield: rt?.div_yield ?? mf?.dividends_yield ?? null,
+      div_yield: numOrNull(metrics.dividend_yield) ?? rt?.div_yield ?? mf?.dividends_yield ?? null,
       div_yield_reason: rt?.div_yield_reason ?? null,
-      net_margin: rt?.net_margin ?? null,
+      net_margin: numOrNull(metrics.net_margin) ?? rt?.net_margin ?? null,
       net_margin_reason: rt?.net_margin_reason ?? null,
       beta: op?.beta_vs_aspi ?? rt?.beta ?? mf?.beta ?? null,
 
@@ -154,6 +202,28 @@ export async function fetchScreenerData(): Promise<ScreenerItem[]> {
       net_rr_ratio: sc?.net_rr_ratio ?? null,
       net_upside_pct: sc?.net_upside_pct ?? null,
       net_risk_pct: sc?.net_risk_pct ?? null,
+
+      rating_eligible: ratingEligible,
+      technical_only: technicalOnly,
+      illiquid: flags.includes('Illiquid'),
+      sector_model: typeof drivers.sector_model === 'string' ? drivers.sector_model : null,
+      sector_benchmark_note: typeof drivers.sector_benchmark_note === 'string' ? drivers.sector_benchmark_note : null,
+      cross_check_warning: typeof drivers.cross_check_warning === 'string' ? drivers.cross_check_warning : null,
+      stale_filing_warning: typeof drivers.stale_filing_warning === 'string' ? drivers.stale_filing_warning : null,
+      extraction_method: typeof drivers.extraction_method === 'string' ? drivers.extraction_method : null,
+      red_flags: Array.isArray(drivers.red_flags) ? drivers.red_flags : [],
+      green_flags: Array.isArray(drivers.green_flags) ? drivers.green_flags : [],
+      parent_pb: numOrNull(metrics.parent_pb),
+      roic: numOrNull(metrics.roic),
+      roce: numOrNull(metrics.roce),
+      ev_ebit: numOrNull(metrics.ev_ebit),
+      ev_ebitda: numOrNull(metrics.ev_ebitda),
+      fcf_yield: numOrNull(metrics.fcf_yield),
+      altman_z2: numOrNull(metrics.altman_z2),
+      piotroski_f: numOrNull(metrics.piotroski_f),
+      interest_coverage: numOrNull(metrics.interest_coverage),
+      cash_conversion: numOrNull(metrics.cash_conversion),
+      tech_tags: deriveTechTags(tech, price),
 
       tech,
       avg_daily_turnover: op?.avg_daily_turnover ?? null,

@@ -49,6 +49,14 @@ export interface ScoreRow {
     negative_drivers?: ScoreDriverItem[];
     metrics?: Record<string, number | string | null>;
     green_flags?: string[];
+    red_flags?: string[];
+    rating_eligible?: boolean | null;
+    technical_only?: boolean | null;
+    sector_model?: string | null;
+    sector_benchmark_note?: string | null;
+    cross_check_warning?: string | null;
+    stale_filing_warning?: string | null;
+    extraction_method?: string | null;
   };
   flags_json: string[];
   report_period_used: string | null;
@@ -389,6 +397,28 @@ export interface ScreenerItem {
   net_rr_ratio: number | null;
   net_upside_pct: number | null;
   net_risk_pct: number | null;
+  // Local-parity derived & driver fields
+  rating_eligible: boolean;
+  technical_only: boolean;
+  illiquid: boolean;
+  sector_model: string | null;
+  sector_benchmark_note: string | null;
+  cross_check_warning: string | null;
+  stale_filing_warning: string | null;
+  extraction_method: string | null;
+  red_flags: string[];
+  green_flags: string[];
+  parent_pb: number | null;
+  roic: number | null;
+  roce: number | null;
+  ev_ebit: number | null;
+  ev_ebitda: number | null;
+  fcf_yield: number | null;
+  altman_z2: number | null;
+  piotroski_f: number | null;
+  interest_coverage: number | null;
+  cash_conversion: number | null;
+  tech_tags: string[];
   // Technical Signals Latest
   tech: TechnicalSignalLatest | null;
   // Optimizer inputs

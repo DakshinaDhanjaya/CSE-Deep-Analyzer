@@ -1,0 +1,63 @@
+"""FastAPI router for local SQLite -> Supabase Cloud Sync."""
+from __future__ import annotations
+
+from typing import List, Optional
+
+from fastapi import APIRouter, Query
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..services.cloud_sync import get_sync_logs, get_sync_status, preview_sync, push_sync
+
+router = APIRouter(prefix='/api/sync', tags=['sync'])
+
+
+class SyncRequestBody(BaseModel):
+    model_config = ConfigDict(extra='ignore')
+    scope: str = Field(default='all_pending')
+    tickers: List[str] = Field(default_factory=list)
+    tables: Optional[List[str]] = None
+    verified_only: bool = True
+    conflict_mode: str = Field(default='upsert')
+
+
+@router.get('/status')
+def api_sync_status():
+    return get_sync_status()
+
+
+@router.post('/preview')
+def api_sync_preview(body: SyncRequestBody):
+    try:
+        return preview_sync(
+            scope=body.scope,
+            tickers=body.tickers,
+            tables=body.tables,
+            verified_only=body.verified_only,
+            conflict_mode=body.conflict_mode,
+        )
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={'error': str(exc)})
+
+
+@router.post('/push')
+def api_sync_push(body: SyncRequestBody):
+    try:
+        return push_sync(
+            scope=body.scope,
+            tickers=body.tickers,
+            tables=body.tables,
+            verified_only=body.verified_only,
+            conflict_mode=body.conflict_mode,
+        )
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={'error': str(exc)})
+
+
+@router.get('/logs')
+def api_sync_logs(
+    limit: int = Query(default=100, ge=1, le=500),
+    status: Optional[str] = Query(default=None),
+    ticker: Optional[str] = Query(default=None),
+):
+    return {'items': get_sync_logs(limit=limit, status=status, ticker=ticker)}

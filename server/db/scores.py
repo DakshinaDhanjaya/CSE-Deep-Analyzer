@@ -134,6 +134,15 @@ def list_all_scores() -> List[ScoreRecord]:
     return [_hydrate_score(r) for r in rows]
 
 
+def _mark_table_pending(db, table_name: str, where_col: str, where_val: str, now_iso: str) -> None:
+    cols = {r['name'] for r in db.execute(f'PRAGMA table_info([{table_name}])').fetchall()}
+    if 'sync_status' in cols:
+        db.execute(
+            f"UPDATE [{table_name}] SET sync_status = 'pending', updated_at = ? WHERE [{where_col}] = ?",
+            (now_iso, where_val),
+        )
+
+
 def upsert_score(score: ScoreRecord) -> None:
     db = get_db()
     ensure_scores_macro_columns(db)
@@ -223,6 +232,7 @@ def upsert_score(score: ScoreRecord) -> None:
                 'net_risk_pct': score.net_risk_pct,
             },
         )
+        _mark_table_pending(db, 'scores', 'symbol', canon, score.computed_at)
 
 
 def upsert_scores_bulk(
@@ -317,6 +327,7 @@ def upsert_scores_bulk(
                     'net_risk_pct': score.net_risk_pct,
                 },
             )
+            _mark_table_pending(db, 'scores', 'symbol', canonicalize_symbol(score.symbol), score.computed_at)
         if calibration is not None:
             db.execute(
                 """INSERT INTO calibration (id, active_basis, cutoffs_json, distribution_json, computed_at)
@@ -333,4 +344,5 @@ def upsert_scores_bulk(
                     calibration.computed_at,
                 ),
             )
+            _mark_table_pending(db, 'calibration', 'id', '1', calibration.computed_at)
     return len(scores)

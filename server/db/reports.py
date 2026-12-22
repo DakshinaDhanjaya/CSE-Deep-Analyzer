@@ -409,6 +409,15 @@ def upsert_report(data: Dict[str, Any], *, force_overwrite: bool = False) -> Tup
         f'SELECT {SELECT_COLS} FROM reports WHERE symbol = ? AND fiscal_year = ? AND period = ? AND level = ?',
         (canon, int(data['fiscal_year']), str(data['period']), str(data['level'])),
     ).fetchone()
+    if row is not None:
+        rcols = {c[1] for c in db.execute('PRAGMA table_info(reports)').fetchall()}
+        if 'sync_status' in rcols:
+            now_iso = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+            with transaction(db):
+                db.execute(
+                    "UPDATE reports SET sync_status = 'pending', updated_at = ? WHERE id = ?",
+                    (now_iso, row['id']),
+                )
     return _row_to_report(row), existing is not None
 
 
@@ -478,6 +487,13 @@ def update_report_unit_conversion(report_id: str, converted: Dict[str, Any]) -> 
                 'needs_unit_confirmation': int(converted['needs_unit_confirmation']),
             },
         )
+        rcols = {c[1] for c in db.execute('PRAGMA table_info(reports)').fetchall()}
+        if 'sync_status' in rcols:
+            now_iso = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+            db.execute(
+                "UPDATE reports SET sync_status = 'pending', updated_at = ? WHERE id = ?",
+                (now_iso, report_id),
+            )
     return get_report_by_id(report_id)
 
 

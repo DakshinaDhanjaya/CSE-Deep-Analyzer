@@ -138,3 +138,11 @@ def set_company_fiscal_year_end_month(symbol: str, fiscal_year_end_month: int) -
             'UPDATE companies SET fiscal_year_end_month = ? WHERE symbol = ?',
             (fiscal_year_end_month, canon),
         )
+        ccols = {c[1] for c in db.execute('PRAGMA table_info(companies)').fetchall()}
+        if 'sync_status' in ccols:
+            from datetime import datetime, timezone
+            now_iso = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+            db.execute(
+                "UPDATE companies SET sync_status = 'pending', updated_at = ? WHERE symbol = ?",
+                (now_iso, canon),
+            )

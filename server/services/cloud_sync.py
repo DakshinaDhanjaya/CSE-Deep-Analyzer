@@ -1,0 +1,570 @@
+"""Production Cloud Sync service: local SQLite -> Supabase PostgREST.
+
+Reuses scripts/push_to_cloud.py allowlists and row transformers so forbidden
+tables, local paths, and tracking-only columns never leak to Supabase.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
+
+import httpx
+
+from scripts import push_to_cloud as ptc
+from ..db.connection import get_db, transaction
+
+logger = logging.getLogger(__name__)
+
+# Local-only sync tracking tables (have updated_at, last_synced_at, sync_status)
+TRACKED_TABLES: Tuple[str, ...] = (
+    'companies',
+    'reports',
+    'computed_ratios',
+    'merged_fundamentals',
+    'scores',
+    'sector_benchmarks',
+    'macro_official_indicators',
+    'macro_regime_snapshots',
+    'calibration',
+    'announcements',
+    'report_qualitative_scans',
+)
+
+# Tables selectable in UI (includes prices & derived tables without per-row sync_status)
+SYNCABLE_TABLES: Tuple[str, ...] = ptc.FULL_SYNC_ORDER
+SYNCABLE_TABLE_SET: Set[str] = set(SYNCABLE_TABLES)
+
+# Maps Supabase table name -> (local SQLite table, primary key column, ticker column or None)
+LOCAL_META: Dict[str, Tuple[str, str, Optional[str]]] = {
+    'companies': ('companies', 'symbol', 'symbol'),
+    'reports': ('reports', 'id', 'symbol'),
+    'computed_ratios': ('computed_ratios', 'symbol', 'symbol'),
+    'merged_fundamentals': ('merged_fundamentals', 'std_symbol', 'std_symbol'),
+    'scores': ('scores', 'symbol', 'symbol'),
+    'sector_benchmarks': ('sector_benchmarks', 'sector', None),
+    'macro_official_indicators': ('macro_official_indicators', 'indicator_key', None),
+    'macro_regime_snapshots': ('macro_regime_snapshots', 'id', None),
+    'calibration': ('calibration', 'id', None),
+    'announcements': ('announcements', 'id', 'symbol'),
+    'report_qualitative_scans': ('report_qualitative_scans', 'id', 'ticker'),
+}
+
+# Local-only tracking columns stripped from EVERY outbound Supabase payload
+LOCAL_TRACKING_COLS = frozenset({'sync_status', 'last_synced_at', 'updated_at'})
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+
+
+def _get_supabase_creds() -> Tuple[str, str]:
+    env = ptc.load_dotenv_silent(Path.cwd() / '.env')
+    url = (os.environ.get('SUPABASE_URL') or env.get('SUPABASE_URL') or '').strip().rstrip('/')
+    key = (
+        os.environ.get('SUPABASE_SERVICE_ROLE_KEY')
+        or env.get('SUPABASE_SERVICE_ROLE_KEY')
+        or ''
+    ).strip()
+    return url, key
+
+
+def _table_exists(db: sqlite3.Connection, table_name: str) -> bool:
+    if table_name not in LOCAL_META and table_name not in ('prices', 'technical_signals', 'sync_logs'):
+        return False
+    return (
+        db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            (table_name,),
+        ).fetchone()
+        is not None
+    )
+
+
+def _table_cols(db: sqlite3.Connection, table_name: str) -> Set[str]:
+    if table_name not in LOCAL_META:
+        return set()
+    return {r[1] for r in db.execute(f'PRAGMA table_info([{table_name}])').fetchall()}
+
+
+def mark_sync_pending(
+    db: sqlite3.Connection,
+    table_name: str,
+    where_col: str,
+    where_val: Any,
+) -> None:
+    """Safely mark a modified local row as pending cloud sync (allowlisted table/col)."""
+    if table_name not in LOCAL_META:
+        return
+    cols = _table_cols(db, table_name)
+    if 'sync_status' not in cols or where_col not in cols:
+        return
+    now_iso = _utc_now()
+    db.execute(
+        f"UPDATE [{table_name}] SET sync_status = 'pending', updated_at = ? WHERE [{where_col}] = ?",
+        (now_iso, where_val),
+    )
+
+
+def validate_tables(tables: Optional[Sequence[str]]) -> List[str]:
+    if not tables:
+        return [t for t in SYNCABLE_TABLES if t not in ('prices_daily', 'price_monthly', 'optimizer_inputs', 'technical_signals_latest')]
+    out: List[str] = []
+    for t in tables:
+        clean = str(t).strip()
+        if clean in ptc.FORBIDDEN_TABLES:
+            raise ValueError(f'Forbidden table: {clean}')
+        if clean not in SYNCABLE_TABLE_SET:
+            raise ValueError(f'Unsupported sync table: {clean}')
+        if clean not in out:
+            out.append(clean)
+    return out
+
+
+def strip_tracking_cols(row: Dict[str, Any], table_name: str) -> Dict[str, Any]:
+    out = dict(row)
+    for col in LOCAL_TRACKING_COLS:
+        # Keep companies.last_synced_at ONLY if it's part of existing Supabase schema
+        if table_name == 'companies' and col == 'last_synced_at':
+            continue
+        out.pop(col, None)
+    return out
+
+
+def _get_row_sync_map(db: sqlite3.Connection, local_table: str, pk_col: str) -> Dict[str, str]:
+    cols = _table_cols(db, local_table)
+    if 'sync_status' not in cols:
+        return {}
+    rows = db.execute(f'SELECT [{pk_col}], sync_status FROM [{local_table}]').fetchall()
+    return {str(r[0]): str(r[1] or 'synced') for r in rows}
+
+
+def _extract_table_rows(db: sqlite3.Connection, sb_table: str) -> List[Dict[str, Any]]:
+    extractors: Dict[str, Callable[[sqlite3.Connection], List[Dict[str, Any]]]] = {
+        'companies': ptc.extract_companies,
+        'reports': ptc.extract_reports,
+        'computed_ratios': ptc.extract_computed_ratios,
+        'merged_fundamentals': ptc.extract_merged_fundamentals,
+        'scores': ptc.extract_scores,
+        'sector_benchmarks': ptc.extract_sector_benchmarks,
+        'macro_official_indicators': ptc.extract_macro_official_indicators,
+        'macro_regime_snapshots': ptc.extract_macro_regime_snapshots,
+        'calibration': ptc.extract_calibration,
+        'announcements': ptc.extract_announcements,
+        'report_qualitative_scans': ptc.extract_report_qualitative_scans,
+        'prices_daily': ptc.extract_prices_daily,
+        'technical_signals_latest': ptc.extract_technical_signals_latest,
+    }
+    if sb_table == 'price_monthly':
+        daily = ptc.extract_prices_daily(db)
+        return ptc.compute_price_monthly(daily)
+    if sb_table == 'optimizer_inputs':
+        daily = ptc.extract_prices_daily(db)
+        return ptc.compute_optimizer_inputs(daily)
+    fn = extractors.get(sb_table)
+    if fn is None:
+        return []
+    return fn(db)
+
+
+def _select_rows_for_sync(
+    db: sqlite3.Connection,
+    sb_table: str,
+    *,
+    scope: str = 'all_pending',
+    tickers: Optional[Sequence[str]] = None,
+    verified_only: bool = True,
+) -> Tuple[List[Dict[str, Any]], int]:
+    """Return (rows_to_send, skipped_count) for a given Supabase table."""
+    ticker_set = {str(t).strip().upper() for t in (tickers or ()) if str(t).strip()}
+    raw_rows = _extract_table_rows(db, sb_table)
+    skipped = 0
+
+    meta = LOCAL_META.get(sb_table)
+    sync_map: Dict[str, str] = {}
+    pk_col = meta[1] if meta else ''
+    ticker_col = meta[2] if meta else None
+    if meta:
+        sync_map = _get_row_sync_map(db, meta[0], pk_col)
+
+    selected: List[Dict[str, Any]] = []
+    for row in raw_rows:
+        # Optional verified-only guard for reports
+        if sb_table == 'reports' and verified_only:
+            if str(row.get('status') or '') != 'valid' or str(row.get('extraction_status') or '') != 'auto_verified':
+                skipped += 1
+                continue
+
+        # Ticker filtering
+        row_sym = str(row.get(ticker_col or 'symbol') or '').upper() if (ticker_col or 'symbol' in row) else ''
+        if scope == 'selected_tickers':
+            if row_sym and row_sym not in ticker_set:
+                skipped += 1
+                continue
+            if not row_sym and ticker_set:
+                # Non-ticker reference table: include only if explicitly requested
+                skipped += 1
+                continue
+        elif scope == 'all_pending':
+            if meta and sync_map:
+                pk_val = str(row.get(pk_col))
+                st = sync_map.get(pk_val, 'synced')
+                if st not in ('pending', 'failed'):
+                    skipped += 1
+                    continue
+            elif not meta:
+                # Derived/price tables are only pushed on explicit full_resync / selected_tickers
+                skipped += 1
+                continue
+
+        selected.append(strip_tracking_cols(row, sb_table))
+    return selected, skipped
+
+
+def get_sync_status() -> Dict[str, Any]:
+    db = get_db()
+    url, key = _get_supabase_creds()
+    configured = bool(url and key)
+
+    per_table: Dict[str, Dict[str, int]] = {}
+    per_ticker: Dict[str, Dict[str, int]] = {}
+    total_pending = 0
+    total_failed = 0
+    total_synced = 0
+    latest_synced_at: Optional[str] = None
+
+    for tbl in TRACKED_TABLES:
+        if not _table_exists(db, tbl):
+            continue
+        cols = _table_cols(db, tbl)
+        if 'sync_status' not in cols:
+            continue
+        counts = {'pending': 0, 'failed': 0, 'synced': 0}
+        for r in db.execute(f'SELECT sync_status, COUNT(*) AS cnt FROM [{tbl}] GROUP BY sync_status').fetchall():
+            st = str(r['sync_status'] or 'synced')
+            if st in counts:
+                counts[st] = int(r['cnt'])
+        per_table[tbl] = counts
+        total_pending += counts['pending']
+        total_failed += counts['failed']
+        total_synced += counts['synced']
+
+        if 'last_synced_at' in cols:
+            mx = db.execute(f'SELECT MAX(last_synced_at) FROM [{tbl}]').fetchone()[0]
+            if mx and (latest_synced_at is None or str(mx) > latest_synced_at):
+                latest_synced_at = str(mx)
+
+        _, _, ticker_col = LOCAL_META[tbl]
+        if ticker_col:
+            rows = db.execute(
+                f"""
+                SELECT [{ticker_col}] AS sym, sync_status, COUNT(*) AS cnt
+                FROM [{tbl}]
+                WHERE sync_status IN ('pending', 'failed')
+                GROUP BY [{ticker_col}], sync_status
+                """
+            ).fetchall()
+            for r in rows:
+                sym = str(r['sym'] or '').upper()
+                if not sym:
+                    continue
+                entry = per_ticker.setdefault(sym, {'pending': 0, 'failed': 0})
+                st = str(r['sync_status'])
+                if st in entry:
+                    entry[st] += int(r['cnt'])
+
+    if _table_exists(db, 'sync_logs'):
+        mx_log = db.execute("SELECT MAX(synced_at) FROM sync_logs WHERE status = 'synced'").fetchone()[0]
+        if mx_log and (latest_synced_at is None or str(mx_log) > latest_synced_at):
+            latest_synced_at = str(mx_log)
+
+    return {
+        'configured': configured,
+        'total_pending': total_pending,
+        'total_failed': total_failed,
+        'total_synced': total_synced,
+        'latest_synced_at': latest_synced_at,
+        'per_table': per_table,
+        'per_ticker': per_ticker,
+        'available_tables': list(SYNCABLE_TABLES),
+    }
+
+
+def preview_sync(
+    *,
+    scope: str = 'all_pending',
+    tickers: Optional[Sequence[str]] = None,
+    tables: Optional[Sequence[str]] = None,
+    verified_only: bool = True,
+    conflict_mode: str = 'upsert',
+) -> Dict[str, Any]:
+    if scope not in ('all_pending', 'selected_tickers', 'full_resync'):
+        raise ValueError(f'Invalid scope: {scope}')
+    if conflict_mode not in ('upsert', 'skip'):
+        raise ValueError(f'Invalid conflict_mode: {conflict_mode}')
+
+    chosen_tables = validate_tables(tables)
+    db = get_db()
+    table_summaries: List[Dict[str, Any]] = []
+    total_insert = 0
+    total_update = 0
+    total_skip = 0
+
+    for sb_table in chosen_tables:
+        rows, skipped = _select_rows_for_sync(
+            db,
+            sb_table,
+            scope=scope,
+            tickers=tickers,
+            verified_only=verified_only,
+        )
+        # Partition locally into likely insert vs update using last_synced_at presence
+        meta = LOCAL_META.get(sb_table)
+        synced_pks: Set[str] = set()
+        if meta and 'last_synced_at' in _table_cols(db, meta[0]):
+            synced_pks = {
+                str(r[0])
+                for r in db.execute(
+                    f'SELECT [{meta[1]}] FROM [{meta[0]}] WHERE last_synced_at IS NOT NULL'
+                ).fetchall()
+            }
+        to_insert = 0
+        to_update = 0
+        if meta:
+            pk = meta[1]
+            for row in rows:
+                if str(row.get(pk)) in synced_pks:
+                    if conflict_mode == 'skip':
+                        skipped += 1
+                    else:
+                        to_update += 1
+                else:
+                    to_insert += 1
+        else:
+            to_update = len(rows)
+
+        table_summaries.append({
+            'table': sb_table,
+            'to_insert': to_insert,
+            'to_update': to_update,
+            'to_skip': skipped,
+            'total': to_insert + to_update,
+        })
+        total_insert += to_insert
+        total_update += to_update
+        total_skip += skipped
+
+    return {
+        'scope': scope,
+        'conflict_mode': conflict_mode,
+        'verified_only': verified_only,
+        'tables': table_summaries,
+        'total_to_insert': total_insert,
+        'total_to_update': total_update,
+        'total_to_skip': total_skip,
+    }
+
+
+def _log_sync_event(
+    db: sqlite3.Connection,
+    *,
+    ticker: Optional[str],
+    table_name: str,
+    action: str,
+    status: str,
+    message: str,
+    synced_at: str,
+) -> None:
+    db.execute(
+        """
+        INSERT INTO sync_logs (ticker, table_name, action, status, message, synced_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (ticker, table_name, action, status, message[:500], synced_at),
+    )
+
+
+def _post_batch_supabase(
+    url: str,
+    service_key: str,
+    sb_table: str,
+    batch: List[Dict[str, Any]],
+    conflict_mode: str,
+    client: httpx.Client,
+) -> Tuple[bool, str]:
+    conflict_cols = ptc.TABLE_CONFLICT_KEYS[sb_table]
+    resolution = 'merge-duplicates' if conflict_mode == 'upsert' else 'ignore-duplicates'
+    endpoint = f'{url}/rest/v1/{sb_table}?on_conflict={conflict_cols}'
+    headers = {
+        'apikey': service_key,
+        'Authorization': f'Bearer {service_key}',
+        'Content-Type': 'application/json',
+        'Prefer': f'resolution={resolution},return=minimal',
+    }
+    try:
+        resp = client.post(endpoint, headers=headers, json=batch, timeout=45.0)
+        if 200 <= resp.status_code < 300:
+            return True, ''
+        return False, f'HTTP {resp.status_code}: {resp.text[:240]}'
+    except Exception as exc:
+        return False, str(exc)[:240]
+
+
+def push_sync(
+    *,
+    scope: str = 'all_pending',
+    tickers: Optional[Sequence[str]] = None,
+    tables: Optional[Sequence[str]] = None,
+    verified_only: bool = True,
+    conflict_mode: str = 'upsert',
+    _poster: Optional[Callable[[str, List[Dict[str, Any]], str], Tuple[bool, str]]] = None,
+) -> Dict[str, Any]:
+    if scope not in ('all_pending', 'selected_tickers', 'full_resync'):
+        raise ValueError(f'Invalid scope: {scope}')
+    if conflict_mode not in ('upsert', 'skip'):
+        raise ValueError(f'Invalid conflict_mode: {conflict_mode}')
+
+    url, service_key = _get_supabase_creds()
+    if _poster is None and (not url or not service_key):
+        raise ValueError('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be configured on the backend (.env)')
+
+    chosen_tables = validate_tables(tables)
+    db = get_db()
+    now_iso = _utc_now()
+    total_synced = 0
+    total_skipped = 0
+    total_failed = 0
+    errors: List[Dict[str, Any]] = []
+    table_results: List[Dict[str, Any]] = []
+
+    def _send(sb_tbl: str, batch: List[Dict[str, Any]], http_client: Optional[httpx.Client]) -> Tuple[bool, str]:
+        if _poster is not None:
+            return _poster(sb_tbl, batch, conflict_mode)
+        assert http_client is not None
+        return _post_batch_supabase(url, service_key, sb_tbl, batch, conflict_mode, http_client)
+
+    ctx_client = httpx.Client() if _poster is None else None
+    try:
+        for sb_table in chosen_tables:
+            rows, skipped = _select_rows_for_sync(
+                db,
+                sb_table,
+                scope=scope,
+                tickers=tickers,
+                verified_only=verified_only,
+            )
+            total_skipped += skipped
+            meta = LOCAL_META.get(sb_table)
+            batch_size = ptc.TABLE_BATCH_SIZES.get(sb_table, 200)
+            t_synced = 0
+            t_failed = 0
+
+            for i in range(0, len(rows), batch_size):
+                batch = rows[i : i + batch_size]
+                ok, err_msg = _send(sb_table, batch, ctx_client)
+                if ok:
+                    t_synced += len(batch)
+                    if meta and 'sync_status' in _table_cols(db, meta[0]):
+                        pk_vals = [row.get(meta[1]) for row in batch if row.get(meta[1]) is not None]
+                        with transaction(db):
+                            for pv in pk_vals:
+                                db.execute(
+                                    f"UPDATE [{meta[0]}] SET sync_status = 'synced', last_synced_at = ? WHERE [{meta[1]}] = ?",
+                                    (now_iso, pv),
+                                )
+                            _log_sync_event(
+                                db,
+                                ticker=None,
+                                table_name=sb_table,
+                                action=conflict_mode,
+                                status='synced',
+                                message=f'Synced {len(batch)} rows',
+                                synced_at=now_iso,
+                            )
+                else:
+                    # Fallback to per-row sends so one bad row never crashes the whole batch
+                    for row in batch:
+                        r_ok, r_err = _send(sb_table, [row], ctx_client)
+                        row_sym = str(row.get(meta[2])) if (meta and meta[2] and row.get(meta[2])) else None
+                        if r_ok:
+                            t_synced += 1
+                            if meta and 'sync_status' in _table_cols(db, meta[0]):
+                                with transaction(db):
+                                    db.execute(
+                                        f"UPDATE [{meta[0]}] SET sync_status = 'synced', last_synced_at = ? WHERE [{meta[1]}] = ?",
+                                        (now_iso, row.get(meta[1])),
+                                    )
+                        else:
+                            t_failed += 1
+                            errors.append({
+                                'table': sb_table,
+                                'ticker': row_sym,
+                                'pk': str(row.get(meta[1])) if meta else None,
+                                'message': r_err or err_msg,
+                            })
+                            with transaction(db):
+                                if meta and 'sync_status' in _table_cols(db, meta[0]):
+                                    db.execute(
+                                        f"UPDATE [{meta[0]}] SET sync_status = 'failed' WHERE [{meta[1]}] = ?",
+                                        (row.get(meta[1]),),
+                                    )
+                                _log_sync_event(
+                                    db,
+                                    ticker=row_sym,
+                                    table_name=sb_table,
+                                    action=conflict_mode,
+                                    status='failed',
+                                    message=r_err or err_msg,
+                                    synced_at=now_iso,
+                                )
+
+            total_synced += t_synced
+            total_failed += t_failed
+            table_results.append({
+                'table': sb_table,
+                'synced': t_synced,
+                'skipped': skipped,
+                'failed': t_failed,
+            })
+    finally:
+        if ctx_client is not None:
+            ctx_client.close()
+
+    return {
+        'synced': total_synced,
+        'skipped': total_skipped,
+        'failed': total_failed,
+        'synced_at': now_iso,
+        'tables': table_results,
+        'errors': errors[:100],
+    }
+
+
+def get_sync_logs(
+    *,
+    limit: int = 100,
+    status: Optional[str] = None,
+    ticker: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    db = get_db()
+    if not _table_exists(db, 'sync_logs'):
+        return []
+    clauses: List[str] = []
+    params: List[Any] = []
+    if status in ('synced', 'failed', 'skipped'):
+        clauses.append('status = ?')
+        params.append(status)
+    if ticker and ticker.strip():
+        clauses.append('UPPER(ticker) = ?')
+        params.append(ticker.strip().upper())
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ''
+    lim = max(1, min(500, int(limit)))
+    params.append(lim)
+    rows = db.execute(
+        f'SELECT id, ticker, table_name, action, status, message, synced_at FROM sync_logs {where} ORDER BY id DESC LIMIT ?',
+        params,
+    ).fetchall()
+    return [dict(r) for r in rows]

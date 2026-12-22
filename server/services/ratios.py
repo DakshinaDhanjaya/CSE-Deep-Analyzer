@@ -474,6 +474,12 @@ def recompute_computed_ratios_for_symbol(symbol: str, db: Optional[sqlite3.Conne
     )
     with transaction(conn):
         conn.execute(_UPSERT_SQL, payload)
+        cols = {r[1] for r in conn.execute('PRAGMA table_info(computed_ratios)').fetchall()}
+        if 'sync_status' in cols:
+            conn.execute(
+                "UPDATE computed_ratios SET sync_status = 'pending', updated_at = ? WHERE symbol = ?",
+                (payload['computed_at'], canon),
+            )
     return payload
 
 
@@ -543,6 +549,12 @@ def recompute_all_computed_ratios(db: Optional[sqlite3.Connection] = None) -> Di
 
     with transaction(conn):
         conn.executemany(_UPSERT_SQL, payloads)
+        cols = {r[1] for r in conn.execute('PRAGMA table_info(computed_ratios)').fetchall()}
+        if 'sync_status' in cols and payloads:
+            conn.execute(
+                "UPDATE computed_ratios SET sync_status = 'pending', updated_at = ?",
+                (now_iso,),
+            )
 
     logger.info('Recomputed computed_ratios for %d companies at %s', len(payloads), now_iso)
     return {'count': len(payloads), 'computed_at': now_iso}

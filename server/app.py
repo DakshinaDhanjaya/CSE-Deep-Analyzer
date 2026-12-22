@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from .db.connection import close_db, get_db
 from .db.downloader import reset_stale_download_jobs
 from .db.ingestion import reset_stale_running_jobs
-from .routes import backtest, downloader, extraction_tier3, financials, ingestion, label_review, macro_regime, pipelines, portfolio, portfolio_optimizer, proxy, qualitative, screener, settings, signals, system
+from .routes import backtest, downloader, extraction_tier3, financials, ingestion, label_review, macro_regime, pipelines, portfolio, portfolio_optimizer, proxy, qualitative, screener, settings, signals, sync, system
 from .services.symbols import repair_orphan_symbols
 
 
@@ -75,6 +75,7 @@ def create_app(serve_static: bool = False) -> FastAPI:
     app.include_router(extraction_tier3.ai_keys_router)
     app.include_router(extraction_tier3.keys_router)
     app.include_router(qualitative.router)
+    app.include_router(sync.router)
 
     if serve_static or os.environ.get('CSE_SERVE_STATIC') == '1':
         dist_dir = Path.cwd() / 'dist'
