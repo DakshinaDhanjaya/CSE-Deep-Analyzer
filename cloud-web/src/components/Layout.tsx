@@ -24,6 +24,7 @@ import type { Company, SyncMetadata } from '../types.ts';
 import { useAuth } from '../lib/auth.tsx';
 import { fetchCompanies, fetchSyncMetadata } from '../lib/data.ts';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
+import FloatingScrollButtons from './FloatingScrollButtons.tsx';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', icon: Activity },
@@ -428,6 +429,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </footer>
+
+      <FloatingScrollButtons />
     </div>
   );
 }
