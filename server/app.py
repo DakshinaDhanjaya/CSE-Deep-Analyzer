@@ -61,6 +61,7 @@ def create_app(serve_static: bool = False) -> FastAPI:
     app.include_router(financials.router)
     app.include_router(ingestion.router)
     app.include_router(signals.router)
+    app.include_router(signals.announcements_router)
     app.include_router(screener.router)
     app.include_router(portfolio.router)
     app.include_router(portfolio_optimizer.router)

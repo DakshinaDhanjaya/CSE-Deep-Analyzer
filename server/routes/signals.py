@@ -1,5 +1,7 @@
-from fastapi import APIRouter
+from typing import List, Optional
+from fastapi import APIRouter, Body
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict
 from ..db.calibration import get_calibration
 from ..db.companies import get_company_by_symbol
 from ..db.pipelines import (
@@ -20,7 +22,7 @@ from ..db.scores import get_score_by_symbol
 from ..db.sector_benchmarks import get_sector_benchmark
 from ..db.settings import get_settings
 from ..models import CompanyRecord
-from ..services.announcements_sync import sync_and_classify_announcements
+from ..services.announcements_sync import sync_all_announcements, sync_and_classify_announcements
 from ..services.calibration import FIXED_RATING_CUTOFFS, apply_institutional_rating_gates, empty_distribution
 from ..services.cse_client import get_company_chart_data, get_company_info_summary
 from ..services.diagnostics import build_symbol_debug_report
@@ -35,6 +37,21 @@ from ..services.symbols import canonicalize_symbol
 from ..services.trader_radar import score_to_radar_dict
 
 router = APIRouter(prefix='/api/signals')
+announcements_router = APIRouter(prefix='/api/announcements')
+
+
+class SyncAnnouncementsPayload(BaseModel):
+    model_config = ConfigDict(extra='ignore')
+    limit_per_symbol: int = 15
+    symbols: Optional[List[str]] = None
+
+
+@announcements_router.post('/sync-all')
+async def announcements_sync_all(payload: Optional[SyncAnnouncementsPayload] = Body(default=None)):
+    limit = max(1, min(50, int((payload.limit_per_symbol if payload else 15) or 15)))
+    symbols = payload.symbols if payload else None
+    result = await sync_all_announcements(limit_per_symbol=limit, symbols=symbols)
+    return {'success': True, **result}
 
 
 @router.get('/debug')

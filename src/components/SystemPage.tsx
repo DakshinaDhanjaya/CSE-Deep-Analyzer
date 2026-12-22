@@ -523,6 +523,14 @@ export default function SystemPage() {
           <button
             type="button"
             disabled={busy !== null}
+            onClick={() => handleMaintenanceAction('sync_announcements', '/api/announcements/sync-all', 'Sync Announcements')}
+            className={`px-3 py-1.5 text-[11px] uppercase disabled:opacity-50 ${t.secondaryBtn}`}
+          >
+            {busy === 'sync_announcements' ? 'Syncing Announcements...' : 'Sync Announcements'}
+          </button>
+          <button
+            type="button"
+            disabled={busy !== null}
             onClick={() => handleMaintenanceAction('reevaluate', '/api/label-review/reevaluate', 'Re-evaluate Queue')}
             className={`px-3 py-1.5 text-[11px] uppercase disabled:opacity-50 ${t.secondaryBtn}`}
           >
