@@ -913,8 +913,35 @@ def build_job_detail(job_id: str) -> Optional[Dict[str, Any]]:
     if job is None:
         return None
     items = list_download_items(job_id)
+    # Live-join current extraction_status from reports by normalized pdf_path
+    # so Downloader always reflects AI Recovery / manual updates immediately.
+    live_ext_by_path: Dict[str, str] = {}
+    try:
+        db = get_db()
+        for r in db.execute(
+            "SELECT pdf_path, extraction_status FROM reports WHERE pdf_path IS NOT NULL AND TRIM(pdf_path) != ''"
+        ).fetchall():
+            if r[0] and r[1]:
+                norm_p = str(Path(r[0]).resolve()).lower()
+                # Prefer auto_verified over needs_review if dual-class rows share a PDF
+                prev = live_ext_by_path.get(norm_p)
+                if prev != 'auto_verified':
+                    live_ext_by_path[norm_p] = str(r[1])
+    except Exception:
+        pass
+
     by_company: Dict[str, Dict[str, Any]] = {}
+    serialized_items: List[Dict[str, Any]] = []
     for it in items:
+        d = it.model_dump()
+        if it.target_path:
+            try:
+                live_st = live_ext_by_path.get(str(Path(it.target_path).resolve()).lower())
+                if live_st:
+                    d['extraction_status'] = live_st
+            except Exception:
+                pass
+        serialized_items.append(d)
         comp = by_company.setdefault(
             it.symbol,
             {
@@ -940,7 +967,7 @@ def build_job_detail(job_id: str) -> Optional[Dict[str, Any]]:
     per_company = sorted(by_company.values(), key=lambda c: c['symbol'])
     return {
         'job': job.model_dump(),
-        'items': [i.model_dump() for i in items],
+        'items': serialized_items,
         'per_company': per_company,
     }
 

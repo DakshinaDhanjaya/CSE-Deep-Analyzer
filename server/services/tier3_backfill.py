@@ -992,3 +992,171 @@ def start_tier3_backfill_async(
     )
     t.start()
     return True
+
+
+_unlinked_lock = threading.Lock()
+_unlinked_status: Dict[str, Any] = {
+    'running': False,
+    'total': 0,
+    'processed': 0,
+    'auto_verified': 0,
+    'needs_review': 0,
+    'errors': 0,
+    'current_file': None,
+    'last_error': None,
+    'finished_at': None,
+    'job_id': None,
+}
+
+
+def get_extract_unlinked_status() -> Dict[str, Any]:
+    with _unlinked_lock:
+        return dict(_unlinked_status)
+
+
+def _run_extract_unlinked_worker(job_id: Optional[str] = None, limit: int = 1000) -> None:
+    from ..extraction.pipeline import extract_and_save_pdf
+    from ..db.prices import get_prices_by_symbol
+
+    try:
+        db = get_db()
+        comp_map = {c.symbol: c for c in list_companies()}
+        rep_rows = db.execute(
+            "SELECT symbol, fiscal_year, period, pdf_path, extraction_status, units_source FROM reports"
+        ).fetchall()
+        verified_keys = {
+            (str(r['symbol']), int(r['fiscal_year']), str(r['period']))
+            for r in rep_rows
+            if r['extraction_status'] == 'auto_verified' or (r['units_source'] or '').lower() == 'manual'
+        }
+        linked_paths = {
+            str(Path(r['pdf_path']).resolve()).lower()
+            for r in rep_rows
+            if r['pdf_path'] and str(r['pdf_path']).strip()
+        }
+
+        candidates: List[Dict[str, Any]] = []
+        if job_id:
+            rows = db.execute(
+                """
+                SELECT id AS item_id, symbol, fiscal_year, fiscal_period, report_type, target_path AS local_path
+                FROM download_items
+                WHERE job_id = ? AND status IN ('done', 'skipped')
+                  AND (extraction_status IS NULL OR TRIM(extraction_status) = '')
+                  AND target_path IS NOT NULL AND TRIM(target_path) != ''
+                """,
+                (job_id,),
+            ).fetchall()
+        else:
+            rows = db.execute(
+                """
+                SELECT NULL AS item_id, symbol, fiscal_year, fiscal_period, report_type, local_path
+                FROM downloaded_files
+                WHERE local_path IS NOT NULL AND TRIM(local_path) != ''
+                ORDER BY fiscal_year DESC
+                """
+            ).fetchall()
+
+        seen_paths: set[str] = set()
+        for r in rows:
+            lp = str(r['local_path'])
+            if not Path(lp).exists():
+                continue
+            np = str(Path(lp).resolve()).lower()
+            if np in seen_paths or (not job_id and np in linked_paths):
+                continue
+            seen_paths.add(np)
+            sym = str(r['symbol'])
+            fy = int(r['fiscal_year']) if r['fiscal_year'] is not None else None
+            per = 'Annual' if str(r['report_type']) == 'Annual' else (str(r['fiscal_period']) if r['fiscal_period'] else None)
+            if fy is not None and per is not None and (sym, fy, per) in verified_keys:
+                continue
+            candidates.append(
+                {
+                    'item_id': r['item_id'],
+                    'symbol': sym,
+                    'fiscal_year': fy,
+                    'period': per,
+                    'local_path': lp,
+                    'norm_path': np,
+                }
+            )
+            if len(candidates) >= limit:
+                break
+
+        with _unlinked_lock:
+            _unlinked_status['total'] = len(candidates)
+
+        for cand in candidates:
+            sym = cand['symbol']
+            lp = cand['local_path']
+            with _unlinked_lock:
+                _unlinked_status['current_file'] = f"{sym} {cand['fiscal_year'] or ''} {cand['period'] or ''}".strip()
+            comp = comp_map.get(sym)
+            if comp is None:
+                with _unlinked_lock:
+                    _unlinked_status['processed'] += 1
+                    _unlinked_status['errors'] += 1
+                continue
+            try:
+                prices = get_prices_by_symbol(sym, 120)
+                ext_res, _ = extract_and_save_pdf(
+                    lp,
+                    company=comp,
+                    prices=prices,
+                    fiscal_year_hint=cand['fiscal_year'],
+                    period_hint=cand['period'],
+                    recompute=False,
+                    gemini_fallback=False,
+                )
+                ext_st = ext_res.extraction_status
+                # Update matching download_items rows so Downloader reflects result immediately
+                if cand['item_id']:
+                    db.execute(
+                        'UPDATE download_items SET extraction_status = ? WHERE id = ?',
+                        (ext_st, cand['item_id']),
+                    )
+                    db.commit()
+                with _unlinked_lock:
+                    if ext_st == 'auto_verified':
+                        _unlinked_status['auto_verified'] += 1
+                    else:
+                        _unlinked_status['needs_review'] += 1
+            except Exception as exc:
+                with _unlinked_lock:
+                    _unlinked_status['errors'] += 1
+                    _unlinked_status['last_error'] = str(exc)[:200]
+            with _unlinked_lock:
+                _unlinked_status['processed'] += 1
+    finally:
+        with _unlinked_lock:
+            _unlinked_status['running'] = False
+            _unlinked_status['current_file'] = None
+            _unlinked_status['finished_at'] = _now_iso()
+
+
+def start_extract_unlinked_async(job_id: Optional[str] = None, limit: int = 1000) -> bool:
+    with _unlinked_lock:
+        if _unlinked_status['running']:
+            return False
+        _unlinked_status.update(
+            {
+                'running': True,
+                'total': 0,
+                'processed': 0,
+                'auto_verified': 0,
+                'needs_review': 0,
+                'errors': 0,
+                'current_file': None,
+                'last_error': None,
+                'finished_at': None,
+                'job_id': job_id,
+            }
+        )
+    t = threading.Thread(
+        target=_run_extract_unlinked_worker,
+        kwargs={'job_id': job_id, 'limit': limit},
+        daemon=True,
+    )
+    t.start()
+    return True

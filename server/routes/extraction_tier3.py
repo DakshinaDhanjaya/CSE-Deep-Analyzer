@@ -23,6 +23,8 @@ from ..services.tier3_backfill import (
     pause_tier3_backfill,
     resume_tier3_backfill,
     retry_single_report_tier3,
+    start_extract_unlinked_async,
+    get_extract_unlinked_status,
     start_tier3_backfill_async,
     stop_tier3_backfill,
 )
@@ -245,3 +247,20 @@ def resume_tier3():
 @router.post('/tier3-backfill/stop')
 def stop_tier3():
     return {'status': stop_tier3_backfill()}
+
+
+@router.get('/extract-unlinked/status')
+def extract_unlinked_status():
+    return get_extract_unlinked_status()
+
+
+@router.post('/extract-unlinked')
+def extract_unlinked(payload: Optional[Dict[str, Any]] = Body(default=None)):
+    data = payload or {}
+    job_id = str(data.get('job_id')).strip() if data.get('job_id') else None
+    limit = max(1, min(2000, int(data.get('limit') or 1000)))
+    started = start_extract_unlinked_async(job_id=job_id, limit=limit)
+    return {
+        'started': started,
+        'status': get_extract_unlinked_status(),
+    }

@@ -1252,12 +1252,49 @@ export default function ReportDownloaderPage() {
                 Export Copy to Folder
               </button>
             </div>
-            <a
-              href={`/api/downloader/jobs/${job.id}/export-zip`}
-              className={`px-3 py-1 ${t.primaryBtn} text-[10px] font-bold uppercase flex items-center gap-1.5`}
-            >
-              <Archive size={12} /> Download ZIP
-            </a>
+            <div className="flex items-center gap-2">
+              {activeJobDetail.job.mode === 'download_only' &&
+                activeJobDetail.items.some((it) => (it.status === 'done' || it.status === 'skipped') && !it.extraction_status) && (
+                  <button
+                    type="button"
+                    disabled={busy === 'extract-now'}
+                    onClick={async () => {
+                      setBusy('extract-now');
+                      try {
+                        const res = await fetch('/api/extraction/extract-unlinked', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ job_id: activeJobDetail.job.id, limit: 1000 }),
+                        });
+                        if (res.ok) {
+                          setNotice('Started deterministic rule-only extraction for this job. Refresh in a moment to see updated statuses.');
+                        } else {
+                          setError('Failed to start extraction for this job.');
+                        }
+                      } catch {
+                        setError('Network error starting extraction.');
+                      } finally {
+                        setBusy(null);
+                      }
+                    }}
+                    className={`px-3 py-1 rounded text-[10px] font-bold uppercase flex items-center gap-1 disabled:opacity-50 ${
+                      t.isDark
+                        ? 'bg-amber-500/20 border border-amber-500/40 text-amber-300 hover:bg-amber-500/30'
+                        : 'bg-amber-100 border border-amber-300 text-amber-800 hover:bg-amber-200'
+                    }`}
+                  >
+                    <FileCheck size={12} /> Extract Now (
+                    {activeJobDetail.items.filter((it) => (it.status === 'done' || it.status === 'skipped') && !it.extraction_status).length}
+                    )
+                  </button>
+                )}
+              <a
+                href={`/api/downloader/jobs/${job.id}/export-zip`}
+                className={`px-3 py-1 ${t.primaryBtn} text-[10px] font-bold uppercase flex items-center gap-1.5`}
+              >
+                <Archive size={12} /> Download ZIP
+              </a>
+            </div>
           </div>
 
           <div className={`border ${t.divider} rounded-lg max-h-52 overflow-y-auto`}>

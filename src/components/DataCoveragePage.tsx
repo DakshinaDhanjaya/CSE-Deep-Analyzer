@@ -109,6 +109,15 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
   const [verErrorCode, setVerErrorCode] = useState('');
   const [verReports, setVerReports] = useState<VerificationReportItem[]>([]);
   const [verTotal, setVerTotal] = useState(0);
+  const [unlinkedJob, setUnlinkedJob] = useState<{
+    running: boolean;
+    total: number;
+    processed: number;
+    auto_verified: number;
+    needs_review: number;
+    errors: number;
+    current_file: string | null;
+  } | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
 
   const [apiKeys, setApiKeys] = useState<ApiKeyPoolItem[]>([]);
@@ -191,6 +200,51 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
     } catch {
     }
   };
+
+  const handleExtractUnlinked = async () => {
+    try {
+      const res = await fetch('/api/extraction/extract-unlinked', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ limit: 1000 }),
+      });
+      if (res.ok) {
+        const d = await res.json();
+        if (d.status) setUnlinkedJob(d.status);
+      }
+    } catch {
+      // ignore network error
+    }
+  };
+
+  useEffect(() => {
+    fetch('/api/extraction/extract-unlinked/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) setUnlinkedJob(d);
+      })
+      .catch(() => null);
+  }, []);
+
+  useEffect(() => {
+    if (!unlinkedJob?.running) return;
+    const id = window.setInterval(async () => {
+      try {
+        const res = await fetch('/api/extraction/extract-unlinked/status');
+        if (res.ok) {
+          const d = await res.json();
+          setUnlinkedJob(d);
+          if (!d.running) {
+            fetchAiCenterData();
+            fetchVerReports();
+          }
+        }
+      } catch {
+        // ignore transient poll error
+      }
+    }, 2000);
+    return () => window.clearInterval(id);
+  }, [unlinkedJob?.running]);
 
   const handleRunTier3 = async () => {
     setTier3Triggering(true);
@@ -654,6 +708,24 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
                   {verSummary.reconciliation.unlinked_pdfs.toLocaleString()}
                 </strong>
               </span>
+              {(verSummary.reconciliation.unlinked_pdfs > 0 || unlinkedJob?.running) && (
+                <button
+                  type="button"
+                  onClick={handleExtractUnlinked}
+                  disabled={Boolean(unlinkedJob?.running)}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-bold uppercase text-[9px] transition-colors disabled:opacity-60 ${
+                    t.isDark
+                      ? 'bg-amber-500/20 border border-amber-500/40 text-amber-300 hover:bg-amber-500/30'
+                      : 'bg-amber-100 border border-amber-300 text-amber-800 hover:bg-amber-200'
+                  }`}
+                  title="Run deterministic rule-only extraction (zero LLM cost) on unlinked PDFs so they enter reports and AI Recovery"
+                >
+                  <RefreshCw size={10} className={unlinkedJob?.running ? 'animate-spin' : ''} />
+                  {unlinkedJob?.running
+                    ? `Extracting ${unlinkedJob.processed}/${unlinkedJob.total || '...'}...`
+                    : `Extract Unlinked (${verSummary.reconciliation.unlinked_pdfs.toLocaleString()})`}
+                </button>
+              )}
               <span>Dual-Class Sibling PDFs: <strong className={t.textHeading}>{verSummary.reconciliation.dual_class_sibling_rows.toLocaleString()}</strong></span>
             </div>
           )}

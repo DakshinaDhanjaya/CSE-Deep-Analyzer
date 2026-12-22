@@ -811,4 +811,25 @@ def verify_and_persist_tier3(
         period=period,
         pdf_path=pdf_path,
     )
+    # Keep download_items.extraction_status aligned with verified reports
+    try:
+        from ..db.connection import get_db
+        norm_pdf = str(Path(pdf_path).resolve()).lower()
+        db = get_db()
+        rows = db.execute(
+            "SELECT id, target_path FROM download_items WHERE target_path IS NOT NULL AND TRIM(target_path) != ''"
+        ).fetchall()
+        matched_ids = [
+            r['id'] for r in rows
+            if str(Path(r['target_path']).resolve()).lower() == norm_pdf
+        ]
+        if matched_ids:
+            for mid in matched_ids:
+                db.execute(
+                    "UPDATE download_items SET extraction_status = 'auto_verified' WHERE id = ?",
+                    (mid,),
+                )
+            db.commit()
+    except Exception:
+        pass
     return True, f'auto_verified({provider})', saved.id
