@@ -73,7 +73,7 @@ export default function FloatingScrollButtons({ scrollContainerRef }: FloatingSc
   };
 
   const btnCls =
-    'pointer-events-auto w-9 h-9 rounded-full flex items-center justify-center border border-white/15 bg-slate-900/70 hover:bg-slate-800/90 text-slate-200 hover:text-white backdrop-blur-xl shadow-lg transition-all duration-150 active:scale-95';
+    'pointer-events-auto glass-fab w-9 h-9 rounded-full flex items-center justify-center transition-all duration-150 active:scale-95';
 
   return (
     <div className="fixed bottom-5 right-5 z-40 flex flex-col gap-2 pointer-events-none">
