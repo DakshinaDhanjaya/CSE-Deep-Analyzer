@@ -217,7 +217,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               className="w-full glass-input pl-8 pr-3 py-1.5 text-xs"
             />
             {searchOpen && matches.length > 0 && (
-              <div className="absolute right-0 mt-1.5 w-72 sm:w-80 glass-popover rounded-xl overflow-hidden z-50">
+              <div className="fixed left-3 right-3 top-[58px] w-auto max-w-none max-h-[55vh] overflow-y-auto overscroll-contain sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-1.5 sm:w-80 md:w-96 sm:max-h-96 glass-popover rounded-xl z-50">
                 {matches.map((c) => (
                   <button
                     key={c.symbol}
@@ -227,11 +227,11 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                       setSearchQ('');
                       setSearchOpen(false);
                     }}
-                    className="w-full px-3 py-2 text-left hover:bg-white/10 flex items-center justify-between gap-2 border-b border-white/5 last:border-0"
+                    className="w-full px-3 py-2.5 sm:py-2 text-left hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-white/5 last:border-0"
                   >
-                    <div className="min-w-0">
-                      <div className="text-xs font-mono font-bold text-white">{c.symbol}</div>
-                      <div className="text-[11px] text-slate-300 truncate">{c.name}</div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-mono font-bold text-slate-900 dark:text-white truncate">{c.symbol}</div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate">{c.name}</div>
                     </div>
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 shrink-0 max-w-[110px] truncate">
                       {c.sector}
