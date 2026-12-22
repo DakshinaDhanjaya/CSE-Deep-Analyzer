@@ -7,11 +7,23 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <meta name="theme-color" content="#0b1220" />
   <title>CSE Deep Analyzer — Cloud Viewer</title>
+  <script>
+    try {
+      var t = localStorage.getItem('cse-theme');
+      var isDark = t !== 'light';
+      document.documentElement.classList.toggle('dark', isDark);
+      document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+      var g = localStorage.getItem('cse_liquid_glass');
+      var isGlass = g !== 'false';
+      document.documentElement.classList.toggle('liquid-glass', isGlass);
+      document.documentElement.setAttribute('data-glass', isGlass ? 'on' : 'off');
+    } catch (e) {}
+  </script>
   <meta name="description"
     content="Mobile-first Colombo Stock Exchange (CSE) research viewer powered by Supabase. Screener, financials, peer compare, macro optimizer, and Google-synced portfolio." />
 </head>
 
-<body class="bg-[#050914] text-slate-100 antialiased selection:bg-blue-500/30 selection:text-blue-200">
+<body class="antialiased selection:bg-blue-500/30 selection:text-blue-200">
   <div id="root"></div>
   <script type="module" src="/src/main.tsx"></script>
 </body>

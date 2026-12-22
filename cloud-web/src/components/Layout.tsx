@@ -1,19 +1,23 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fmtColomboDate } from '../lib/format';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
   BarChart3,
   BookOpen,
   Briefcase,
+  ChevronLeft,
   GitCompare,
   Layers,
   LogOut,
   Menu,
+  Moon,
   PieChart,
   Search,
   SlidersHorizontal,
+  Sparkles,
+  Sun,
   X,
 } from 'lucide-react';
 import type { Company, SyncMetadata } from '../types.ts';
@@ -30,9 +34,13 @@ const NAV_ITEMS = [
   { to: '/portfolio', label: 'Portfolio', icon: Briefcase },
 ];
 
+const THEME_KEY = 'cse-theme';
+const LIQUID_GLASS_KEY = 'cse_liquid_glass';
+
 export default function Layout({ children }: { children: React.ReactNode }) {
   const { user, profile, signInWithGoogle, signOut } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [syncMeta, setSyncMeta] = useState<SyncMetadata | null>(null);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [searchQ, setSearchQ] = useState('');
@@ -40,6 +48,62 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
+
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(THEME_KEY) !== 'light';
+    } catch {
+      return true;
+    }
+  });
+  const [isGlass, setIsGlass] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(LIQUID_GLASS_KEY) !== 'false';
+    } catch {
+      return true;
+    }
+  });
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('dark', isDark);
+    root.style.colorScheme = isDark ? 'dark' : 'light';
+    try {
+      window.localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
+    } catch {
+      // ignore storage errors
+    }
+  }, [isDark]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('liquid-glass', isGlass);
+    root.setAttribute('data-glass', isGlass ? 'on' : 'off');
+    try {
+      window.localStorage.setItem(LIQUID_GLASS_KEY, String(isGlass));
+    } catch {
+      // ignore storage errors
+    }
+  }, [isGlass]);
+
+  const handleGoBack = useCallback(() => {
+    if (window.history.length > 1) {
+      navigate(-1);
+    } else if (location.pathname !== '/') {
+      navigate('/');
+    }
+  }, [navigate, location.pathname]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleGoBack();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleGoBack]);
 
   useEffect(() => {
     void fetchSyncMetadata().then(setSyncMeta);
@@ -82,7 +146,26 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col">
       <header className="sticky top-0 z-40 glass-card border-x-0 border-t-0">
-        <div className="max-w-7xl mx-auto px-3 sm:px-5 h-14 flex items-center gap-3">
+        <div className="max-w-7xl mx-auto px-3 sm:px-5 h-14 flex items-center gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={handleGoBack}
+            aria-label="Go back (Alt+Left)"
+            title="Go back (Alt+Left)"
+            className={`relative inline-flex items-center gap-0.5 rounded-full px-2.5 sm:px-3 py-1.5 text-xs font-medium shrink-0 border transition-all duration-200 active:scale-[0.96] ${
+              isGlass
+                ? isDark
+                  ? 'bg-white/[0.08] hover:bg-white/[0.14] border-white/15 text-slate-100 backdrop-blur-xl'
+                  : 'bg-white/75 hover:bg-white/95 border-slate-300/80 text-slate-800 backdrop-blur-xl'
+                : isDark
+                  ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-100'
+                  : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800'
+            }`}
+          >
+            <ChevronLeft size={14} className="-ml-0.5" />
+            <span className="hidden sm:inline">Back</span>
+          </button>
+
           <Link to="/" className="flex items-center gap-2 shrink-0 font-bold tracking-tight text-sm sm:text-base text-white">
             <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-500 to-cyan-400 flex items-center justify-center shadow-lg">
               <BarChart3 size={15} className="text-slate-950" />
@@ -156,6 +239,41 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 ))}
               </div>
             )}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsGlass((prev) => !prev)}
+              aria-pressed={isGlass}
+              title={isGlass ? 'Disable Apple Liquid Glass UI' : 'Enable Apple Liquid Glass UI'}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-semibold border transition-all duration-200 whitespace-nowrap ${
+                isGlass
+                  ? isDark
+                    ? 'bg-sky-500/20 border-sky-400/40 text-sky-200 hover:bg-sky-500/30'
+                    : 'bg-sky-500/15 border-sky-500/35 text-sky-700 hover:bg-sky-500/25'
+                  : isDark
+                    ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                    : 'bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              <Sparkles size={13} className={isGlass ? (isDark ? 'text-sky-400' : 'text-sky-600') : ''} />
+              <span className="hidden sm:inline">{isGlass ? 'Glass: On' : 'Glass'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsDark((prev) => !prev)}
+              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+              className={`p-1.5 rounded-lg border transition-colors ${
+                isDark
+                  ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                  : 'bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              {isDark ? <Sun size={15} /> : <Moon size={15} />}
+            </button>
           </div>
 
           <div className="hidden sm:block relative shrink-0">
