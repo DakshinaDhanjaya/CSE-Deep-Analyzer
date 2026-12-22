@@ -1269,10 +1269,12 @@ export default function ReportDownloaderPage() {
                         if (res.ok) {
                           setNotice('Started deterministic rule-only extraction for this job. Refresh in a moment to see updated statuses.');
                         } else {
-                          setError('Failed to start extraction for this job.');
+                          const errBody = await res.json().catch(() => ({} as any));
+                          const detail = errBody?.detail || errBody?.error || res.statusText || 'Request failed';
+                          setError(`Failed to start extraction (HTTP ${res.status}): ${detail}`);
                         }
-                      } catch {
-                        setError('Network error starting extraction.');
+                      } catch (err: any) {
+                        setError(`Network error starting extraction: ${err?.message || 'unknown error'}`);
                       } finally {
                         setBusy(null);
                       }

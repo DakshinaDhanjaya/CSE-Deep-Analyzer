@@ -211,9 +211,13 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
       if (res.ok) {
         const d = await res.json();
         if (d.status) setUnlinkedJob(d.status);
+      } else {
+        const errBody = await res.json().catch(() => ({} as any));
+        const detail = errBody?.detail || errBody?.error || res.statusText || 'Request failed';
+        setError(`Extract Unlinked failed (HTTP ${res.status}): ${detail}`);
       }
-    } catch {
-      // ignore network error
+    } catch (err: any) {
+      setError(`Extract Unlinked network error: ${err?.message || 'unknown'}`);
     }
   };
 

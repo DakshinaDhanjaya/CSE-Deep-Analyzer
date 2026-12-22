@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Body, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
@@ -254,11 +254,16 @@ def extract_unlinked_status():
     return get_extract_unlinked_status()
 
 
+class ExtractUnlinkedPayload(BaseModel):
+    model_config = ConfigDict(extra='ignore')
+    job_id: Optional[str] = None
+    limit: int = 1000
+
+
 @router.post('/extract-unlinked')
-def extract_unlinked(payload: Optional[Dict[str, Any]] = Body(default=None)):
-    data = payload or {}
-    job_id = str(data.get('job_id')).strip() if data.get('job_id') else None
-    limit = max(1, min(2000, int(data.get('limit') or 1000)))
+def extract_unlinked(payload: Optional[ExtractUnlinkedPayload] = Body(default=None)):
+    job_id = str(payload.job_id).strip() if (payload and payload.job_id) else None
+    limit = max(1, min(2000, int((payload.limit if payload else None) or 1000)))
     started = start_extract_unlinked_async(job_id=job_id, limit=limit)
     return {
         'started': started,
