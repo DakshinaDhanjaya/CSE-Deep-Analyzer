@@ -303,7 +303,9 @@ def _compute_pipeline_reconciliation() -> Dict[str, int]:
     except Exception:
         pass
     linked_reports = int(db.execute('SELECT COUNT(*) FROM reports').fetchone()[0] or 0)
+    unique_report_pdfs = len(rep_paths) if tracked or 'rep_paths' in locals() else 0
     dual_class_siblings = 0
+    deduped_group_company = 0
     try:
         dual_class_siblings = int(
             db.execute(
@@ -319,14 +321,29 @@ def _compute_pipeline_reconciliation() -> Dict[str, int]:
             ).fetchone()[0]
             or 0
         )
+        deduped_group_company = int(
+            db.execute(
+                """
+                SELECT COALESCE(SUM(cnt - 1), 0) FROM (
+                    SELECT symbol, fiscal_year, period, COUNT(*) AS cnt
+                    FROM reports
+                    GROUP BY symbol, fiscal_year, period
+                    HAVING cnt > 1
+                )
+                """
+            ).fetchone()[0]
+            or 0
+        )
     except Exception:
         pass
     return {
         'disk_pdfs': disk_pdfs,
         'tracked_downloaded_files': tracked,
+        'unique_report_pdfs': unique_report_pdfs,
         'linked_reports': linked_reports,
         'unlinked_pdfs': unlinked,
         'dual_class_sibling_rows': dual_class_siblings,
+        'deduped_group_company_rows': deduped_group_company,
     }
 
 

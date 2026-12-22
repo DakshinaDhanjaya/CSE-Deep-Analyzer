@@ -1286,7 +1286,15 @@ export default function ReportDownloaderPage() {
                         {it.status}
                       </StatusBadge>
                     </td>
-                    <td className={`p-2 text-[10px] ${t.textMuted}`}>{it.extraction_status || '—'}</td>
+                    <td className={`p-2 text-[10px] ${t.textMuted}`}>
+                      {it.extraction_status ? (
+                        it.extraction_status
+                      ) : it.status === 'done' ? (
+                        <StatusBadge variant="amber">Not extracted</StatusBadge>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
                     <td className="p-2 text-[10px] truncate max-w-md">
                       {it.error ? (
                         <span className={t.isDark ? 'text-rose-400' : 'text-red-700'}>{it.error}</span>

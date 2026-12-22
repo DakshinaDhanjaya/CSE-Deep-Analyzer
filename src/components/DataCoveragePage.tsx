@@ -549,7 +549,12 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
         <div className={`${t.card} p-4 space-y-3`}>
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
             <span className={`font-bold uppercase ${t.textHeading}`}>
-              3-Tier PDF Verification Breakdown ({verSummary.total_reports.toLocaleString()} Reports)
+              3-Tier PDF Verification Breakdown ({verSummary.total_reports.toLocaleString()} Unique Periods)
+              {verSummary.reconciliation && verSummary.reconciliation.linked_reports > verSummary.total_reports && (
+                <span className={`ml-2 font-normal normal-case ${t.textMuted}`}>
+                  ({(verSummary.reconciliation.linked_reports - verSummary.total_reports).toLocaleString()} Company/Group dupes deduped from {verSummary.reconciliation.linked_reports.toLocaleString()} rows)
+                </span>
+              )}
             </span>
             <span className={t.textMuted}>
               {verSummary.goal_80_remaining > 0
@@ -643,8 +648,8 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
               <span>Disk PDFs: <strong className={t.textHeading}>{verSummary.reconciliation.disk_pdfs.toLocaleString()}</strong></span>
               <span>Tracked (downloaded_files): <strong className={t.textHeading}>{verSummary.reconciliation.tracked_downloaded_files.toLocaleString()}</strong></span>
               <span>Linked Reports: <strong className={t.textHeading}>{verSummary.reconciliation.linked_reports.toLocaleString()}</strong></span>
-              <span>
-                Unlinked PDFs:{' '}
+              <span title="PDFs on disk in downloaded_files not yet extracted into reports (run Download & Extract or deterministic extraction to queue for AI Recovery)">
+                Unlinked PDFs (not extracted):{' '}
                 <strong className={verSummary.reconciliation.unlinked_pdfs > 0 ? (t.isDark ? 'text-amber-400' : 'text-amber-700') : (t.isDark ? 'text-emerald-400' : 'text-emerald-700')}>
                   {verSummary.reconciliation.unlinked_pdfs.toLocaleString()}
                 </strong>
