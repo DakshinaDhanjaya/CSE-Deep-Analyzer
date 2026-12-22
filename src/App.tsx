@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Award,
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import BacktestPage from './components/BacktestPage.js';
 import CloudSyncModal, { type SyncStatusResponse } from './components/CloudSyncModal.js';
+import FloatingScrollButtons from './components/FloatingScrollButtons.js';
 import CompanyExplorer from './components/CompanyExplorer.js';
 import Dashboard from './components/Dashboard.js';
 import DataCoveragePage from './components/DataCoveragePage.js';
@@ -144,6 +145,7 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState<SyncStatusResponse | null>(null);
   const [quickSyncing, setQuickSyncing] = useState(false);
   const [syncToast, setSyncToast] = useState<string | null>(null);
+  const mainScrollRef = useRef<HTMLElement>(null);
 
   const fetchSyncStatus = useCallback(async () => {
     try {
@@ -531,7 +533,7 @@ export default function App() {
         </div>
       )}
 
-      <main className={`flex-1 overflow-y-auto min-w-0 app-scroll ${t.pageBg}`}>
+      <main ref={mainScrollRef} className={`flex-1 overflow-y-auto min-w-0 app-scroll ${t.pageBg}`}>
         <div className="max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-4 space-y-5 min-h-full flex flex-col">
           <div className="flex-1 space-y-5 min-w-0">
             {activeTab === 'dashboard' && (
@@ -582,6 +584,8 @@ export default function App() {
           </footer>
         </div>
       </main>
+
+      <FloatingScrollButtons scrollContainerRef={mainScrollRef} />
     </div>
   );
 }

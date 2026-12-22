@@ -74,6 +74,9 @@ export default function ReportDownloaderPage() {
 
   const [recentJobs, setRecentJobs] = useState<DownloadJobRecord[]>([]);
   const [activeJobDetail, setActiveJobDetail] = useState<DownloadJobDetail | null>(null);
+  const [progressExpanded, setProgressExpanded] = useState(true);
+  const [progressFilter, setProgressFilter] = useState<'all' | 'errors' | 'done'>('all');
+  const [progressSearch, setProgressSearch] = useState('');
   const [libraryTree, setLibraryTree] = useState<LibraryTreeResponse | null>(null);
   const [libraryExpanded, setLibraryExpanded] = useState(false);
   const [reorgPlan, setReorgPlan] = useState<ReorganizePlanResponse | null>(null);
@@ -1206,33 +1209,130 @@ export default function ReportDownloaderPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            {activeJobDetail.per_company.map((cp) => {
-              const cDone = cp.done + cp.skipped + cp.failed;
-              const cPct = cp.total > 0 ? Math.round((cDone / cp.total) * 100) : 0;
+          {/* Quick Jump Anchor Pills */}
+          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
+            <span className={t.textMuted}>Jump:</span>
+            {([
+              ['dl-section-progress', 'Progress'],
+              ['dl-section-files', 'Files'],
+              ['dl-section-logs', 'Logs'],
+              ['dl-section-library', 'PDF Library'],
+            ] as const).map(([targetId, label]) => (
+              <button
+                key={targetId}
+                type="button"
+                onClick={() =>
+                  document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                }
+                className={`px-2 py-0.5 rounded-full border transition-colors ${
+                  t.isDark
+                    ? 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-300'
+                    : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div id="dl-section-progress" className="space-y-2 scroll-mt-4">
+            {(() => {
+              const allCompanies = activeJobDetail.per_company;
+              const errCount = allCompanies.filter((cp) => cp.failed > 0).length;
+              const doneCount = allCompanies.filter((cp) => cp.failed === 0 && cp.pending === 0).length;
+              const q = progressSearch.trim().toLowerCase();
+              const filteredCompanies = allCompanies.filter((cp) => {
+                if (progressFilter === 'errors' && cp.failed === 0) return false;
+                if (progressFilter === 'done' && (cp.failed > 0 || cp.pending > 0)) return false;
+                if (q && !cp.symbol.toLowerCase().includes(q) && !(cp.company_name || '').toLowerCase().includes(q)) {
+                  return false;
+                }
+                return true;
+              });
               return (
-                <div key={cp.symbol} className={`${t.subCard} p-2 text-[10px] font-mono space-y-1`}>
-                  <div className="flex justify-between items-center">
-                    <span className={`font-bold ${t.textPrimary}`}>{cp.symbol}</span>
-                    <button
-                      onClick={() => handleOpenFolder(null, cp.symbol)}
-                      className={`${t.isDark ? 'text-blue-400' : 'text-blue-600'} hover:underline flex items-center gap-1`}
-                    >
-                      <FolderOpen size={10} /> Folder
-                    </button>
-                  </div>
-                  <div className={`w-full h-1.5 ${t.isDark ? 'bg-slate-800' : 'bg-slate-200'} rounded-full overflow-hidden`}>
-                    <div
-                      className={`h-full ${cp.failed > 0 ? 'bg-amber-500' : 'bg-emerald-500'}`}
-                      style={{ width: `${cPct}%` }}
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setProgressExpanded((v) => !v)}
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-bold uppercase ${t.secondaryBtn}`}
+                      >
+                        {progressExpanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+                        {progressExpanded ? 'Collapse' : 'Expand'} ({allCompanies.length})
+                      </button>
+                      {(
+                        [
+                          { id: 'all', label: `All (${allCompanies.length})` },
+                          { id: 'errors', label: `Errors Only (${errCount})` },
+                          { id: 'done', label: `Done (${doneCount})` },
+                        ] as const
+                      ).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setProgressFilter(f.id)}
+                          className={`px-2 py-1 rounded border font-bold uppercase transition-colors ${
+                            progressFilter === f.id
+                              ? f.id === 'errors'
+                                ? getBadgeClass('red', t.isDark)
+                                : t.tabActive
+                              : t.tabInactive
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="text"
+                      value={progressSearch}
+                      onChange={(e) => setProgressSearch(e.target.value)}
+                      placeholder="Filter ticker..."
+                      className={`${t.input} px-2 py-1 w-40 text-[10px]`}
                     />
                   </div>
-                  <div className={t.textMuted}>
-                    {cp.done} done · {cp.skipped} skip · {cp.failed} err / {cp.total}
-                  </div>
-                </div>
+                  {progressExpanded && (
+                    <div className="max-h-[420px] overflow-y-auto pr-1">
+                      {filteredCompanies.length === 0 ? (
+                        <div className={`text-center py-6 text-[11px] font-mono ${t.textMuted}`}>
+                          No companies match the current filter.
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                          {filteredCompanies.map((cp) => {
+                            const cDone = cp.done + cp.skipped + cp.failed;
+                            const cPct = cp.total > 0 ? Math.round((cDone / cp.total) * 100) : 0;
+                            return (
+                              <div key={cp.symbol} className={`${t.subCard} p-2 text-[10px] font-mono space-y-1`}>
+                                <div className="flex justify-between items-center">
+                                  <span className={`font-bold ${t.textPrimary}`}>{cp.symbol}</span>
+                                  <button
+                                    onClick={() => handleOpenFolder(null, cp.symbol)}
+                                    className={`${t.isDark ? 'text-blue-400' : 'text-blue-600'} hover:underline flex items-center gap-1`}
+                                  >
+                                    <FolderOpen size={10} /> Folder
+                                  </button>
+                                </div>
+                                <div className={`w-full h-1.5 ${t.isDark ? 'bg-slate-800' : 'bg-slate-200'} rounded-full overflow-hidden`}>
+                                  <div
+                                    className={`h-full ${cp.failed > 0 ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                                    style={{ width: `${cPct}%` }}
+                                  />
+                                </div>
+                                <div className={t.textMuted}>
+                                  {cp.done} done · {cp.skipped} skip · {cp.failed} err / {cp.total}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
               );
-            })}
+            })()}
           </div>
 
           <div className={`flex flex-wrap items-center justify-between gap-2 ${t.subCard} p-2.5 text-[11px] font-mono`}>
@@ -1299,7 +1399,7 @@ export default function ReportDownloaderPage() {
             </div>
           </div>
 
-          <div className={`border ${t.divider} rounded-lg max-h-52 overflow-y-auto`}>
+          <div id="dl-section-files" className={`border ${t.divider} rounded-lg max-h-52 overflow-y-auto scroll-mt-4`}>
             <table className="w-full text-left border-collapse text-[11px] font-mono">
               <thead className={`${t.tableHeader} sticky top-0 text-[10px] uppercase`}>
                 <tr>
@@ -1360,7 +1460,7 @@ export default function ReportDownloaderPage() {
             </table>
           </div>
 
-          <div className="bg-slate-950 text-slate-100 border border-slate-800 rounded-lg p-2.5 text-[10px] font-mono max-h-36 overflow-y-auto space-y-0.5">
+          <div id="dl-section-logs" className="bg-slate-950 text-slate-100 border border-slate-800 rounded-lg p-2.5 text-[10px] font-mono max-h-36 overflow-y-auto space-y-0.5 scroll-mt-4">
             {job.logs.map((line, i) => (
               <div key={i}>{line}</div>
             ))}
@@ -1368,7 +1468,7 @@ export default function ReportDownloaderPage() {
         </div>
       )}
 
-      <div className={`${t.card} overflow-hidden`}>
+      <div id="dl-section-library" className={`${t.card} overflow-hidden scroll-mt-4`}>
         <button
           onClick={() => setLibraryExpanded((v) => !v)}
           className={`w-full px-4 py-2.5 flex items-center justify-between text-left ${t.tableRowHover}`}
