@@ -813,9 +813,7 @@ def verify_and_persist_tier3(
     )
     # Keep download_items.extraction_status aligned with verified reports
     try:
-        from ..db.connection import get_db
         norm_pdf = str(Path(pdf_path).resolve()).lower()
-        db = get_db()
         rows = db.execute(
             "SELECT id, target_path FROM download_items WHERE target_path IS NOT NULL AND TRIM(target_path) != ''"
         ).fetchall()
