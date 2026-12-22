@@ -1,7 +1,17 @@
+from datetime import datetime, timezone
 from typing import List
 from ..models import AnnouncementRecord
 from ..services.symbols import canonicalize_symbol
 from .connection import get_db, transaction
+
+
+def _mark_pending(db, table_name: str, where_col: str, where_val: str) -> None:
+    cols = {r[1] for r in db.execute(f'PRAGMA table_info([{table_name}])').fetchall()}
+    if 'sync_status' in cols:
+        db.execute(
+            f"UPDATE [{table_name}] SET sync_status = 'pending', updated_at = ? WHERE [{where_col}] = ?",
+            (datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'), where_val),
+        )
 
 
 def list_announcements_by_symbol(symbol: str) -> List[AnnouncementRecord]:
@@ -35,4 +45,5 @@ def upsert_announcements_bulk(items: List[AnnouncementRecord]) -> int:
                     'raw_json': item.raw_json,
                 },
             )
+            _mark_pending(db, 'announcements', 'id', item.id)
     return len(items)

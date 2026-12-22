@@ -1,5 +1,6 @@
 import math
 import statistics
+from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional
 from ..models import ReportRecord
 from ..services.calibration import cap_rating_at, score_to_fixed_rating
@@ -170,6 +171,12 @@ def upsert_merged_fundamentals(rows: Iterable[Dict[str, Any]]) -> int:
                 """,
                 row,
             )
+            cols = {r[1] for r in db.execute('PRAGMA table_info(merged_fundamentals)').fetchall()}
+            if 'sync_status' in cols:
+                db.execute(
+                    "UPDATE merged_fundamentals SET sync_status = 'pending', updated_at = ? WHERE std_symbol = ?",
+                    (row.get('fetched_at') or datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'), row['std_symbol']),
+                )
             count += 1
     return count
 

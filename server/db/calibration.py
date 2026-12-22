@@ -4,6 +4,15 @@ from ..models import CalibrationCutoffs, CalibrationRecord
 from .connection import get_db, transaction
 
 
+def _mark_pending(db, table_name: str, where_col: str, where_val: int, now_iso: str) -> None:
+    cols = {r[1] for r in db.execute(f'PRAGMA table_info([{table_name}])').fetchall()}
+    if 'sync_status' in cols:
+        db.execute(
+            f"UPDATE [{table_name}] SET sync_status = 'pending', updated_at = ? WHERE [{where_col}] = ?",
+            (now_iso, where_val),
+        )
+
+
 def get_calibration() -> Optional[CalibrationRecord]:
     db = get_db()
     row = db.execute(
@@ -37,3 +46,4 @@ def save_calibration(record: CalibrationRecord) -> None:
                 record.computed_at,
             ),
         )
+        _mark_pending(db, 'calibration', 'id', 1, record.computed_at)

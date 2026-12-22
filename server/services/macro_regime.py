@@ -641,8 +641,15 @@ def _save_snapshot(conn: sqlite3.Connection, snap: Dict[str, Any]) -> Dict[str, 
             snap['created_at'],
         ),
     )
-    conn.commit()
     snap['id'] = int(cur.lastrowid) if cur.lastrowid else None
+    if snap['id'] is not None:
+        _mcols = {r[1] for r in conn.execute('PRAGMA table_info(macro_regime_snapshots)').fetchall()}
+        if 'sync_status' in _mcols:
+            conn.execute(
+                "UPDATE macro_regime_snapshots SET sync_status = 'pending', updated_at = ? WHERE id = ?",
+                (snap['created_at'], snap['id']),
+            )
+    conn.commit()
     return snap
 
 
@@ -783,6 +790,12 @@ def sync_scores_macro_impact(macro_snap: Optional[Dict[str, Any]] = None) -> int
                WHERE symbol = ?''',
             (impact_score, stance, drivers, adj_comp, adj_rating, base_comp, base_rat, sym),
         )
+        _scols = {r[1] for r in conn.execute('PRAGMA table_info(scores)').fetchall()}
+        if 'sync_status' in _scols:
+            conn.execute(
+                "UPDATE scores SET sync_status = 'pending', updated_at = ? WHERE symbol = ?",
+                (datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'), sym),
+            )
         updated += 1
     conn.commit()
     return updated

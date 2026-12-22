@@ -156,7 +156,7 @@ export default function HomePage() {
 
       <section className="glass-card rounded-2xl p-4 space-y-3">
         <div className="text-xs font-bold uppercase tracking-wider text-slate-200">Rating Distribution</div>
-        <div className="h-3 w-full rounded-full overflow-hidden flex bg-slate-800">
+        <div className="h-3 w-full rounded-full overflow-hidden flex bg-slate-200 dark:bg-slate-800">
           {RATING_ORDER.map((r) => {
             const pct = ((stats.counts[r] || 0) / stats.total) * 100;
             return pct > 0 ? <div key={r} className={RATING_BAR_COLORS[r]} style={{ width: `${pct}%` }} title={`${r}: ${stats.counts[r]}`} /> : null;

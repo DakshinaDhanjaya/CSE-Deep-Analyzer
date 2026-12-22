@@ -110,6 +110,12 @@ def save_official_indicator(
                 now_iso,
             ),
         )
+        _icols = {r[1] for r in conn.execute('PRAGMA table_info(macro_official_indicators)').fetchall()}
+        if 'sync_status' in _icols:
+            conn.execute(
+                "UPDATE macro_official_indicators SET sync_status = 'pending', updated_at = ? WHERE indicator_key = ?",
+                (now_iso.replace('+00:00', 'Z'), key),
+            )
     return {
         'key': key,
         'label': label,

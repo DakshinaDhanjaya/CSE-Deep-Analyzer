@@ -579,6 +579,12 @@ def scan_report_qualitative(
                 """,
                 (rid, clean, now_iso, prov_model, (err_msg or 'scan_failed')[:240]),
             )
+            _qcols = {r[1] for r in db.execute('PRAGMA table_info(report_qualitative_scans)').fetchall()}
+            if 'sync_status' in _qcols:
+                db.execute(
+                    "UPDATE report_qualitative_scans SET sync_status = 'pending', updated_at = ? WHERE report_id = ?",
+                    (now_iso, rid),
+                )
         log_system_error(
             source='qualitative_scan',
             stage='api_call',
@@ -624,5 +630,11 @@ def scan_report_qualitative(
                 grounded.summary_short,
             ),
         )
+        _qcols = {r[1] for r in db.execute('PRAGMA table_info(report_qualitative_scans)').fetchall()}
+        if 'sync_status' in _qcols:
+            db.execute(
+                "UPDATE report_qualitative_scans SET sync_status = 'pending', updated_at = ? WHERE report_id = ?",
+                (now_iso, rid),
+            )
     resolve_report_errors(rid, 'qualitative_scan')
     return get_qualitative_with_normalized_for_ticker(clean)

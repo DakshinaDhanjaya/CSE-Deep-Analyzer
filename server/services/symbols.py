@@ -164,6 +164,8 @@ def repair_orphan_symbols() -> Dict[str, int]:
                 ).fetchone()
                 if conflict is None:
                     db.execute('UPDATE reports SET symbol = ? WHERE id = ?', (canon, row['id']))
+                    if 'sync_status' in {r[1] for r in db.execute('PRAGMA table_info(reports)').fetchall()}:
+                        db.execute("UPDATE reports SET sync_status = 'pending' WHERE id = ?", (row['id'],))
                 else:
                     db.execute('DELETE FROM reports WHERE id = ?', (row['id'],))
                 stats['reportsUpdated'] += 1
@@ -198,6 +200,8 @@ def repair_orphan_symbols() -> Dict[str, int]:
             canon = canonicalize_symbol(row['symbol'], known)
             if canon != row['symbol']:
                 db.execute('UPDATE announcements SET symbol = ? WHERE id = ?', (canon, row['id']))
+                if 'sync_status' in {r[1] for r in db.execute('PRAGMA table_info(announcements)').fetchall()}:
+                    db.execute("UPDATE announcements SET sync_status = 'pending' WHERE id = ?", (row['id'],))
                 stats['announcementsUpdated'] += 1
 
         for row in db.execute('SELECT symbol FROM scores').fetchall():
@@ -210,5 +214,7 @@ def repair_orphan_symbols() -> Dict[str, int]:
             canon_sec = normalize_sector_name(row['sector'])
             if canon_sec != row['sector']:
                 db.execute('UPDATE companies SET sector = ? WHERE symbol = ?', (canon_sec, row['symbol']))
+                if 'sync_status' in {r[1] for r in db.execute('PRAGMA table_info(companies)').fetchall()}:
+                    db.execute("UPDATE companies SET sync_status = 'pending' WHERE symbol = ?", (row['symbol'],))
 
     return stats

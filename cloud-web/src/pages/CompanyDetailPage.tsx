@@ -257,7 +257,7 @@ export default function CompanyDetailPage() {
                     <div key={pk} className="glass-sub rounded-xl p-3 space-y-1">
                       <div className="text-[11px] uppercase text-slate-400 font-mono">{pk}</div>
                       <div className="text-xl font-mono font-bold text-white">{fmtNum(p?.score, 1)}</div>
-                      <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                      <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
                         <div className={`h-full ${(p?.score ?? 0) >= 65 ? 'bg-emerald-400' : (p?.score ?? 0) >= 45 ? 'bg-amber-400' : 'bg-rose-400'}`} style={{ width: `${Math.min(100, Math.max(0, p?.score ?? 0))}%` }} />
                       </div>
                       <div className="text-[10px] text-slate-400">Wt: {p?.effective_weight ?? 0}%</div>
@@ -350,7 +350,7 @@ export default function CompanyDetailPage() {
                 </div>
                 <div className="glass-sub rounded-xl p-3 space-y-2">
                   <div className="text-[10px] font-sans uppercase font-bold text-slate-400">Bollinger Band Position</div>
-                  <div className="relative h-2.5 rounded-full bg-slate-800">
+                  <div className="relative h-2.5 rounded-full bg-slate-200 dark:bg-slate-800">
                     <div className="absolute top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-sky-400 border border-white" style={{ left: `calc(${bbMarkerPct}% - 6px)` }} />
                   </div>
                   <div className="flex justify-between text-[10px] text-slate-300">

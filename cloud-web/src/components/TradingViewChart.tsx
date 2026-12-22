@@ -57,6 +57,19 @@ export default function TradingViewChart({
   const [preset, setPreset] = useState<TvStudyPreset>('core');
   const [expanded, setExpanded] = useState(false);
   const [widgetState, setWidgetState] = useState<'loading' | 'ready' | 'fallback'>('loading');
+  const [isDark, setIsDark] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : true,
+  );
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    const sync = () => setIsDark(root.classList.contains('dark'));
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, []);
 
   const tvSymbol = useMemo(() => resolveTradingViewSymbol(symbol, tvTicker), [symbol, tvTicker]);
   const externalUrl = useMemo(() => getTradingViewExternalUrl(symbol, tvTicker), [symbol, tvTicker]);
@@ -78,11 +91,11 @@ export default function TradingViewChart({
           symbol: tvSymbol,
           interval,
           timezone: 'Asia/Colombo',
-          theme: 'dark',
+          theme: isDark ? 'dark' : 'light',
           style: '1',
           locale: 'en',
-          backgroundColor: '#0b0f19',
-          gridColor: 'rgba(148, 163, 184, 0.08)',
+          backgroundColor: isDark ? '#0b0f19' : '#ffffff',
+          gridColor: isDark ? 'rgba(148, 163, 184, 0.08)' : 'rgba(15, 23, 42, 0.08)',
           enable_publishing: false,
           allow_symbol_change: true,
           hide_side_toolbar: false,
@@ -147,7 +160,7 @@ export default function TradingViewChart({
       script.removeEventListener('error', onError);
       if (chartRef.current) chartRef.current.innerHTML = '';
     };
-  }, [containerId, interval, mode, studiesPayload, tvSymbol]);
+  }, [containerId, interval, isDark, mode, studiesPayload, tvSymbol]);
 
   // Mount TradingView Technical Analysis Gauge embed
   useEffect(() => {
@@ -174,14 +187,14 @@ export default function TradingViewChart({
       showIntervalTabs: true,
       displayMode: 'single',
       locale: 'en',
-      colorTheme: 'dark',
+      colorTheme: isDark ? 'dark' : 'light',
     });
     wrapper.appendChild(script);
     host.appendChild(wrapper);
     return () => {
       host.innerHTML = '';
     };
-  }, [interval, mode, tvSymbol]);
+  }, [interval, isDark, mode, tvSymbol]);
 
   return (
     <section className="glass-card rounded-2xl p-4 space-y-3">
@@ -192,7 +205,7 @@ export default function TradingViewChart({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <div className="inline-flex rounded-xl bg-slate-900/70 border border-white/10 p-0.5 text-[11px]">
+          <div className="inline-flex rounded-xl bg-slate-100 border border-slate-200 dark:bg-slate-900/70 dark:border-white/10 p-0.5 text-[11px]">
             {([
               ['tv_chart', 'TV Chart'],
               ['tv_gauge', 'TA Gauge'],
@@ -269,25 +282,25 @@ export default function TradingViewChart({
       )}
 
       {mode === 'tv_chart' && (
-        <div className="relative rounded-xl overflow-hidden border border-white/10 bg-[#0b0f19]" style={{ height: heightPx }}>
+        <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0b0f19]" style={{ height: heightPx }}>
           <div id={containerId} ref={chartRef} className="w-full h-full" />
           {widgetState === 'loading' && (
-            <div className="absolute inset-0 flex items-center justify-center bg-[#0b0f19]/90 text-xs font-mono text-slate-300">
+            <div className="absolute inset-0 flex items-center justify-center bg-white/90 dark:bg-[#0b0f19]/90 text-xs font-mono text-slate-600 dark:text-slate-300">
               Loading TradingView chart for {tvSymbol}...
             </div>
           )}
           {widgetState === 'fallback' && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center bg-[#0b0f19]/95">
-              <AlertCircle size={20} className="text-amber-400" />
-              <div className="text-sm font-semibold text-white">TradingView embed unavailable for {tvSymbol}</div>
-              <p className="text-xs text-slate-400 max-w-md">
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center bg-white/95 dark:bg-[#0b0f19]/95">
+              <AlertCircle size={20} className="text-amber-500 dark:text-amber-400" />
+              <div className="text-sm font-semibold text-slate-900 dark:text-white">TradingView embed unavailable for {tvSymbol}</div>
+              <p className="text-xs text-slate-600 dark:text-slate-400 max-w-md">
                 The external TradingView widget script or symbol feed could not be loaded (network or ad-blocker). Switch to the synced DB Overlay Chart or open directly on TradingView.
               </p>
               <div className="flex flex-wrap gap-2 mt-1">
-                <button type="button" onClick={() => setMode('db_chart')} className="px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 text-xs font-bold">
+                <button type="button" onClick={() => setMode('db_chart')} className="px-3 py-1.5 rounded-lg bg-sky-500 text-white text-xs font-bold">
                   View DB Overlay Chart
                 </button>
-                <a href={externalUrl} target="_blank" rel="noopener noreferrer" className="px-3 py-1.5 rounded-lg bg-white/10 text-white text-xs font-semibold">
+                <a href={externalUrl} target="_blank" rel="noopener noreferrer" className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-800 dark:bg-white/10 dark:text-white text-xs font-semibold">
                   Open on TradingView ↗
                 </a>
               </div>
@@ -297,7 +310,7 @@ export default function TradingViewChart({
       )}
 
       {mode === 'tv_gauge' && (
-        <div className="rounded-xl overflow-hidden border border-white/10 bg-[#0b0f19] min-h-[430px] p-2">
+        <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0b0f19] min-h-[430px] p-2">
           <div ref={gaugeRef} className="w-full h-[430px]" />
         </div>
       )}

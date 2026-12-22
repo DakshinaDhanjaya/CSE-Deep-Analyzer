@@ -809,7 +809,7 @@ export default function ScreenerPage() {
                             <span className={`font-bold text-xs w-8 shrink-0 ${(it.composite ?? 0) >= 65 ? 'text-emerald-400' : (it.composite ?? 0) >= 45 ? 'text-white' : 'text-rose-400'}`}>
                               {fmtNum(it.composite, 1)}
                             </span>
-                            <div className="w-20 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                            <div className="w-20 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
                               <div
                                 className={`h-full rounded-full ${(it.composite ?? 0) >= 65 ? 'bg-emerald-500' : (it.composite ?? 0) >= 45 ? 'bg-sky-500' : 'bg-rose-500'}`}
                                 style={{ width: `${Math.min(100, Math.max(0, it.composite ?? 0))}%` }}
