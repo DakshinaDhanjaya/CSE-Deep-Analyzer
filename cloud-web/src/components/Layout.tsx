@@ -145,7 +145,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex flex-col">
-      <header className="sticky top-0 z-40 glass-card border-x-0 border-t-0">
+      <header className="sticky top-0 z-40 glass-header">
         <div className="max-w-7xl mx-auto px-3 sm:px-5 h-14 flex items-center gap-2 sm:gap-3">
           <button
             type="button"
@@ -216,7 +216,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               className="w-full glass-input pl-8 pr-3 py-1.5 text-xs"
             />
             {searchOpen && matches.length > 0 && (
-              <div className="absolute right-0 mt-1.5 w-72 sm:w-80 bg-[#0f172a]/95 backdrop-blur-xl border border-white/15 rounded-xl shadow-2xl overflow-hidden z-50">
+              <div className="absolute right-0 mt-1.5 w-72 sm:w-80 glass-popover rounded-xl overflow-hidden z-50">
                 {matches.map((c) => (
                   <button
                     key={c.symbol}
@@ -232,7 +232,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                       <div className="text-xs font-mono font-bold text-white">{c.symbol}</div>
                       <div className="text-[11px] text-slate-300 truncate">{c.name}</div>
                     </div>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 shrink-0 max-w-[110px] truncate">
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 shrink-0 max-w-[110px] truncate">
                       {c.sector}
                     </span>
                   </button>
@@ -296,7 +296,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   </span>
                 </button>
                 {menuOpen && (
-                  <div className="absolute right-0 mt-2 w-56 bg-[#0f172a]/95 backdrop-blur-xl border border-white/15 rounded-xl shadow-2xl p-2 z-50 text-xs space-y-1">
+                  <div className="absolute right-0 mt-2 w-56 glass-popover rounded-xl p-2 z-50 text-xs space-y-1">
                     <div className="px-2 py-1.5 border-b border-white/10">
                       <div className="font-semibold text-white truncate">{profile?.display_name || 'Google User'}</div>
                       <div className="text-[11px] text-slate-400 truncate">{profile?.email || user.email}</div>
@@ -345,11 +345,11 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           </button>
         </div>
 
-        <div className="border-t border-white/5 bg-slate-950/35">
-          <div className="max-w-7xl mx-auto px-3 sm:px-5 py-1 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-400">
+        <div className="border-t border-slate-200/80 bg-slate-100/70 dark:border-white/5 dark:bg-slate-950/35">
+          <div className="max-w-7xl mx-auto px-3 sm:px-5 py-1 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-600 dark:text-slate-400">
             <span>
-              Synced: <strong className="text-slate-200">{syncedDate}</strong> · Prices as of:{' '}
-              <strong className="text-slate-200">{priceDate}</strong>
+              Synced: <strong className="text-slate-900 dark:text-slate-200">{syncedDate}</strong> · Prices as of:{' '}
+              <strong className="text-slate-900 dark:text-slate-200">{priceDate}</strong>
             </span>
             {!isSupabaseConfigured && (
               <span className="text-amber-300">Configure VITE_SUPABASE_URL &amp; VITE_SUPABASE_ANON_KEY to load live data</span>
@@ -358,7 +358,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         </div>
 
         {mobileOpen && (
-          <div className="lg:hidden border-t border-white/10 bg-[#0b1224]/95 px-3 py-3 space-y-1">
+          <div className="lg:hidden border-t border-slate-200 dark:border-white/10 glass-popover px-3 py-3 space-y-1">
             {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
               <NavLink
                 key={to}
@@ -412,9 +412,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         {children}
       </main>
 
-      <footer className="border-t border-white/10 bg-slate-950/50 mt-8">
+      <footer className="border-t border-slate-200 bg-white/80 dark:border-white/10 dark:bg-slate-950/50 mt-8">
         <div className="max-w-7xl mx-auto px-3 sm:px-5 py-4 space-y-3">
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200 flex items-start gap-2">
+          <div className="rounded-xl border border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200 px-3 py-2 text-[11px] flex items-start gap-2">
             <AlertTriangle size={14} className="shrink-0 mt-0.5" />
             <span>
               Educational research tool only — not licensed investment advice. Data is synced periodically from local verified CSE filings and may be delayed.

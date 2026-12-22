@@ -169,7 +169,7 @@ export default function ComparePage() {
           <div className="relative flex-1 min-w-[200px] max-w-xs">
             <input type="text" value={addInput} onChange={(e) => setAddInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && suggestions[0]) addSymbol(suggestions[0].symbol); }} placeholder="Add stock (e.g. COMB.N0000)..." className="w-full glass-input px-3 py-1.5 text-xs" />
             {suggestions.length > 0 && (
-              <div className="absolute left-0 mt-1 w-full bg-[#0f172a]/95 border border-white/15 rounded-xl shadow-2xl z-30 overflow-hidden">
+              <div className="absolute left-0 mt-1 w-full glass-popover rounded-xl z-30 overflow-hidden">
                 {suggestions.map((sg) => (
                   <button key={sg.symbol} type="button" onClick={() => addSymbol(sg.symbol)} className="w-full px-3 py-2 text-left text-xs hover:bg-white/10 flex justify-between items-center">
                     <span className="font-mono font-bold text-white">{sg.symbol}</span>
@@ -193,7 +193,7 @@ export default function ComparePage() {
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-white/10 text-left">
-                <th className="p-3 sticky left-0 bg-[#0b1224]/95 min-w-[155px] text-slate-400">Metric</th>
+                <th className="p-3 sticky left-0 bg-slate-100 dark:bg-[#0b1224]/95 min-w-[155px] text-slate-600 dark:text-slate-400">Metric</th>
                 {cols.map((c) => {
                   const rep = latestReportMap.get(c.symbol);
                   return (
@@ -217,7 +217,7 @@ export default function ComparePage() {
                 const best = mr.dir === 'high' && validNums.length > 1 ? Math.max(...validNums) : mr.dir === 'low' && validNums.length > 1 ? Math.min(...validNums) : null;
                 return (
                   <tr key={mr.label} className="border-b border-white/5">
-                    <td className="p-2.5 sticky left-0 bg-[#0b1224]/95 text-slate-300 font-medium">{mr.label}</td>
+                    <td className="p-2.5 sticky left-0 bg-white dark:bg-[#0b1224]/95 text-slate-700 dark:text-slate-300 font-medium">{mr.label}</td>
                     {cols.map((c, idx) => {
                       const v = vals[idx];
                       const isBest = best !== null && v === best;

@@ -413,7 +413,7 @@ export default function ScreenerPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl bg-slate-900/70 border border-white/10 p-0.5 text-[11px]">
+          <div className="inline-flex rounded-xl bg-slate-100 border border-slate-200 dark:bg-slate-900/70 dark:border-white/10 p-0.5 text-[11px]">
             {([
               ['actionable', 'Actionable First'],
               ['composite', 'Score Only'],
@@ -433,7 +433,7 @@ export default function ScreenerPage() {
               </button>
             ))}
           </div>
-          <div className="inline-flex rounded-xl bg-slate-900/70 border border-white/10 p-0.5 text-[11px]">
+          <div className="inline-flex rounded-xl bg-slate-100 border border-slate-200 dark:bg-slate-900/70 dark:border-white/10 p-0.5 text-[11px]">
             {([
               ['overview', 'Overview'],
               ['fundamentals', 'Fundamentals'],
@@ -970,7 +970,7 @@ export default function ScreenerPage() {
                   </tr>
 
                   {isOpen && (
-                    <tr className="bg-slate-950/60 border-b border-sky-500/20">
+                    <tr className="bg-slate-50 dark:bg-slate-950/60 border-b border-sky-200 dark:border-sky-500/20">
                       <td colSpan={20} className="p-4">
                         <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
                           <div className="glass-sub rounded-xl p-3 space-y-2">

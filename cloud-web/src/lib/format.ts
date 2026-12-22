@@ -95,86 +95,86 @@ export function fmtColomboDateTime(raw: string | null | undefined): string {
 export function ratingBadgeClass(rating: string | null | undefined): string {
   switch (rating) {
     case 'Strong Buy':
-      return 'bg-emerald-600/90 text-white border-emerald-400/40';
+      return 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-600/90 dark:border-emerald-400/40';
     case 'Buy':
-      return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35';
+      return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35';
     case 'Hold':
-      return 'bg-amber-500/15 text-amber-300 border-amber-500/35';
+      return 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/35';
     case 'Sell':
-      return 'bg-rose-500/15 text-rose-300 border-rose-500/35';
+      return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/35';
     case 'Strong Sell':
-      return 'bg-rose-600/90 text-white border-rose-400/40';
+      return 'bg-rose-600 text-white border-rose-600 dark:bg-rose-600/90 dark:border-rose-400/40';
     default:
-      return 'bg-slate-700/40 text-slate-300 border-slate-600/50';
+      return 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-700/40 dark:text-slate-300 dark:border-slate-600/50';
   }
 }
 
 export function actionBadgeClass(status: string | null | undefined): string {
   switch (status) {
     case 'BUY NOW (Aligned)':
-      return 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40';
+      return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-400/40';
     case 'ACCUMULATE (Value Dip)':
-      return 'bg-sky-500/20 text-sky-300 border-sky-400/40';
+      return 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/20 dark:text-sky-300 dark:border-sky-400/40';
     case 'WAIT FOR BREAKOUT':
-      return 'bg-amber-500/20 text-amber-300 border-amber-400/40';
+      return 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-400/40';
     case 'TRADER MOMENTUM':
-      return 'bg-purple-500/20 text-purple-300 border-purple-400/40';
+      return 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-500/20 dark:text-purple-300 dark:border-purple-400/40';
     case 'AVOID / EXIT':
-      return 'bg-rose-500/20 text-rose-300 border-rose-400/40';
+      return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-400/40';
     default:
-      return 'bg-slate-700/40 text-slate-300 border-slate-600/40';
+      return 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-700/40 dark:text-slate-300 dark:border-slate-600/40';
   }
 }
 
 export function safetyBadgeClass(tier: string | null | undefined): string {
   switch (tier) {
     case 'Safe':
-      return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+      return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30';
     case 'Moderate':
-      return 'bg-sky-500/15 text-sky-300 border-sky-500/30';
+      return 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30';
     case 'Caution':
-      return 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+      return 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30';
     case 'High Risk':
-      return 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+      return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30';
     default:
-      return 'bg-slate-700/30 text-slate-400 border-slate-600/40';
+      return 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-700/30 dark:text-slate-400 dark:border-slate-600/40';
   }
 }
 
 export function techBadgeClass(sig: string | null | undefined): string {
-  if (!sig) return 'bg-slate-700/30 text-slate-400 border-slate-600/40';
-  if (sig.includes('Strong Bullish')) return 'bg-emerald-500/25 text-emerald-200 border-emerald-400/40';
-  if (sig.includes('Bullish')) return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
-  if (sig.includes('Strong Bearish')) return 'bg-rose-500/25 text-rose-200 border-rose-400/40';
-  if (sig.includes('Bearish')) return 'bg-rose-500/15 text-rose-300 border-rose-500/30';
-  return 'bg-slate-700/40 text-slate-300 border-slate-600/40';
+  if (!sig) return 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-700/30 dark:text-slate-400 dark:border-slate-600/40';
+  if (sig.includes('Strong Bullish')) return 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-500/25 dark:text-emerald-200 dark:border-emerald-400/40';
+  if (sig.includes('Bullish')) return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30';
+  if (sig.includes('Strong Bearish')) return 'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-500/25 dark:text-rose-200 dark:border-rose-400/40';
+  if (sig.includes('Bearish')) return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30';
+  return 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-700/40 dark:text-slate-300 dark:border-slate-600/40';
 }
 
 export function qualRiskBadgeClass(level: string | null | undefined): string {
   switch ((level || '').toLowerCase()) {
     case 'clean':
-      return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+      return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30';
     case 'watch':
     case 'medium':
-      return 'bg-amber-500/20 text-amber-300 border-amber-400/40';
+      return 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-400/40';
     case 'high':
     case 'red_flag':
-      return 'bg-rose-500/20 text-rose-300 border-rose-400/40';
+      return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-400/40';
     default:
-      return 'bg-slate-700/30 text-slate-400 border-slate-600/40';
+      return 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-700/30 dark:text-slate-400 dark:border-slate-600/40';
   }
 }
 
 export function verificationBadgeInfo(method: string): { label: string; cls: string } {
   switch (method) {
     case 'manual':
-      return { label: 'Manual Verified', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/35' };
+      return { label: 'Manual Verified', cls: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/35' };
     case 'ai_verified':
-      return { label: 'AI-Verified (5-Gate)', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35' };
+      return { label: 'AI-Verified (5-Gate)', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35' };
     case 'pdfplumber':
-      return { label: 'PDFPlumber Verified', cls: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35' };
+      return { label: 'PDFPlumber Verified', cls: 'bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-500/15 dark:text-cyan-300 dark:border-cyan-500/35' };
     default:
-      return { label: 'Rule Verified', cls: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/35' };
+      return { label: 'Rule Verified', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/35' };
   }
 }
 
