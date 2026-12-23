@@ -145,9 +145,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const priceDate = syncMeta?.latest_price_date || '—';
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <header className="sticky top-0 z-40 glass-header">
-        <div className="max-w-7xl mx-auto px-3 sm:px-5 h-14 flex items-center gap-2 sm:gap-3">
+    <div className="min-h-screen max-w-full overflow-x-clip flex flex-col">
+      <header className="sticky top-0 z-40 max-w-full overflow-x-clip glass-header">
+        <div className="max-w-7xl mx-auto px-3 sm:px-5 h-14 flex items-center gap-2 sm:gap-3 min-w-0">
           <button
             type="button"
             onClick={handleGoBack}
@@ -195,7 +195,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             <NavLink
               to="/methodology"
               className={({ isActive }) =>
-                `px-2 xl:px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors inline-flex items-center gap-1 ${
+                `hidden xl:inline-flex shrink-0 px-2 xl:px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors items-center gap-1 ${
                   isActive
                     ? 'bg-blue-100 text-blue-800 border border-blue-300 dark:bg-blue-500/20 dark:text-sky-300 dark:border-sky-400/30'
                     : 'text-slate-700 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/5 border border-transparent'
@@ -207,7 +207,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             </NavLink>
           </nav>
 
-          <div ref={searchRef} className="relative flex-1 min-w-[140px] max-w-[220px] xl:max-w-xs ml-auto">
+          <div ref={searchRef} className="relative flex-1 min-w-0 max-w-[220px] xl:max-w-xs ml-auto">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
               type="text"
