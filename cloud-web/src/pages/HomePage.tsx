@@ -63,15 +63,15 @@ export default function HomePage() {
     return { counts, total, topPicks, rsLeaders, gcCount, volCount, osCount, accumCount, topSectors };
   }, [items]);
 
-  if (loading) return <div className="glass-card rounded-2xl p-8 text-center text-sm text-slate-400">Loading market snapshot...</div>;
+  if (loading) return <div className="glass-card rounded-2xl p-8 text-center text-sm text-slate-600 dark:text-slate-400">Loading market snapshot...</div>;
 
   return (
     <div className="space-y-5">
       <section className="glass-card rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1.5">
-          <div className="text-[11px] font-mono uppercase tracking-wider text-sky-400">Colombo Stock Exchange</div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Market Overview</h1>
-          <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
+          <div className="text-[11px] font-mono uppercase tracking-wider text-sky-700 dark:text-sky-400">Colombo Stock Exchange</div>
+          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Market Overview</h1>
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-2xl">
             Verified quantitative scores, Trader Radar signals, trade setups, qualitative report scans, and macro-aware portfolio tools.
           </p>
         </div>
@@ -79,25 +79,25 @@ export default function HomePage() {
           <Link to="/recommendations" className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5">
             Open Screener <ArrowRight size={14} />
           </Link>
-          <Link to="/compare" className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs font-semibold">Compare Stocks</Link>
-          <Link to="/optimizer" className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs font-semibold">Optimizer</Link>
+          <Link to="/compare" className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 dark:bg-white/10 dark:hover:bg-white/15 dark:border-white/15 dark:text-white text-xs font-semibold">Compare Stocks</Link>
+          <Link to="/optimizer" className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 dark:bg-white/10 dark:hover:bg-white/15 dark:border-white/15 dark:text-white text-xs font-semibold">Optimizer</Link>
         </div>
       </section>
 
       {macro && (
-        <section className="glass-card rounded-2xl p-4 border-l-4 border-l-sky-400 space-y-3">
+        <section className="glass-card rounded-2xl p-4 border-l-4 border-l-sky-500 dark:border-l-sky-400 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-sky-300">Macro Regime: {macro.regime_label}</span>
-            <span className="text-xs font-mono text-slate-300">
-              Score: <strong className="text-white">{fmtNum(macro.overall_macro_score, 1)}</strong> · Vol Mult: {fmtNum(macro.volatility_multiplier, 2)}x · {macro.as_of_date}
+            <span className="text-xs font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">Macro Regime: {macro.regime_label}</span>
+            <span className="text-xs font-mono text-slate-600 dark:text-slate-300">
+              Score: <strong className={macro.overall_macro_score != null && macro.overall_macro_score < 0 ? 'text-rose-700 dark:text-rose-400' : 'text-slate-900 dark:text-white'}>{fmtSigned(macro.overall_macro_score, 1)}</strong> · Vol Mult: {fmtNum(macro.volatility_multiplier, 2)}x · {macro.as_of_date}
             </span>
           </div>
-          <p className="text-xs text-slate-300 leading-relaxed">{macro.summary}</p>
+          <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">{macro.summary}</p>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 text-[11px]">
             {(macro.factors_json || []).slice(0, 5).map((f) => (
               <div key={f.key} className="glass-sub rounded-xl p-2">
-                <div className="text-[10px] text-slate-400 truncate">{f.short_label || f.label}</div>
-                <div className={`font-mono font-bold ${f.score > 0 ? 'text-emerald-400' : f.score < 0 ? 'text-rose-400' : 'text-slate-200'}`}>
+                <div className="text-[10px] text-slate-600 dark:text-slate-400 truncate">{f.short_label || f.label}</div>
+                <div className={`font-mono font-bold ${f.score > 0 ? 'text-emerald-700 dark:text-emerald-400' : f.score < 0 ? 'text-rose-700 dark:text-rose-400' : 'text-slate-800 dark:text-slate-200'}`}>
                   {fmtSigned(f.score, 2)} {f.trend ? `· ${f.trend}` : ''}
                 </div>
               </div>
@@ -106,7 +106,7 @@ export default function HomePage() {
           {(macro.catalysts_json || []).length > 0 && (
             <div className="flex flex-wrap gap-1.5 text-[10px]">
               {macro.catalysts_json.slice(0, 4).map((c, i) => (
-                <span key={i} className="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-200">{c}</span>
+                <span key={i} className="px-2 py-0.5 rounded-full bg-emerald-100/90 border border-emerald-300/80 text-emerald-900 dark:bg-emerald-500/10 dark:border-emerald-500/25 dark:text-emerald-200">{c}</span>
               ))}
             </div>
           )}
@@ -140,7 +140,7 @@ export default function HomePage() {
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
           <span className="font-semibold text-slate-600 dark:text-slate-400">RS Leaders:</span>
           {stats.rsLeaders.map((r) => (
-            <Link key={r.symbol} to={`/company/${encodeURIComponent(r.symbol)}`} className="px-2 py-0.5 rounded-full bg-emerald-100/90 border border-emerald-300/80 text-emerald-900 hover:bg-emerald-200/80 dark:bg-emerald-500/15 dark:border-emerald-500/30 dark:text-emerald-200 dark:hover:bg-emerald-500/25">
+            <Link key={r.symbol} to={`/company/${encodeURIComponent(r.symbol)}`} className="px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-900 hover:bg-emerald-200/80 dark:bg-emerald-500/15 dark:border-emerald-500/30 dark:text-emerald-200 dark:hover:bg-emerald-500/25">
               {r.symbol} ({r.rs_rating})
             </Link>
           ))}
