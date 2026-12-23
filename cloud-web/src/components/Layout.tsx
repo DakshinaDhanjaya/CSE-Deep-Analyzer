@@ -175,26 +175,39 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             <span className="sm:hidden">CSE</span>
           </Link>
 
-          <nav className="hidden lg:flex items-center gap-1 ml-2">
+          <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 ml-1 xl:ml-2 shrink-0">
             {NAV_ITEMS.map(({ to, label }) => (
               <NavLink
                 key={to}
                 to={to}
                 end={to === '/'}
                 className={({ isActive }) =>
-                  `px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+                  `px-2 xl:px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
                     isActive
-                      ? 'bg-blue-500/20 text-sky-300 border border-sky-400/30'
-                      : 'text-slate-300 hover:text-white hover:bg-white/5 border border-transparent'
+                      ? 'bg-blue-100 text-blue-800 border border-blue-300 dark:bg-blue-500/20 dark:text-sky-300 dark:border-sky-400/30'
+                      : 'text-slate-700 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/5 border border-transparent'
                   }`
                 }
               >
                 {label}
               </NavLink>
             ))}
+            <NavLink
+              to="/methodology"
+              className={({ isActive }) =>
+                `px-2 xl:px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors inline-flex items-center gap-1 ${
+                  isActive
+                    ? 'bg-blue-100 text-blue-800 border border-blue-300 dark:bg-blue-500/20 dark:text-sky-300 dark:border-sky-400/30'
+                    : 'text-slate-700 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/5 border border-transparent'
+                }`
+              }
+            >
+              <BookOpen size={13} className="shrink-0" />
+              <span>Methodology &amp; Glossary</span>
+            </NavLink>
           </nav>
 
-          <div ref={searchRef} className="relative flex-1 max-w-xs ml-auto">
+          <div ref={searchRef} className="relative flex-1 min-w-[140px] max-w-[220px] xl:max-w-xs ml-auto">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
               type="text"
