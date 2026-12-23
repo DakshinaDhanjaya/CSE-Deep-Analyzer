@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BookOpen, CheckCircle, RefreshCw, Save } from 'lucide-react';
+import { BookOpen, CheckCircle, Cloud, ExternalLink, RefreshCw, Save, ShieldCheck } from 'lucide-react';
 import type { AppSettings, CalibrationRecord, Rating } from '../types.js';
 import DisclaimerBanner from './DisclaimerBanner.js';
 import MethodologyRulebook from './MethodologyRulebook.js';
@@ -490,6 +490,88 @@ export default function MethodologyPage() {
           )}
         </div>
       </div>
+
+      {/* Cloud Web & Sync Architecture */}
+      <section className={`glass-surface rounded-xl border p-4 space-y-3 ${isDark ? 'border-slate-700/70' : 'border-slate-200'}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Cloud size={18} className="text-sky-500" />
+            <div>
+              <h2 className={`text-sm font-bold tracking-wide uppercase ${t.textPrimary}`}>
+                Cloud Web &amp; Sync Architecture
+              </h2>
+              <p className={`text-[11px] ${t.muted}`}>
+                How the local Python/SQLite pipeline connects to the hosted <code className="font-mono">cloud-web</code> companion app.
+              </p>
+            </div>
+          </div>
+          <a
+            href="https://cse-deep-analyzer.vercel.app"
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
+              isDark
+                ? 'border-sky-500/40 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20'
+                : 'border-sky-300 bg-sky-50 text-sky-700 hover:bg-sky-100'
+            }`}
+          >
+            Open Cloud Web <ExternalLink size={12} />
+          </a>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <div className="glass-subsurface rounded-lg p-3 space-y-1">
+            <div className={`text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-sky-300' : 'text-sky-700'}`}>
+              Role Split
+            </div>
+            <p className={`leading-relaxed ${t.muted}`}>
+              The <strong>local desktop app</strong> (Python, FastAPI, SQLite) handles PDF ingestion, SLFRS validation, quality auditing, and score/ratio recomputation.
+              The hosted <strong>cloud-web</strong> app (Vercel + Supabase) serves the read-only Screener, Sectors, Compare, Optimizer, and Overview UI.
+            </p>
+          </div>
+
+          <div className="glass-subsurface rounded-lg p-3 space-y-1">
+            <div className={`text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
+              <ShieldCheck size={12} /> Verified-Only Sync Gate
+            </div>
+            <p className={`leading-relaxed ${t.muted}`}>
+              <code className="font-mono">Quick Sync</code> pushes strictly verified records (<code className="font-mono">verified_only=True</code>), requiring{' '}
+              <code className="font-mono">status = &apos;valid&apos;</code> and <code className="font-mono">extraction_status = &apos;auto_verified&apos;</code>.
+              Any <code className="font-mono">needs_review</code> or unverified filings are excluded from cloud uploads.
+            </p>
+          </div>
+
+          <div className="glass-subsurface rounded-lg p-3 space-y-1">
+            <div className={`text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+              Data Parity &amp; Caveats
+            </div>
+            <p className={`leading-relaxed ${t.muted}`}>
+              Live cloud figures may briefly lag local recomputations until the next <code className="font-mono">Quick Sync</code>.
+              TradingView cross-checks can differ due to reporting lag, fair-value / one-off SLFRS items, or post-split share counts (handled locally via split-safe{' '}
+              <code className="font-mono">pe_ttm</code>).
+            </p>
+          </div>
+
+          <div className="glass-subsurface rounded-lg p-3 space-y-1">
+            <div className={`text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+              Hosted URL &amp; Theme Support
+            </div>
+            <p className={`leading-relaxed ${t.muted}`}>
+              Live URL:{' '}
+              <a
+                href="https://cse-deep-analyzer.vercel.app"
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`underline ${isDark ? 'text-sky-300' : 'text-sky-700'}`}
+              >
+                https://cse-deep-analyzer.vercel.app
+              </a>
+              <br />
+              Planned custom domain: <code className="font-mono">cse.dakshinadhananjaya.me</code> (once DNS/SSL is active). Supports both <strong>Light</strong> and <strong>Dark</strong> themes with Liquid Glass toggle.
+            </p>
+          </div>
+        </div>
+      </section>
 
       <MethodologyRulebook />
     </PageShell>
