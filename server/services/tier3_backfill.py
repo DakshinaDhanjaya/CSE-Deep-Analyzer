@@ -1,4 +1,5 @@
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait as wait_futures
+import gc
 import json
 import os
 import threading
@@ -17,7 +18,22 @@ from ..extraction.key_pool import (
 from ..extraction.tier3_ai import extract_with_tier3_ai
 from ..extraction.tier3_verifier import verify_and_persist_tier3
 from .error_logger import log_system_error, resolve_report_errors
+from .job_runtime import (
+    AI_RECOVERY_SEM,
+    JobControl,
+    PDF_EXTRACT_SEM,
+    register_job,
+    unregister_job,
+)
 from .recompute import recompute_all_scores
+
+AUTO_PAUSE_FAILURE_THRESHOLD = 5
+_INFRA_ERR_MARKERS = ('429', 'resource_exhausted', 'quota', 'timeout', 'timed out', 'connection', '503', '401', '403', 'invalid_key', 'auth')
+
+
+def _is_infra_failure(err_text: str) -> bool:
+    low = (err_text or '').lower()
+    return any(tok in low for tok in _INFRA_ERR_MARKERS)
 
 _tier3_status: Dict[str, Any] = {
     'state': 'idle',
@@ -38,6 +54,7 @@ _tier3_status: Dict[str, Any] = {
     'active_workers': 0,
     'started_at': None,
     'cooldown_message': None,
+    'pause_reason': None,
     'last_provider': None,
     'last_error': None,
     'recent_events': [],
@@ -47,6 +64,8 @@ _tier3_lock = threading.Lock()
 _cooldown_wait_lock = threading.Lock()
 _stop_event = threading.Event()
 _pause_event = threading.Event()
+_tier3_ctrl = JobControl('tier3_backfill', stop_event=_stop_event, pause_event=_pause_event)
+_unlinked_ctrl = JobControl('extract_unlinked')
 _started_mono: Optional[float] = None
 _ended_mono: Optional[float] = None
 _paused_accum_sec: float = 0.0
@@ -138,27 +157,29 @@ def get_tier3_backfill_status() -> Dict[str, Any]:
         }
 
 
-def pause_tier3_backfill() -> Dict[str, Any]:
+def pause_tier3_backfill(reason: str = 'manual') -> Dict[str, Any]:
     global _pause_started_mono
     # Signal pause immediately without waiting on worker I/O locks
-    _pause_event.set()
+    _tier3_ctrl.request_pause(reason=reason)
     with _tier3_lock:
         if _tier3_status['running'] and not _tier3_status['paused']:
             _tier3_status['paused'] = True
             _tier3_status['state'] = 'paused'
+            _tier3_status['pause_reason'] = reason
             _pause_started_mono = time.monotonic()
     return get_tier3_backfill_status()
 
 
 def resume_tier3_backfill() -> Dict[str, Any]:
     global _paused_accum_sec, _pause_started_mono
-    _pause_event.clear()
+    _tier3_ctrl.request_resume()
     with _tier3_lock:
         if _tier3_status['running']:
             if _pause_started_mono is not None:
                 _paused_accum_sec += max(0.0, time.monotonic() - _pause_started_mono)
                 _pause_started_mono = None
             _tier3_status['paused'] = False
+            _tier3_status['pause_reason'] = None
             _tier3_status['state'] = 'running'
     return get_tier3_backfill_status()
 
@@ -166,8 +187,7 @@ def resume_tier3_backfill() -> Dict[str, Any]:
 def stop_tier3_backfill() -> Dict[str, Any]:
     global _paused_accum_sec, _pause_started_mono
     # Signal stop immediately (wakes all Event.wait sleeps in <50ms)
-    _stop_event.set()
-    _pause_event.clear()
+    _tier3_ctrl.request_stop()
     with _tier3_lock:
         if _tier3_status['running']:
             if _pause_started_mono is not None:
@@ -175,6 +195,7 @@ def stop_tier3_backfill() -> Dict[str, Any]:
                 _pause_started_mono = None
             _tier3_status['stop_requested'] = True
             _tier3_status['paused'] = False
+            _tier3_status['pause_reason'] = None
             _tier3_status['state'] = 'stopping'
     return get_tier3_backfill_status()
 
@@ -626,6 +647,7 @@ def run_tier3_ai_backfill(
                 'rejection_reasons': {},
                 'last_error': None,
                 'cooldown_message': None,
+                'pause_reason': None,
                 'recent_events': [],
                 'updated_at': now_iso,
             }
@@ -716,8 +738,12 @@ def run_tier3_ai_backfill(
         with _tier3_lock:
             _tier3_status['active_workers'] = effective_workers
         abort_event = threading.Event()
+        register_job('tier3_backfill', _tier3_ctrl, threading.current_thread())
+        consecutive_infra_failures = 0
+        infra_fail_lock = threading.Lock()
 
         def _process_candidate(cand: Dict[str, Any]) -> None:
+            nonlocal consecutive_infra_failures
             sym = cand['symbol']
             company = comp_map.get(sym)
             if company is None:
@@ -729,20 +755,25 @@ def run_tier3_ai_backfill(
                     _tier3_status['updated_at'] = _now_iso()
                 return
 
-            while not abort_event.is_set() and not _stop_event.is_set():
+            while not abort_event.is_set() and not _tier3_ctrl.is_stopped():
+                if not _tier3_ctrl.wait_if_paused(poll_sec=0.2):
+                    return
                 with _tier3_lock:
                     if _tier3_status['stop_requested']:
                         return
                 try:
-                    payload, meta = extract_with_tier3_ai(
-                        pdf_path=cand['pdf_path'],
-                        symbol=sym,
-                        fiscal_year=int(cand['fiscal_year']),
-                        period=str(cand['period']),
-                        report_id=str(cand['id']),
-                        stop_event=_stop_event,
-                    )
-                    if _stop_event.is_set() or meta.get('stopped'):
+                    with AI_RECOVERY_SEM:
+                        if _tier3_ctrl.is_stopped():
+                            return
+                        payload, meta = extract_with_tier3_ai(
+                            pdf_path=cand['pdf_path'],
+                            symbol=sym,
+                            fiscal_year=int(cand['fiscal_year']),
+                            period=str(cand['period']),
+                            report_id=str(cand['id']),
+                            stop_event=_stop_event,
+                        )
+                    if _tier3_ctrl.is_stopped() or meta.get('stopped'):
                         return
                     prov_str = meta.get('provider')
                     klabel = meta.get('key_label')
@@ -790,6 +821,17 @@ def run_tier3_ai_backfill(
                         with _tier3_lock:
                             _tier3_status['errors'] += 1
                             _tier3_status['last_error'] = err_msg[:160]
+                        if _is_infra_failure(err_msg):
+                            should_auto_pause = False
+                            with infra_fail_lock:
+                                consecutive_infra_failures += 1
+                                if consecutive_infra_failures >= AUTO_PAUSE_FAILURE_THRESHOLD:
+                                    should_auto_pause = True
+                                    consecutive_infra_failures = 0
+                            if should_auto_pause:
+                                pause_tier3_backfill(
+                                    reason=f'auto_paused:{AUTO_PAUSE_FAILURE_THRESHOLD}_consecutive_failures({err_msg[:60]})'
+                                )
                         _push_event(
                             {
                                 'ts': _now_iso(),
@@ -802,6 +844,8 @@ def run_tier3_ai_backfill(
                             }
                         )
                     else:
+                        with infra_fail_lock:
+                            consecutive_infra_failures = 0
                         ok, msg, _ = verify_and_persist_tier3(
                             pdf_path=cand['pdf_path'],
                             company=company,
@@ -938,9 +982,9 @@ def run_tier3_ai_backfill(
                 else ('paused' if 'exhausted' in str(_tier3_status.get('last_error') or '').lower() else 'completed')
             )
             _tier3_status['stop_requested'] = False
-            _stop_event.clear()
-            _pause_event.clear()
+            _tier3_ctrl.reset(state='idle')
             _tier3_status['updated_at'] = _now_iso()
+        unregister_job('tier3_backfill')
 
     return get_tier3_backfill_status()
 
@@ -975,6 +1019,7 @@ def start_tier3_backfill_async(
                 'rejection_reasons': {},
                 'last_error': None,
                 'cooldown_message': None,
+                'pause_reason': None,
                 'recent_events': [],
                 'updated_at': _now_iso(),
             }
@@ -1018,6 +1063,8 @@ def _run_extract_unlinked_worker(job_id: Optional[str] = None, limit: int = 1000
     from ..extraction.pipeline import extract_and_save_pdf
     from ..db.prices import get_prices_by_symbol
 
+    _unlinked_ctrl.reset(state='running')
+    register_job('extract_unlinked', _unlinked_ctrl, threading.current_thread())
     try:
         db = get_db()
         comp_map = {c.symbol: c for c in list_companies()}
@@ -1087,7 +1134,9 @@ def _run_extract_unlinked_worker(job_id: Optional[str] = None, limit: int = 1000
         with _unlinked_lock:
             _unlinked_status['total'] = len(candidates)
 
-        for cand in candidates:
+        for idx, cand in enumerate(candidates, start=1):
+            if _unlinked_ctrl.is_stopped() or not _unlinked_ctrl.wait_if_paused(poll_sec=0.2):
+                break
             sym = cand['symbol']
             lp = cand['local_path']
             with _unlinked_lock:
@@ -1100,15 +1149,18 @@ def _run_extract_unlinked_worker(job_id: Optional[str] = None, limit: int = 1000
                 continue
             try:
                 prices = get_prices_by_symbol(sym, 120)
-                ext_res, _ = extract_and_save_pdf(
-                    lp,
-                    company=comp,
-                    prices=prices,
-                    fiscal_year_hint=cand['fiscal_year'],
-                    period_hint=cand['period'],
-                    recompute=False,
-                    gemini_fallback=False,
-                )
+                with PDF_EXTRACT_SEM:
+                    if _unlinked_ctrl.is_stopped():
+                        break
+                    ext_res, _ = extract_and_save_pdf(
+                        lp,
+                        company=comp,
+                        prices=prices,
+                        fiscal_year_hint=cand['fiscal_year'],
+                        period_hint=cand['period'],
+                        recompute=False,
+                        gemini_fallback=False,
+                    )
                 ext_st = ext_res.extraction_status
                 # Update matching download_items rows so Downloader reflects result immediately
                 if cand['item_id']:
@@ -1128,7 +1180,10 @@ def _run_extract_unlinked_worker(job_id: Optional[str] = None, limit: int = 1000
                     _unlinked_status['last_error'] = str(exc)[:200]
             with _unlinked_lock:
                 _unlinked_status['processed'] += 1
+            if idx % 15 == 0:
+                gc.collect()
     finally:
+        unregister_job('extract_unlinked')
         with _unlinked_lock:
             _unlinked_status['running'] = False
             _unlinked_status['current_file'] = None

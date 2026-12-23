@@ -1,5 +1,6 @@
 import asyncio
 import calendar
+import gc
 import hashlib
 import io
 import os
@@ -53,6 +54,13 @@ from .cse_client import ensure_online_mode
 from .filings import ClassifiedAnnouncement, classify_announcement_record
 from .pdf_cache import CSE_CDN_BASE, get_default_pdf_dir, get_pdf_cache_path, is_valid_pdf_buffer
 from .recompute import recompute_all_scores
+from .job_runtime import (
+    JobControl,
+    PDF_EXTRACT_SEM,
+    get_async_download_semaphore,
+    register_job,
+    unregister_job,
+)
 from .sectors import expand_scope_to_companies, normalize_sector
 from .symbols import base_symbol
 
@@ -598,47 +606,149 @@ def get_scan_job_state(scan_id: str) -> Optional[Dict[str, Any]]:
     return _scan_jobs.get(scan_id)
 
 
-async def _download_pdf_bytes_throttled(report_path: str, throttle_ms: int) -> bytes:
+_active_job_controls: Dict[str, JobControl] = {}
+DOWNLOAD_CHUNK_SIZE = 65536
+MIN_PDF_BYTES = 16
+
+
+def _cleanup_part_file(part_path: Path) -> None:
+    try:
+        if part_path.exists():
+            part_path.unlink()
+    except OSError:
+        pass
+
+
+def _write_pdf_atomic(target_path: Path, data: bytes) -> None:
+    if not is_valid_pdf_buffer(data):
+        raise ValueError('Downloaded file is not a valid PDF')
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    part_path = target_path.with_name(f'{target_path.name}.part')
+    try:
+        part_path.write_bytes(data)
+        os.replace(part_path, target_path)
+    except Exception:
+        _cleanup_part_file(part_path)
+        raise
+
+
+async def stream_download_pdf_to_file(
+    url: str,
+    target_path: Path,
+    *,
+    client: Optional[httpx.AsyncClient] = None,
+    headers: Optional[Dict[str, str]] = None,
+    job_control: Optional[JobControl] = None,
+    chunk_size: int = DOWNLOAD_CHUNK_SIZE,
+) -> Tuple[str, int]:
+    """Stream PDF in 64KB chunks to `<target>.part`, validate %PDF-, atomically os.replace()."""
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    part_path = target_path.with_name(f'{target_path.name}.part')
+    hasher = hashlib.sha256()
+    total_bytes = 0
+    header_buf = bytearray()
+    owns_client = client is None
+    active_client = client or httpx.AsyncClient(
+        timeout=httpx.Timeout(connect=10.0, read=30.0, write=15.0, pool=10.0),
+        follow_redirects=True,
+    )
+    try:
+        async with active_client.stream('GET', url, headers=headers) as resp:
+            if resp.status_code == 429 or resp.status_code >= 500:
+                raise RuntimeError(f'CDN HTTP {resp.status_code}')
+            if resp.status_code >= 400:
+                raise ValueError(f'CDN HTTP {resp.status_code} for {url}')
+            with part_path.open('wb') as fh:
+                async for chunk in resp.aiter_bytes(chunk_size=chunk_size):
+                    if job_control is not None and job_control.is_stopped():
+                        raise asyncio.CancelledError('Download cancelled by stop signal')
+                    if not chunk:
+                        continue
+                    if len(header_buf) < 5:
+                        header_buf.extend(chunk[: 5 - len(header_buf)])
+                    fh.write(chunk)
+                    hasher.update(chunk)
+                    total_bytes += len(chunk)
+        if total_bytes < MIN_PDF_BYTES or not bytes(header_buf).startswith(b'%PDF-'):
+            raise ValueError(f'Downloaded file is not a valid PDF ({url})')
+        os.replace(part_path, target_path)
+        return hasher.hexdigest(), total_bytes
+    except BaseException:
+        _cleanup_part_file(part_path)
+        raise
+    finally:
+        if owns_client:
+            await active_client.aclose()
+
+
+async def _download_pdf_bytes_throttled(
+    report_path: str,
+    throttle_ms: int,
+    *,
+    job_control: Optional[JobControl] = None,
+) -> bytes:
     global _last_download_request_at
     ensure_online_mode()
     normalized_rel = report_path.lstrip('/')
     url = f'{CSE_CDN_BASE}/{normalized_rel}'
     min_delay_sec = max(MIN_THROTTLE_MS / 1000.0, throttle_ms / 1000.0)
+    ctrl = job_control or JobControl('download_tmp')
+    dl_sem = get_async_download_semaphore()
 
     last_err: Optional[Exception] = None
-    async with httpx.AsyncClient(timeout=35.0, follow_redirects=True) as client:
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(connect=10.0, read=30.0, write=15.0, pool=10.0),
+        follow_redirects=True,
+    ) as client:
         for attempt in range(3):
+            if ctrl.is_stopped():
+                raise asyncio.CancelledError('Download stopped')
             try:
-                async with _download_rate_lock:
-                    now = time.monotonic()
-                    elapsed = now - _last_download_request_at
-                    if _last_download_request_at > 0 and elapsed < min_delay_sec:
-                        await asyncio.sleep(min_delay_sec - elapsed)
-                    _last_download_request_at = time.monotonic()
+                async with dl_sem:
+                    async with _download_rate_lock:
+                        now = time.monotonic()
+                        elapsed = now - _last_download_request_at
+                        if _last_download_request_at > 0 and elapsed < min_delay_sec:
+                            if await ctrl.interruptible_async_sleep(min_delay_sec - elapsed):
+                                raise asyncio.CancelledError('Download stopped during throttle')
+                        _last_download_request_at = time.monotonic()
 
-                resp = await client.get(
-                    url,
-                    headers={
-                        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-                        'Accept': 'application/pdf,*/*',
-                        'Referer': 'https://www.cse.lk/',
-                    },
-                )
-                if resp.status_code == 429 or resp.status_code >= 500:
-                    raise RuntimeError(f'CDN HTTP {resp.status_code}')
-                if resp.status_code >= 400:
-                    raise ValueError(f'CDN HTTP {resp.status_code} for {normalized_rel}')
+                    chunks: List[bytes] = []
+                    header_buf = bytearray()
+                    total_bytes = 0
+                    async with client.stream(
+                        'GET',
+                        url,
+                        headers={
+                            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+                            'Accept': 'application/pdf,*/*',
+                            'Referer': 'https://www.cse.lk/',
+                        },
+                    ) as resp:
+                        if resp.status_code == 429 or resp.status_code >= 500:
+                            raise RuntimeError(f'CDN HTTP {resp.status_code}')
+                        if resp.status_code >= 400:
+                            raise ValueError(f'CDN HTTP {resp.status_code} for {normalized_rel}')
+                        async for chunk in resp.aiter_bytes(chunk_size=DOWNLOAD_CHUNK_SIZE):
+                            if ctrl.is_stopped():
+                                raise asyncio.CancelledError('Download stopped mid-stream')
+                            if not chunk:
+                                continue
+                            if len(header_buf) < 5:
+                                header_buf.extend(chunk[: 5 - len(header_buf)])
+                            chunks.append(chunk)
+                            total_bytes += len(chunk)
 
-                data = resp.content
-                if not is_valid_pdf_buffer(data):
-                    raise ValueError(f'Downloaded file is not a valid PDF ({normalized_rel})')
-                return data
-            except ValueError:
+                    if total_bytes < MIN_PDF_BYTES or not bytes(header_buf).startswith(b'%PDF-'):
+                        raise ValueError(f'Downloaded file is not a valid PDF ({normalized_rel})')
+                    return b''.join(chunks)
+            except (ValueError, asyncio.CancelledError):
                 raise
             except Exception as exc:
                 last_err = exc
                 if attempt < 2:
-                    await asyncio.sleep((2 ** attempt) * 1.0)
+                    if await ctrl.interruptible_async_sleep((2 ** attempt) * 1.0):
+                        raise asyncio.CancelledError('Download stopped during retry backoff')
 
     raise last_err if last_err is not None else RuntimeError('PDF download failed')
 
@@ -651,12 +761,23 @@ async def process_download_job(
     reextract: bool = False,
 ) -> DownloadJobRecord:
     eff_throttle = max(MIN_THROTTLE_MS, (get_download_job(job_id).throttle_ms if get_download_job(job_id) else MIN_THROTTLE_MS))
+    ctrl = _active_job_controls.setdefault(job_id, JobControl(f'download:{job_id}'))
+    ctrl.reset(state='running')
+    register_job(f'download:{job_id}', ctrl)
     update_download_job_status(job_id, 'running')
     append_download_job_log(job_id, 'Started download worker')
     extracted_any = False
+    extracted_count = 0
     legacy_pdf_map = _load_legacy_report_pdf_map()
 
-    while True:
+    try:
+      while True:
+        if ctrl.is_stopped():
+            append_download_job_log(job_id, 'Worker stopped (cooperative cancel)')
+            break
+        if ctrl.is_paused():
+            append_download_job_log(job_id, f'Worker paused ({ctrl.pause_reason or "manual"})')
+            break
         job = get_download_job(job_id)
         if job is None:
             raise ValueError(f'Job not found: {job_id}')
@@ -765,11 +886,12 @@ async def process_download_job(
                     min_delay = max(MIN_THROTTLE_MS / 1000.0, eff_throttle / 1000.0)
                     elapsed = now - _last_download_request_at
                     if _last_download_request_at > 0 and elapsed < min_delay:
-                        await asyncio.sleep(min_delay - elapsed)
+                        if await ctrl.interruptible_async_sleep(min_delay - elapsed):
+                            raise asyncio.CancelledError('Download stopped during throttle')
                     _last_download_request_at = time.monotonic()
                 pdf_bytes = await downloader_fn(item.report_path, eff_throttle)
             else:
-                pdf_bytes = await _download_pdf_bytes_throttled(item.report_path, eff_throttle)
+                pdf_bytes = await _download_pdf_bytes_throttled(item.report_path, eff_throttle, job_control=ctrl)
 
             if not is_valid_pdf_buffer(pdf_bytes):
                 raise ValueError(f'Invalid PDF buffer for {item.report_path}')
@@ -781,8 +903,7 @@ async def process_download_job(
                 effective_path = hash_hit.local_path
                 deduped_from = hash_hit.local_path
             else:
-                target_path.parent.mkdir(parents=True, exist_ok=True)
-                target_path.write_bytes(pdf_bytes)
+                _write_pdf_atomic(target_path, pdf_bytes)
                 effective_path = str(target_path)
 
             upsert_downloaded_file(
@@ -807,18 +928,24 @@ async def process_download_job(
                 if comp is not None:
                     update_download_item(item.id, status='extracting')
                     prices = get_prices_by_symbol(item.symbol, 120)
-                    ext_res, _ = await asyncio.to_thread(
-                        extract_and_save_pdf,
-                        effective_path,
-                        company=comp,
-                        prices=prices,
-                        fiscal_year_hint=item.fiscal_year,
-                        period_hint='Annual' if item.report_type == 'Annual' else item.fiscal_period,
-                        recompute=False,
-                        gemini_fallback=gemini_fallback,
-                    )
+                    def _extract_guarded():
+                        with PDF_EXTRACT_SEM:
+                            return extract_and_save_pdf(
+                                effective_path,
+                                company=comp,
+                                prices=prices,
+                                fiscal_year_hint=item.fiscal_year,
+                                period_hint='Annual' if item.report_type == 'Annual' else item.fiscal_period,
+                                recompute=False,
+                                gemini_fallback=gemini_fallback,
+                            )
+
+                    ext_res, _ = await asyncio.to_thread(_extract_guarded)
                     ext_status = ext_res.extraction_status
                     extracted_any = True
+                    extracted_count += 1
+                    if extracted_count % 15 == 0:
+                        gc.collect()
 
             update_download_item(
                 item.id,
@@ -835,14 +962,24 @@ async def process_download_job(
                 job_id,
                 f'Downloaded {item.symbol} {item.fiscal_year or ""} {item.fiscal_period or ""}{note}{ext_note}',
             )
+        except asyncio.CancelledError:
+            _cleanup_part_file(target_path.with_name(f'{target_path.name}.part'))
+            update_download_item(item.id, status='pending')
+            append_download_job_log(job_id, f'Cancelled mid-item {item.symbol} (re-queued pending)')
+            recompute_download_job_counts(job_id)
+            break
         except Exception as exc:
             err_msg = str(exc)
             update_download_item(item.id, status='failed', error=err_msg)
             append_download_job_log(job_id, f'FAILED {item.symbol} ({item.report_path}): {err_msg}')
 
         recompute_download_job_counts(job_id)
+    finally:
+        ctrl.mark_completed() if not (ctrl.is_stopped() or ctrl.is_paused()) else None
+        unregister_job(f'download:{job_id}')
+        _active_job_controls.pop(job_id, None)
 
-    if extracted_any:
+    if extracted_any and not ctrl.is_stopped():
         await asyncio.to_thread(recompute_all_scores)
 
     final_job = get_download_job(job_id)
@@ -867,6 +1004,9 @@ def pause_download_job(job_id: str) -> Optional[DownloadJobRecord]:
     job = get_download_job(job_id)
     if job is None:
         return None
+    ctrl = _active_job_controls.get(job_id)
+    if ctrl is not None:
+        ctrl.request_pause(reason='manual')
     append_download_job_log(job_id, 'Pause requested by user')
     return update_download_job_status(job_id, 'paused')
 
@@ -877,6 +1017,9 @@ def resume_download_job(job_id: str) -> Optional[DownloadJobRecord]:
         return None
     if job.status not in ('paused', 'pending', 'completed_with_errors'):
         return job
+    ctrl = _active_job_controls.get(job_id)
+    if ctrl is not None:
+        ctrl.request_resume()
     if job_id not in _active_job_tasks or _active_job_tasks[job_id].done():
         append_download_job_log(job_id, 'Resumed by user')
         task = asyncio.create_task(process_download_job(job_id))
@@ -889,6 +1032,9 @@ def cancel_download_job(job_id: str) -> Optional[DownloadJobRecord]:
     job = get_download_job(job_id)
     if job is None:
         return None
+    ctrl = _active_job_controls.get(job_id)
+    if ctrl is not None:
+        ctrl.request_stop()
     cancel_pending_download_items(job_id)
     recompute_download_job_counts(job_id)
     append_download_job_log(job_id, 'Cancelled by user')

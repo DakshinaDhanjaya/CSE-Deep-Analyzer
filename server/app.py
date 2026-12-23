@@ -12,6 +12,7 @@ from .db.downloader import reset_stale_download_jobs
 from .db.ingestion import reset_stale_running_jobs
 from .routes import backtest, downloader, extraction_tier3, financials, ingestion, label_review, macro_regime, pipelines, portfolio, portfolio_optimizer, proxy, qualitative, screener, settings, signals, sync, system
 from .services.symbols import repair_orphan_symbols
+from .services.job_runtime import stop_all_jobs
 
 
 def find_free_port(host: str = '127.0.0.1') -> int:
@@ -29,6 +30,7 @@ async def _lifespan(_app: FastAPI):
     try:
         yield
     finally:
+        stop_all_jobs(timeout_sec=5.0)
         close_db()
 
 

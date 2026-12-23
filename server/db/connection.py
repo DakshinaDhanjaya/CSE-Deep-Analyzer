@@ -95,11 +95,21 @@ def close_db() -> None:
 
 @contextmanager
 def transaction(conn: Optional[sqlite3.Connection] = None) -> Iterator[sqlite3.Connection]:
+    import time as _time
     with _write_lock:
         db = conn or get_db()
         in_tx = db.in_transaction
         if not in_tx:
-            db.execute('BEGIN')
+            for attempt in range(5):
+                try:
+                    db.execute('BEGIN')
+                    break
+                except sqlite3.OperationalError as exc:
+                    msg = str(exc).lower()
+                    if ('locked' in msg or 'busy' in msg) and attempt < 4:
+                        _time.sleep(0.05 * (attempt + 1))
+                        continue
+                    raise
         try:
             yield db
             if not in_tx:
