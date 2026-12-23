@@ -116,31 +116,31 @@ export default function HomePage() {
       {/* Technical Radar Highlights Strip */}
       <section className="glass-card rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-bold text-white flex items-center gap-2"><Flame size={15} className="text-amber-400" /> Technical Radar Highlights</h2>
-          <Link to="/recommendations?view=technical" className="text-xs text-sky-400 hover:underline">Open Tech View →</Link>
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2"><Flame size={15} className="text-amber-500 dark:text-amber-400" /> Technical Radar Highlights</h2>
+          <Link to="/recommendations?view=technical" className="text-xs font-medium text-sky-700 dark:text-sky-400 hover:underline">Open Tech View →</Link>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-mono">
-          <Link to="/recommendations?view=technical&gc=1" className="glass-sub rounded-xl p-3 hover:bg-white/10">
-            <div className="text-[10px] text-amber-300 uppercase">Golden Cross</div>
-            <div className="text-xl font-bold text-white mt-0.5">{stats.gcCount}</div>
+          <Link to="/recommendations?view=technical&gc=1" className="glass-sub rounded-xl p-3 hover:bg-slate-100/80 dark:hover:bg-white/10">
+            <div className="text-[10px] font-semibold text-amber-700 dark:text-amber-300 uppercase">Golden Cross</div>
+            <div className="text-xl font-bold text-slate-900 dark:text-white mt-0.5">{stats.gcCount}</div>
           </Link>
-          <Link to="/recommendations?view=technical&volSpike=1" className="glass-sub rounded-xl p-3 hover:bg-white/10">
-            <div className="text-[10px] text-sky-300 uppercase">Volume Spike</div>
-            <div className="text-xl font-bold text-white mt-0.5">{stats.volCount}</div>
+          <Link to="/recommendations?view=technical&volSpike=1" className="glass-sub rounded-xl p-3 hover:bg-slate-100/80 dark:hover:bg-white/10">
+            <div className="text-[10px] font-semibold text-sky-700 dark:text-sky-300 uppercase">Volume Spike</div>
+            <div className="text-xl font-bold text-slate-900 dark:text-white mt-0.5">{stats.volCount}</div>
           </Link>
-          <Link to="/recommendations?view=technical&rsiOs=1" className="glass-sub rounded-xl p-3 hover:bg-white/10">
-            <div className="text-[10px] text-emerald-300 uppercase">RSI Oversold</div>
-            <div className="text-xl font-bold text-white mt-0.5">{stats.osCount}</div>
+          <Link to="/recommendations?view=technical&rsiOs=1" className="glass-sub rounded-xl p-3 hover:bg-slate-100/80 dark:hover:bg-white/10">
+            <div className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 uppercase">RSI Oversold</div>
+            <div className="text-xl font-bold text-slate-900 dark:text-white mt-0.5">{stats.osCount}</div>
           </Link>
-          <Link to="/recommendations?view=technical&smart=Accumulation" className="glass-sub rounded-xl p-3 hover:bg-white/10">
-            <div className="text-[10px] text-purple-300 uppercase">Accumulation</div>
-            <div className="text-xl font-bold text-white mt-0.5">{stats.accumCount}</div>
+          <Link to="/recommendations?view=technical&smart=Accumulation" className="glass-sub rounded-xl p-3 hover:bg-slate-100/80 dark:hover:bg-white/10">
+            <div className="text-[10px] font-semibold text-purple-700 dark:text-purple-300 uppercase">Accumulation</div>
+            <div className="text-xl font-bold text-slate-900 dark:text-white mt-0.5">{stats.accumCount}</div>
           </Link>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
-          <span className="text-slate-400">RS Leaders:</span>
+          <span className="font-semibold text-slate-600 dark:text-slate-400">RS Leaders:</span>
           {stats.rsLeaders.map((r) => (
-            <Link key={r.symbol} to={`/company/${encodeURIComponent(r.symbol)}`} className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-200 hover:bg-emerald-500/25">
+            <Link key={r.symbol} to={`/company/${encodeURIComponent(r.symbol)}`} className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:border-emerald-500/30 dark:text-emerald-200 dark:hover:bg-emerald-500/25">
               {r.symbol} ({r.rs_rating})
             </Link>
           ))}
@@ -148,14 +148,14 @@ export default function HomePage() {
       </section>
 
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="glass-card rounded-2xl p-4"><div className="text-[11px] text-slate-400 uppercase font-mono">Covered Stocks</div><div className="text-2xl font-bold font-mono text-white mt-1">{items.length}</div></div>
-        <div className="glass-card rounded-2xl p-4"><div className="text-[11px] text-slate-400 uppercase font-mono">Buy / Strong Buy</div><div className="text-2xl font-bold font-mono text-emerald-400 mt-1">{(stats.counts['Strong Buy'] || 0) + (stats.counts['Buy'] || 0)}</div></div>
-        <div className="glass-card rounded-2xl p-4"><div className="text-[11px] text-slate-400 uppercase font-mono">Synced Reports</div><div className="text-2xl font-bold font-mono text-sky-300 mt-1">{meta?.reports_count?.toLocaleString() ?? '—'}</div></div>
-        <div className="glass-card rounded-2xl p-4"><div className="text-[11px] text-slate-400 uppercase font-mono">Prices As Of</div><div className="text-lg font-bold font-mono text-white mt-1">{meta?.latest_price_date ?? '—'}</div></div>
+        <div className="glass-card rounded-2xl p-4"><div className="text-[11px] text-slate-600 dark:text-slate-400 uppercase font-mono">Covered Stocks</div><div className="text-2xl font-bold font-mono text-slate-900 dark:text-white mt-1">{items.length}</div></div>
+        <div className="glass-card rounded-2xl p-4"><div className="text-[11px] text-slate-600 dark:text-slate-400 uppercase font-mono">Buy / Strong Buy</div><div className="text-2xl font-bold font-mono text-emerald-700 dark:text-emerald-400 mt-1">{(stats.counts['Strong Buy'] || 0) + (stats.counts['Buy'] || 0)}</div></div>
+        <div className="glass-card rounded-2xl p-4"><div className="text-[11px] text-slate-600 dark:text-slate-400 uppercase font-mono">Synced Reports</div><div className="text-2xl font-bold font-mono text-sky-700 dark:text-sky-300 mt-1">{meta?.reports_count?.toLocaleString() ?? '—'}</div></div>
+        <div className="glass-card rounded-2xl p-4"><div className="text-[11px] text-slate-600 dark:text-slate-400 uppercase font-mono">Prices As Of</div><div className="text-lg font-bold font-mono text-slate-900 dark:text-white mt-1">{meta?.latest_price_date ?? '—'}</div></div>
       </section>
 
       <section className="glass-card rounded-2xl p-4 space-y-3">
-        <div className="text-xs font-bold uppercase tracking-wider text-slate-200">Rating Distribution</div>
+        <div className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200">Rating Distribution</div>
         <div className="h-3 w-full rounded-full overflow-hidden flex bg-slate-200 dark:bg-slate-800">
           {RATING_ORDER.map((r) => {
             const pct = ((stats.counts[r] || 0) / stats.total) * 100;
