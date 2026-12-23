@@ -257,6 +257,19 @@ def run_validation_suite(
                 )
             )
         if shares_outstanding is not None and shares_outstanding > 0:
+            if eps_b > 0 and attr_profit > 0:
+                implied_p = abs(eps_b * shares_outstanding)
+                p_ratio = max(implied_p / abs(attr_profit), abs(attr_profit) / implied_p)
+                if p_ratio > 2.5:
+                    issues.append(
+                        ValidationIssue(
+                            code='pre_split_eps_mismatch',
+                            message=(
+                                f'eps*shares ({implied_p:,.0f}) diverges {p_ratio:.2f}x from profit '
+                                f'({attr_profit:,.0f}); likely pre-split EPS or share-count mismatch'
+                            ),
+                        )
+                    )
             implied_eps = attr_profit / shares_outstanding
             denom = max(abs(eps_b), 0.05)
             eps_diff_pct = round(abs(implied_eps - eps_b) / denom * 100.0, 2)
@@ -366,6 +379,47 @@ def run_validation_suite(
                             message=f'Revenue ({rev:,.0f}) jumped {ratio_rev:.4g}x vs median ({med_rev:,.0f}); possible unit/scale error',
                         )
                     )
+
+        # Q2/Q3 cumulative 6M/9M YTD leak guard
+        if period in ('Q2', 'Q3') and rev is not None and rev > 0:
+            q1_rec = next(
+                (r for r in same_level if r.fiscal_year == fiscal_year and r.period == 'Q1'),
+                None,
+            )
+            if q1_rec is not None and q1_rec.revenue is not None and float(q1_rec.revenue) > 0:
+                q1_rev = float(q1_rec.revenue)
+                if rev >= 1.85 * q1_rev:
+                    issues.append(
+                        ValidationIssue(
+                            code='cumulative_ytd_leak',
+                            message=(
+                                f'{period} revenue ({rev:,.0f}) is {rev / q1_rev:.2f}x FY{fiscal_year} Q1 '
+                                f'({q1_rev:,.0f}); likely 6M/9M cumulative YTD column leaked into standalone {period}'
+                            ),
+                        )
+                    )
+            ann_for_ytd = next(
+                (r for r in same_level if r.fiscal_year == fiscal_year and r.period == 'Annual'),
+                None,
+            )
+            if (
+                q1_rec is not None
+                and ann_for_ytd is not None
+                and p_period is not None and p_period > 0
+                and q1_rec.net_profit is not None and float(q1_rec.net_profit) > 0
+                and ann_for_ytd.net_profit is not None and float(ann_for_ytd.net_profit) > 0
+                and p_period > float(ann_for_ytd.net_profit)
+                and p_period > 1.85 * float(q1_rec.net_profit)
+            ):
+                issues.append(
+                    ValidationIssue(
+                        code='cumulative_ytd_leak',
+                        message=(
+                            f'{period} net profit ({p_period:,.0f}) exceeds FY{fiscal_year} Annual '
+                            f'({float(ann_for_ytd.net_profit):,.0f}) and is >1.85x Q1; likely cumulative YTD leak'
+                        ),
+                    )
+                )
 
         # Comparative consecutive Annual leak guard
         if period == 'Annual':

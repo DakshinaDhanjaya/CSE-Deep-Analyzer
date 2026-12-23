@@ -85,8 +85,9 @@ def run_data_quality_audit(conn: Optional[sqlite3.Connection] = None) -> Dict[st
     report_rows = db.execute(
         '''
         SELECT id, symbol, fiscal_year, period, level,
-               revenue, gross_profit, net_profit,
+               revenue, gross_profit, net_profit, profit_attributable_to_parent,
                total_assets, total_liabilities, total_equity,
+               eps, shares_outstanding,
                status, extraction_status, units_multiplier,
                extraction_checks_json
         FROM reports
@@ -237,6 +238,26 @@ def run_data_quality_audit(conn: Optional[sqlite3.Connection] = None) -> Dict[st
                 f'Revenue is negative ({rev:,.0f})',
             )
 
+        # HIGH: Pre-split EPS mismatch (> 2.5x divergence between eps*shares and profit)
+        eps_val = _safe_float(rep['eps'])
+        sh_val = _safe_float(rep['shares_outstanding'])
+        pa_val = _safe_float(rep['profit_attributable_to_parent'])
+        profit_ref = pa_val if (pa_val is not None and pa_val > 0) else np_val
+        if (
+            eps_val is not None and eps_val > 0
+            and sh_val is not None and sh_val > 0
+            and profit_ref is not None and profit_ref > 0
+        ):
+            implied_p = abs(eps_val * sh_val)
+            p_ratio = max(implied_p / abs(profit_ref), abs(profit_ref) / implied_p)
+            if p_ratio > 2.5:
+                _add_flag(
+                    rep,
+                    'pre_split_eps_mismatch',
+                    'HIGH',
+                    f'eps*shares ({implied_p:,.0f}) diverges {p_ratio:.2f}x from profit ({profit_ref:,.0f})',
+                )
+
     # Sequential checks: unit_scale_jump & comparative_annual_leak
     for (_sym, _lvl), ann_list in annual_by_sym_lvl.items():
         ann_sorted = sorted(ann_list, key=lambda r: int(r['fiscal_year'] or 0))
@@ -309,6 +330,20 @@ def run_data_quality_audit(conn: Optional[sqlite3.Connection] = None) -> Dict[st
                             'q4_annual_leak',
                             'HIGH',
                             f'Q4 rev ({q_rev:,.0f}) & NP ({q_np:,.0f}) match FY{fy} Annual within 0.5%',
+                        )
+
+            # HIGH: Q2/Q3 cumulative 6M/9M YTD leak (>= 1.85x same FY Q1 revenue)
+            if per in ('Q2', 'Q3'):
+                q1 = by_sym_lvl_fy_period.get((sym, lvl, fy, 'Q1'))
+                if q1 is not None:
+                    q1_rev = _safe_float(q1['revenue'])
+                    c_rev = _safe_float(cur['revenue'])
+                    if q1_rev is not None and c_rev is not None and q1_rev > 0 and c_rev >= 1.85 * q1_rev:
+                        _add_flag(
+                            cur,
+                            'cumulative_ytd_leak',
+                            'HIGH',
+                            f'{per} rev ({c_rev:,.0f}) is {c_rev / q1_rev:.2f}x FY{fy} Q1 ({q1_rev:,.0f})',
                         )
 
             # Consecutive >= 100x / <= 0.01x jump across quarters

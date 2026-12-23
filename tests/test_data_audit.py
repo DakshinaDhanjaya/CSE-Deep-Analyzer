@@ -27,9 +27,12 @@ def _build_test_db() -> sqlite3.Connection:
             revenue REAL,
             gross_profit REAL,
             net_profit REAL,
+            profit_attributable_to_parent REAL,
             total_assets REAL,
             total_liabilities REAL,
             total_equity REAL,
+            eps REAL,
+            shares_outstanding REAL,
             status TEXT,
             extraction_status TEXT,
             units_multiplier INTEGER,
@@ -59,19 +62,19 @@ def _build_test_db() -> sqlite3.Connection:
         ],
     )
     conn.executemany(
-        'INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
             # Clean FY2024 & FY2025 Annual (op_gt_gp / fair-value style should NOT flag)
-            ('c24', 'CLEAN.N0000', 2024, 'Annual', 'Group', 10e9, 3e9, 1e9, 20e9, 8e9, 12e9, 'valid', 'auto_verified', 1000, '[]'),
-            ('c25', 'CLEAN.N0000', 2025, 'Annual', 'Group', 11e9, 3.2e9, 1.1e9, 22e9, 9e9, 13e9, 'valid', 'auto_verified', 1000, '[]'),
+            ('c24', 'CLEAN.N0000', 2024, 'Annual', 'Group', 10e9, 3e9, 1e9, 1e9, 20e9, 8e9, 12e9, 10.0, 100e6, 'valid', 'auto_verified', 1000, '[]'),
+            ('c25', 'CLEAN.N0000', 2025, 'Annual', 'Group', 11e9, 3.2e9, 1.1e9, 1.1e9, 22e9, 9e9, 13e9, 11.0, 100e6, 'valid', 'auto_verified', 1000, '[]'),
             # CRITICAL: bs_imbalance
-            ('b1', 'BADBS.N0000', 2025, 'Annual', 'Group', 5e9, 2e9, 0.5e9, 10e9, 2e9, 5e9, 'needs_review', 'needs_review', 1000, '[]'),
+            ('b1', 'BADBS.N0000', 2025, 'Annual', 'Group', 5e9, 2e9, 0.5e9, 0.5e9, 10e9, 2e9, 5e9, 10.0, 50e6, 'needs_review', 'needs_review', 1000, '[]'),
             # CRITICAL: unit_scale_jump (1000x smaller than FY2025)
-            ('b2', 'BADBS.N0000', 2026, 'Annual', 'Group', 5e6, 2e6, 0.5e6, 10e6, 4e6, 6e6, 'valid', 'auto_verified', 1, '[]'),
+            ('b2', 'BADBS.N0000', 2026, 'Annual', 'Group', 5e6, 2e6, 0.5e6, 0.5e6, 10e6, 4e6, 6e6, 0.01, 50e6, 'valid', 'auto_verified', 1, '[]'),
             # HIGH: gp_gt_revenue (non-financial)
-            ('b3', 'BADBS.N0000', 2025, 'Q2', 'Group', 1e9, 1.5e9, 0.1e9, 10e9, 4e9, 6e9, 'valid', 'auto_verified', 1000, '[]'),
+            ('b3', 'BADBS.N0000', 2025, 'Q2', 'Group', 1e9, 1.5e9, 0.1e9, 0.1e9, 10e9, 4e9, 6e9, 2.0, 50e6, 'valid', 'auto_verified', 1000, '[]'),
             # Bank with GP > Revenue should NOT flag gp_gt_revenue
-            ('bk1', 'BANK.N0000', 2025, 'Annual', 'Group', 10e9, 12e9, 2e9, 100e9, 85e9, 15e9, 'valid', 'auto_verified', 1000, '[]'),
+            ('bk1', 'BANK.N0000', 2025, 'Annual', 'Group', 10e9, 12e9, 2e9, 2e9, 100e9, 85e9, 15e9, 10.0, 200e6, 'valid', 'auto_verified', 1000, '[]'),
         ],
     )
     conn.execute('INSERT INTO computed_ratios VALUES (?, ?, ?, ?, ?)', ('CLEAN.N0000', 'Capital Goods', 10.0, 1.2, 12.0))
@@ -117,3 +120,109 @@ def test_data_quality_audit_endpoint(monkeypatch):
     assert 'tv_outliers' in body
     assert body['summary']['total_reports'] == 6
     assert body['summary']['by_issue_type']['bs_imbalance'] == 1
+
+
+def test_ratios_pick_effective_reports_skips_q4_annual_leak_in_ttm():
+    import json
+    from server.services.ratios import _pick_effective_reports
+
+    reports = [
+        {
+            'fiscal_year': 2026, 'period': 'Annual', 'level': 'Group', 'status': 'valid',
+            'revenue': 100.0, 'net_profit': 10.0, 'total_equity': 50.0,
+        },
+        {
+            'fiscal_year': 2026, 'period': 'Q1', 'level': 'Group', 'status': 'valid',
+            'revenue': 25.0, 'net_profit': 2.5,
+        },
+        {
+            'fiscal_year': 2026, 'period': 'Q2', 'level': 'Group', 'status': 'valid',
+            'revenue': 25.0, 'net_profit': 2.5,
+        },
+        {
+            'fiscal_year': 2026, 'period': 'Q3', 'level': 'Group', 'status': 'valid',
+            'revenue': 25.0, 'net_profit': 2.5,
+        },
+        {
+            'fiscal_year': 2026, 'period': 'Q4', 'level': 'Group', 'status': 'valid',
+            'revenue': 100.0, 'net_profit': 10.0,
+            'extraction_checks_json': json.dumps([{'code': 'q4_annual_leak', 'severity': 'error', 'message': 'leak'}]),
+        },
+        {
+            'fiscal_year': 2027, 'period': 'Q1', 'level': 'Group', 'status': 'valid',
+            'revenue': 27.0, 'net_profit': 2.8,
+        },
+    ]
+    bs, flows, label = _pick_effective_reports(reports)
+    assert label == 'TTM to FY2027 Q1'
+    # Q4 with q4_annual_leak must NOT be included in TTM sum
+    assert all(not (r['fiscal_year'] == 2026 and r['period'] == 'Q4') for r in flows)
+
+
+def test_data_audit_never_skips_manual_rows():
+    conn = _build_test_db()
+    conn.execute(
+        'INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ('m1', 'CLEAN.N0000', 2026, 'Annual', 'Group', 10e9, 3e9, 1e9, 1e9, 20e9, 2e9, 5e9, 10.0, 100e6, 'valid', 'manual', 1000, '[]'),
+    )
+    conn.commit()
+    res = run_data_quality_audit(conn)
+    assert any(r['report_id'] == 'm1' and r['issue_type'] == 'bs_imbalance' for r in res['flagged_rows'])
+    conn.close()
+
+
+def test_cumulative_ytd_leak_and_presplit_eps_guardrails():
+    from server.extraction.validate import run_validation_suite
+    from server.models import ReportRecord
+    from server.services.ratios import _compute_row_for_company
+
+    stored = [
+        ReportRecord(
+            id='q1', symbol='SPLIT.N0000', fiscal_year=2026, period='Q1', level='Group',
+            revenue=10e9, net_profit=1e9, total_assets=50e9, total_equity=20e9, total_liabilities=30e9,
+            status='valid', extraction_status='auto_verified', units_multiplier=1000,
+        ),
+    ]
+    issues, _ = run_validation_suite(
+        group_current={
+            'revenue': 22e9, 'profit_for_period': 2.2e9, 'eps_basic': 20.0,
+            'total_assets': 52e9, 'total_equity': 21e9, 'total_liabilities': 31e9,
+        },
+        group_comparative={},
+        company_current={},
+        missing_required=[],
+        missing_statements=[],
+        unit_multiplier=1000,
+        unit_mismatch=False,
+        shares_outstanding=1_000_000_000.0,
+        fiscal_year=2026,
+        period='Q2',
+        level='Group',
+        stored_reports=stored,
+    )
+    codes = {i.code for i in issues if i.severity == 'error'}
+    assert 'cumulative_ytd_leak' in codes
+    assert 'pre_split_eps_mismatch' in codes
+
+    # Split-safe P/E: price=20, shares=1B (mcap=20B), TTM profit=2B -> true P/E = 10.0
+    # Even if raw summed EPS is 10x pre-split (20.0), P/E must NOT be 1.0x!
+    company = {'symbol': 'SPLIT.N0000', 'sector': 'Capital Goods', 'quantity_issued': 1_000_000_000.0, 'market_cap': 20e9}
+    reps = [
+        {'fiscal_year': 2026, 'period': 'Annual', 'level': 'Group', 'status': 'valid',
+         'revenue': 40e9, 'net_profit': 2e9, 'profit_attributable_to_parent': 2e9,
+         'eps': 20.0, 'total_equity': 20e9, 'shares_outstanding': 1_000_000_000.0},
+    ]
+    out = _compute_row_for_company(
+        company=company,
+        reports=reps,
+        latest_price=20.0,
+        latest_price_date='2026-12-22',
+        week_52_high=25.0,
+        week_52_low=15.0,
+        merged_row=None,
+        now_iso='2026-12-23T00:00:00Z',
+    )
+    assert out['pe_ttm'] == 10.0
+    assert out['pe_reason'] == 'split_adjusted_from_profit'
+
+

@@ -7,6 +7,7 @@ from `dividends_paid / shares` when verbatim `dividends_per_share` is NULL.
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import sqlite3
@@ -34,14 +35,39 @@ def _num(v: Any) -> Optional[float]:
         return None
 
 
+def _has_leak_check(r: Dict[str, Any]) -> bool:
+    raw = r.get('extraction_checks_json')
+    if not raw:
+        return False
+    try:
+        checks = json.loads(raw) if isinstance(raw, str) else raw
+    except Exception:
+        return False
+    if not isinstance(checks, list):
+        return False
+    for c in checks:
+        if isinstance(c, dict) and c.get('code') in (
+            'q4_annual_leak',
+            'cumulative_ytd_leak',
+            'comparative_annual_leak',
+            'foreign_currency_usd',
+        ):
+            return True
+    return False
+
+
 def _pick_effective_reports(reports: List[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]], str]:
     """Return (latest_bs_report, ttm_flow_reports, report_period_label).
 
     Prefers `valid` (auto_verified) reports, `Group` level over `Company`.
     Uses TTM sum of latest 4 distinct quarters if at least as recent as the latest
-    Annual report; otherwise uses the latest Annual report.
+    Annual report and none of the quarters are flagged with a Q4/YTD leak;
+    otherwise uses the latest Annual report.
     """
-    valid = [r for r in reports if (r.get('status') or '').lower() == 'valid']
+    valid = [
+        r for r in reports
+        if (r.get('status') or '').lower() == 'valid' and not _has_leak_check(r)
+    ]
     if not valid:
         return None, [], ''
 
@@ -205,10 +231,29 @@ def _compute_row_for_company(
             total_debt = sum(present_debt)
 
     np_ttm = _sum_col(flow_reps, 'net_profit')
+    pa_ttm = _sum_col(flow_reps, 'profit_attributable_to_parent')
     rev_ttm = _sum_col(flow_reps, 'revenue')
     eps_ttm = _sum_col(flow_reps, 'eps')
     if eps_ttm is None and np_ttm is not None and shares is not None and shares > 0:
         eps_ttm = np_ttm / shares
+
+    # Split-safe P/E guard: if summed historical raw eps * shares diverges > 1.5x from
+    # TTM attributable/net profit (e.g. post-split price vs pre-split EPS), use
+    # profit / current shares so stock splits never produce bogus P/E = 1-2x.
+    profit_for_pe = pa_ttm if (pa_ttm is not None and pa_ttm > 0) else np_ttm
+    if (
+        eps_ttm is not None
+        and eps_ttm > 0
+        and profit_for_pe is not None
+        and profit_for_pe > 0
+        and shares is not None
+        and shares > 0
+    ):
+        eps_implied_profit = eps_ttm * shares
+        div_ratio = max(eps_implied_profit / profit_for_pe, profit_for_pe / eps_implied_profit)
+        if div_ratio > 1.5:
+            eps_ttm = profit_for_pe / shares
+            pe_reason = 'split_adjusted_from_profit'
 
     # P/E (TTM)
     if latest_price is None or latest_price <= 0:
