@@ -1037,6 +1037,7 @@ def extract_pdf(
         stored_reports=stored_reports,
         comparative_fp_month=comp_fp_col.month if comp_fp_col else None,
         fye_month=fye_month,
+        is_financial=(profile_used in ('bank', 'finance', 'insurance')),
     )
 
     if not ablate_fields and any(
@@ -1110,6 +1111,7 @@ def extract_pdf(
                 stored_reports=stored_reports,
                 comparative_fp_month=comp_fp_col.month if comp_fp_col else None,
                 fye_month=fye_month,
+                is_financial=(profile_used in ('bank', 'finance', 'insurance')),
             )
             t2_err_count = sum(1 for i in t2_issues if i.severity == 'error')
             if t2_err_count < t1_err_count and not any(i.code == 'level_mismatch' and i.severity == 'error' for i in t2_issues):

@@ -13,7 +13,8 @@ THOUSANDS_RE = re.compile(
 )
 MILLIONS_RE = re.compile(
     r"(sri\s+lanka\s+rupees\s+millions|rupees\s+in\s+millions|rupees\s+millions|"
-    r"rs\.?\s*[.,]?\s*mn\b|lkr\s*[.,]?\s*mn\b|rs\.?\s*m\b|in\s+millions)",
+    r"(?:rs|lkr)\s*[.,]?\s*'?\s*mn\b|(?:rs|lkr)\.?\s*\(\s*'?\s*(?:mn|m|million|millions)\s*\)|"
+    r"(?:rs|lkr)\.?\s*'?\s*m\b|(?:rs|lkr)\.?\s+millions?\b|in\s+millions?\b)",
     re.IGNORECASE,
 )
 RUPEES_BASE_RE = re.compile(
@@ -334,7 +335,7 @@ def apply_historical_unit_scale_guardrail(
     stored_reports: Sequence[Any],
     unit_multiplier: Optional[int] = None,
 ) -> Tuple[Dict[str, Any], int, bool]:
-    """Promote RS. (1x) extraction to RS. '000 (1000x) when equity/assets are ~1,000x below historical median."""
+    """Promote RS. (1x) extraction to RS. '000 (1000x) or Rs. Mn (1,000,000x) when equity/assets are ~1,000x/1,000,000x below historical median."""
     eff_mult = int(unit_multiplier if unit_multiplier is not None else (values.get('units_multiplier') or 1))
     if eff_mult != 1 or not stored_reports:
         return dict(values), eff_mult, False
@@ -372,31 +373,39 @@ def apply_historical_unit_scale_guardrail(
     eq_ratio = (med_eq / float(eq)) if (med_eq and eq is not None and float(eq) > 0) else None
     as_ratio = (med_as / float(as_)) if (med_as and as_ is not None and float(as_) > 0) else None
 
-    mismatch_1000x = bool(
-        (eq_ratio is not None and 400.0 <= eq_ratio <= 2500.0)
-        or (as_ratio is not None and 400.0 <= as_ratio <= 2500.0)
-    )
-    if not mismatch_1000x:
+    promoted_mult: Optional[int] = None
+    if (eq_ratio is not None and 400_000.0 <= eq_ratio <= 2_500_000.0) or (
+        as_ratio is not None and 400_000.0 <= as_ratio <= 2_500_000.0
+    ):
+        promoted_mult = 1_000_000
+    elif (eq_ratio is not None and 400.0 <= eq_ratio <= 2_500.0) or (
+        as_ratio is not None and 400.0 <= as_ratio <= 2_500.0
+    ):
+        promoted_mult = 1_000
+
+    if promoted_mult is None:
         return dict(values), eff_mult, False
 
+    scale_f = float(promoted_mult)
     out = dict(values)
     for col in _GUARDRAIL_BS_CF_FIELDS:
         if out.get(col) is not None:
-            out[col] = float(out[col]) * 1000.0
+            out[col] = float(out[col]) * scale_f
 
     rev = out.get('revenue')
     scale_is = True
-    if med_rev and rev is not None and float(rev) > 0 and (med_rev / float(rev)) < 100.0:
+    is_threshold = 100_000.0 if promoted_mult == 1_000_000 else 100.0
+    if med_rev and rev is not None and float(rev) > 0 and (med_rev / float(rev)) < is_threshold:
         scale_is = False
     if scale_is:
         for col in _GUARDRAIL_IS_FIELDS:
             if out.get(col) is not None:
-                out[col] = float(out[col]) * 1000.0
+                out[col] = float(out[col]) * scale_f
 
     if 'units_multiplier' in out:
-        out['units_multiplier'] = 1000
+        out['units_multiplier'] = promoted_mult
     if 'units_source' in out:
         out['units_source'] = 'auto'
     if 'needs_unit_confirmation' in out:
         out['needs_unit_confirmation'] = 0
-    return out, 1000, True
+    return out, promoted_mult, True

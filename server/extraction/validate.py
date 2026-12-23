@@ -1,4 +1,5 @@
 import json
+import statistics
 from typing import Dict, List, Optional, Tuple
 from ..models import ReportRecord
 from .models import ValidationIssue, ValidatorInputs, ValueProvenance
@@ -40,6 +41,8 @@ def run_validation_suite(
     stored_reports: Optional[List[ReportRecord]] = None,
     comparative_fp_month: Optional[int] = None,
     fye_month: Optional[int] = None,
+    is_financial: bool = False,
+    currency: Optional[str] = None,
 ) -> Tuple[List[ValidationIssue], ValidatorInputs]:
     issues: List[ValidationIssue] = []
     mult = int(unit_multiplier or 1)
@@ -109,15 +112,53 @@ def run_validation_suite(
     tl = primary.get('total_liabilities')
     teal = primary.get('total_equity_and_liabilities')
 
+    if currency is not None and currency.strip().upper() not in ('', 'LKR', 'RS', 'RS.'):
+        cur_code = currency.strip().upper()
+        issues.append(
+            ValidationIssue(
+                code='foreign_currency_usd' if cur_code == 'USD' else 'foreign_currency',
+                message=f'Report currency is {cur_code}, not LKR; requires manual review/FX conversion before scoring',
+            )
+        )
+
     if ta is not None and ta <= 0:
         issues.append(
             ValidationIssue(code='sign_and_range_sanity', message='Total assets must be positive')
+        )
+    elif (
+        ta is not None
+        and 0 < ta < 1_000_000
+        and (shares_outstanding is None or shares_outstanding >= 10_000)
+    ):
+        issues.append(
+            ValidationIssue(
+                code='sign_and_range_sanity',
+                message=f'Total assets ({ta:,.0f}) is implausibly small (< 1,000,000); possible note-number extraction or missed unit multiplier',
+            )
         )
 
     rev = primary.get('revenue')
     if rev is not None and rev < 0:
         issues.append(
             ValidationIssue(code='sign_and_range_sanity', message='Revenue cannot be negative')
+        )
+
+    gp = primary.get('gross_profit')
+    if not is_financial and gp is not None and rev is not None and rev > 0 and gp > rev * 1.01:
+        issues.append(
+            ValidationIssue(
+                code='gross_profit_exceeds_revenue',
+                message=f'Gross profit ({gp:,.0f}) exceeds revenue ({rev:,.0f}) by >1%; possible column or period mismatch',
+            )
+        )
+
+    p_period_check = primary.get('profit_for_period')
+    if ta is not None and ta > 0 and p_period_check is not None and abs(p_period_check) > ta * 2.0:
+        issues.append(
+            ValidationIssue(
+                code='mixed_scale_detected',
+                message=f'Profit for period ({p_period_check:,.0f}) exceeds 2x total assets ({ta:,.0f}); possible mixed IS/BS unit scale',
+            )
         )
 
     if ta is not None and ta > 0 and te is not None and tl is not None:
@@ -296,6 +337,55 @@ def run_validation_suite(
 
     if stored_reports and fiscal_year is not None and period:
         same_level = [r for r in stored_reports if r.level == level and r.status == 'valid']
+
+        # Historical 100x / 0.01x scale jump guard (excludes current fiscal_year+period)
+        other_valid = [
+            r for r in same_level
+            if not (r.fiscal_year == fiscal_year and r.period == period)
+        ]
+        if len(other_valid) >= 2:
+            hist_ta = [float(r.total_assets) for r in other_valid if r.total_assets is not None and float(r.total_assets) > 0]
+            if ta is not None and ta > 0 and len(hist_ta) >= 2:
+                med_ta = statistics.median(hist_ta)
+                ratio_ta = ta / med_ta
+                if ratio_ta >= 100.0 or ratio_ta <= 0.01:
+                    issues.append(
+                        ValidationIssue(
+                            code='historical_scale_jump',
+                            message=f'Total assets ({ta:,.0f}) jumped {ratio_ta:.4g}x vs median ({med_ta:,.0f}); possible unit/scale error',
+                        )
+                    )
+            hist_rev = [float(r.revenue) for r in other_valid if r.revenue is not None and float(r.revenue) > 0]
+            if rev is not None and rev > 0 and len(hist_rev) >= 2:
+                med_rev = statistics.median(hist_rev)
+                ratio_rev = rev / med_rev
+                if ratio_rev >= 100.0 or ratio_rev <= 0.01:
+                    issues.append(
+                        ValidationIssue(
+                            code='historical_scale_jump',
+                            message=f'Revenue ({rev:,.0f}) jumped {ratio_rev:.4g}x vs median ({med_rev:,.0f}); possible unit/scale error',
+                        )
+                    )
+
+        # Comparative consecutive Annual leak guard
+        if period == 'Annual':
+            prev_ann = next(
+                (r for r in same_level if r.fiscal_year == fiscal_year - 1 and r.period == 'Annual'),
+                None,
+            )
+            if (
+                prev_ann is not None
+                and rev is not None and rev > 0 and prev_ann.revenue is not None and float(prev_ann.revenue) > 0
+                and ta is not None and ta > 0 and prev_ann.total_assets is not None and float(prev_ann.total_assets) > 0
+                and _close(rev, float(prev_ann.revenue), mult, rel=0.0005)
+                and _close(ta, float(prev_ann.total_assets), mult, rel=0.0005)
+            ):
+                issues.append(
+                    ValidationIssue(
+                        code='comparative_annual_leak',
+                        message=f'FY{fiscal_year} Annual revenue and total assets match FY{fiscal_year - 1} Annual; likely comparative column leaked',
+                    )
+                )
         if comparative_fp_month is not None and fye_month is not None:
             if comparative_fp_month == fye_month:
                 bs_prev = next(
@@ -376,6 +466,20 @@ def run_validation_suite(
         }
         annual_rec = by_yr_period.get('Annual')
         if annual_rec is not None:
+            # Q4 12-month Annual leak guard
+            if (
+                period == 'Q4'
+                and rev is not None and rev > 0 and annual_rec.revenue is not None and float(annual_rec.revenue) > 0
+                and p_period is not None and annual_rec.net_profit is not None
+                and _close(rev, float(annual_rec.revenue), mult, rel=0.005)
+                and _close(p_period, float(annual_rec.net_profit), mult, rel=0.005)
+            ):
+                issues.append(
+                    ValidationIssue(
+                        code='q4_annual_leak',
+                        message=f'Q4 revenue ({rev:,.0f}) and net profit ({p_period:,.0f}) match FY{fiscal_year} Annual within 0.5%; likely 12-month column leaked into Q4',
+                    )
+                )
             q_recs: Dict[str, Dict[str, Optional[float]]] = {}
             for qk in ('Q1', 'Q2', 'Q3', 'Q4'):
                 if qk in by_yr_period:
