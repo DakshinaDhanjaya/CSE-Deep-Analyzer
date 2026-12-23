@@ -1066,39 +1066,53 @@ def retry_failed_download_job(job_id: str, auto_resume: bool = True) -> Optional
     return get_download_job(job_id)
 
 
-def build_job_detail(job_id: str) -> Optional[Dict[str, Any]]:
-    job = get_download_job(job_id)
-    if job is None:
-        return None
-    items = list_download_items(job_id)
-    # Live-join current extraction_status from reports by normalized pdf_path
-    # so Downloader always reflects AI Recovery / manual updates immediately.
-    live_ext_by_path: Dict[str, str] = {}
+_live_ext_cache: Tuple[float, Dict[str, str]] = (0.0, {})
+
+
+def _fast_norm_path(p: str) -> str:
+    return os.path.normcase(os.path.normpath(str(p).strip()))
+
+
+def _get_live_ext_map() -> Dict[str, str]:
+    global _live_ext_cache
+    now = time.monotonic()
+    ts, cached = _live_ext_cache
+    if cached and (now - ts) < 3.0:
+        return cached
+    out: Dict[str, str] = {}
     try:
         db = get_db()
         for r in db.execute(
             "SELECT pdf_path, extraction_status FROM reports WHERE pdf_path IS NOT NULL AND TRIM(pdf_path) != ''"
         ).fetchall():
             if r[0] and r[1]:
-                norm_p = str(Path(r[0]).resolve()).lower()
+                norm_p = _fast_norm_path(r[0])
                 # Prefer auto_verified over needs_review if dual-class rows share a PDF
-                prev = live_ext_by_path.get(norm_p)
+                prev = out.get(norm_p)
                 if prev != 'auto_verified':
-                    live_ext_by_path[norm_p] = str(r[1])
+                    out[norm_p] = str(r[1])
     except Exception:
         pass
+    _live_ext_cache = (now, out)
+    return out
+
+
+def build_job_detail(job_id: str) -> Optional[Dict[str, Any]]:
+    job = get_download_job(job_id)
+    if job is None:
+        return None
+    items = list_download_items(job_id)
+    # Fast in-memory cached live-join (zero filesystem Path.resolve syscalls)
+    live_ext_by_path = _get_live_ext_map()
 
     by_company: Dict[str, Dict[str, Any]] = {}
     serialized_items: List[Dict[str, Any]] = []
     for it in items:
         d = it.model_dump()
         if it.target_path:
-            try:
-                live_st = live_ext_by_path.get(str(Path(it.target_path).resolve()).lower())
-                if live_st:
-                    d['extraction_status'] = live_st
-            except Exception:
-                pass
+            live_st = live_ext_by_path.get(_fast_norm_path(it.target_path))
+            if live_st:
+                d['extraction_status'] = live_st
         serialized_items.append(d)
         comp = by_company.setdefault(
             it.symbol,

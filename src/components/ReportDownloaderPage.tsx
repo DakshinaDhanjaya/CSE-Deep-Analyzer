@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { formatColomboDateTime } from '../lib/utils';
 import {
   AlertTriangle,
@@ -75,8 +75,11 @@ export default function ReportDownloaderPage() {
   const [recentJobs, setRecentJobs] = useState<DownloadJobRecord[]>([]);
   const [activeJobDetail, setActiveJobDetail] = useState<DownloadJobDetail | null>(null);
   const [progressExpanded, setProgressExpanded] = useState(true);
+  const [showAllCompanies, setShowAllCompanies] = useState(false);
   const [progressFilter, setProgressFilter] = useState<'all' | 'errors' | 'done'>('all');
   const [progressSearch, setProgressSearch] = useState('');
+  const pollAbortRef = useRef<AbortController | null>(null);
+  const controlEpochRef = useRef(0);
   const [libraryTree, setLibraryTree] = useState<LibraryTreeResponse | null>(null);
   const [libraryExpanded, setLibraryExpanded] = useState(false);
   const [reorgPlan, setReorgPlan] = useState<ReorganizePlanResponse | null>(null);
@@ -138,21 +141,42 @@ export default function ReportDownloaderPage() {
     const status = activeJobDetail?.job.status;
     const jobId = activeJobDetail?.job.id;
     if (!jobId || (status !== 'running' && status !== 'pending')) return;
-    const timer = setInterval(async () => {
+    let cancelled = false;
+    let timerId: number | null = null;
+
+    const tick = async () => {
+      if (cancelled) return;
+      const epoch = controlEpochRef.current;
+      const ac = new AbortController();
+      pollAbortRef.current = ac;
       try {
-        const dRes = await fetch(`/api/downloader/jobs/${jobId}`).then((r) => r.json());
+        const dRes = await fetch(`/api/downloader/jobs/${jobId}`, { signal: ac.signal }).then((r) => r.json());
+        if (cancelled || epoch !== controlEpochRef.current) return;
         if (dRes && dRes.job) setActiveJobDetail(dRes);
-        const listRes = await fetch('/api/downloader/jobs').then((r) => r.json());
+        const listRes = await fetch('/api/downloader/jobs', { signal: ac.signal }).then((r) => r.json());
+        if (cancelled || epoch !== controlEpochRef.current) return;
         if (listRes.jobs) setRecentJobs(listRes.jobs);
         if (dRes?.job?.status && dRes.job.status !== 'running' && dRes.job.status !== 'pending') {
-          const tRes = await fetch('/api/downloader/library-tree').then((r) => r.json());
-          if (tRes && tRes.companies) setLibraryTree(tRes);
+          const tRes = await fetch('/api/downloader/library-tree', { signal: ac.signal }).then((r) => r.json());
+          if (!cancelled && tRes && tRes.companies) setLibraryTree(tRes);
+          return;
         }
       } catch {
-        return;
+        // Ignore aborted or transient poll failures
+      } finally {
+        if (pollAbortRef.current === ac) pollAbortRef.current = null;
       }
-    }, 1000);
-    return () => clearInterval(timer);
+      if (!cancelled) {
+        timerId = window.setTimeout(tick, 1200);
+      }
+    };
+
+    timerId = window.setTimeout(tick, 1000);
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+      pollAbortRef.current?.abort();
+    };
   }, [activeJobDetail?.job.id, activeJobDetail?.job.status]);
 
   const estimatedScopeCount = useMemo(() => {
@@ -298,15 +322,24 @@ export default function ReportDownloaderPage() {
   };
 
   const runJobControl = async (jobId: string, action: 'pause' | 'resume' | 'cancel' | 'retry') => {
+    // Abort any in-flight poll immediately so POST never waits behind stale GET
+    controlEpochRef.current += 1;
+    pollAbortRef.current?.abort();
     setBusy(action);
     setJobControlPending(action);
     setError(null);
+    // 0ms optimistic state transition before network round-trip
+    const optimisticState =
+      action === 'pause' ? 'pausing' : action === 'cancel' ? 'stopping' : action === 'resume' ? 'running' : 'running';
+    setActiveJobDetail((prev) =>
+      prev && prev.job.id === jobId ? { ...prev, job: { ...prev.job, state: optimisticState } as any } : prev
+    );
     try {
       const res = await fetch(`/api/downloader/jobs/${jobId}/${action}`, { method: 'POST' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || `Failed to ${action}`);
       if (data.detail) setActiveJobDetail(data.detail);
-      await refreshMeta();
+      refreshMeta();
     } catch (err: any) {
       setError(err.message || `Action ${action} failed`);
     } finally {
@@ -1317,44 +1350,60 @@ export default function ReportDownloaderPage() {
                       className={`${t.input} px-2 py-1 w-40 text-[10px]`}
                     />
                   </div>
-                  {progressExpanded && (
-                    <div className="max-h-[420px] overflow-y-auto pr-1">
-                      {filteredCompanies.length === 0 ? (
+                  {progressExpanded && (() => {
+                    const sortedCompanies = [...filteredCompanies].sort((a, b) => {
+                      const rank = (cp: typeof a) => (cp.failed > 0 ? 0 : cp.pending > 0 ? 1 : 2);
+                      return rank(a) - rank(b) || a.symbol.localeCompare(b.symbol);
+                    });
+                    const visibleCompanies = showAllCompanies ? sortedCompanies : sortedCompanies.slice(0, 30);
+                    const hiddenCount = Math.max(0, sortedCompanies.length - visibleCompanies.length);
+                    return (
+                    <div className="max-h-[420px] overflow-y-auto pr-1 space-y-2">
+                      {sortedCompanies.length === 0 ? (
                         <div className={`text-center py-6 text-[11px] font-mono ${t.textMuted}`}>
                           No companies match the current filter.
                         </div>
                       ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                          {filteredCompanies.map((cp) => {
-                            const cDone = cp.done + cp.skipped + cp.failed;
-                            const cPct = cp.total > 0 ? Math.round((cDone / cp.total) * 100) : 0;
-                            return (
-                              <div key={cp.symbol} className={`${t.subCard} p-2 text-[10px] font-mono space-y-1`}>
-                                <div className="flex justify-between items-center">
-                                  <span className={`font-bold ${t.textPrimary}`}>{cp.symbol}</span>
-                                  <button
-                                    onClick={() => handleOpenFolder(null, cp.symbol)}
-                                    className={`${t.isDark ? 'text-blue-400' : 'text-blue-600'} hover:underline flex items-center gap-1`}
-                                  >
-                                    <FolderOpen size={10} /> Folder
-                                  </button>
-                                </div>
-                                <div className={`w-full h-1.5 ${t.isDark ? 'bg-slate-800' : 'bg-slate-200'} rounded-full overflow-hidden`}>
-                                  <div
-                                    className={`h-full ${cp.failed > 0 ? 'bg-amber-500' : 'bg-emerald-500'}`}
-                                    style={{ width: `${cPct}%` }}
-                                  />
-                                </div>
-                                <div className={t.textMuted}>
-                                  {cp.done} done · {cp.skipped} skip · {cp.failed} err / {cp.total}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
+                        <>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                            {visibleCompanies.map((cp) => (
+                              <CompanyProgressCard
+                                key={cp.symbol}
+                                cp={cp}
+                                isDark={t.isDark}
+                                textPrimary={t.textPrimary}
+                                textMuted={t.textMuted}
+                                onOpenFolder={handleOpenFolder}
+                              />
+                            ))}
+                          </div>
+                          {hiddenCount > 0 && (
+                            <div className="flex justify-center pt-1">
+                              <button
+                                type="button"
+                                onClick={() => setShowAllCompanies(true)}
+                                className={`px-3 py-1 rounded border text-[10px] font-bold uppercase ${t.secondaryBtn}`}
+                              >
+                                Show all {sortedCompanies.length} companies (+{hiddenCount} more)
+                              </button>
+                            </div>
+                          )}
+                          {showAllCompanies && sortedCompanies.length > 30 && (
+                            <div className="flex justify-center pt-1">
+                              <button
+                                type="button"
+                                onClick={() => setShowAllCompanies(false)}
+                                className={`px-3 py-1 rounded border text-[10px] font-bold uppercase ${t.secondaryBtn}`}
+                              >
+                                Show first 30 only
+                              </button>
+                            </div>
+                          )}
+                        </>
                       )}
                     </div>
-                  )}
+                    );
+                  })()}
                 </>
               );
             })()}
@@ -1671,3 +1720,48 @@ export default function ReportDownloaderPage() {
     </PageShell>
   );
 }
+
+const CompanyProgressCard = memo(function CompanyProgressCard({
+  cp,
+  isDark,
+  textPrimary,
+  textMuted,
+  onOpenFolder,
+}: {
+  cp: { symbol: string; done: number; skipped: number; failed: number; total: number };
+  isDark: boolean;
+  textPrimary: string;
+  textMuted: string;
+  onOpenFolder: (path: string | null, symbol: string) => void;
+}) {
+  const cDone = cp.done + cp.skipped + cp.failed;
+  const cPct = cp.total > 0 ? Math.round((cDone / cp.total) * 100) : 0;
+  return (
+    <div
+      className={`rounded-lg border p-2 text-[10px] font-mono space-y-1 ${
+        isDark
+          ? 'bg-slate-900/60 border-white/10'
+          : 'bg-slate-50 border-slate-200'
+      }`}
+    >
+      <div className="flex justify-between items-center">
+        <span className={`font-bold ${textPrimary}`}>{cp.symbol}</span>
+        <button
+          onClick={() => onOpenFolder(null, cp.symbol)}
+          className={`${isDark ? 'text-blue-400' : 'text-blue-600'} hover:underline flex items-center gap-1`}
+        >
+          <FolderOpen size={10} /> Folder
+        </button>
+      </div>
+      <div className={`w-full h-1.5 ${isDark ? 'bg-slate-800' : 'bg-slate-200'} rounded-full overflow-hidden`}>
+        <div
+          className={`h-full ${cp.failed > 0 ? 'bg-amber-500' : 'bg-emerald-500'}`}
+          style={{ width: `${cPct}%` }}
+        />
+      </div>
+      <div className={textMuted}>
+        {cp.done} done · {cp.skipped} skip · {cp.failed} err / {cp.total}
+      </div>
+    </div>
+  );
+});

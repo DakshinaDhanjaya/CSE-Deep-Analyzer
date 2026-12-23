@@ -291,3 +291,54 @@ def test_process_download_job_end_to_end_streaming_and_403_handling(tmp_path: Pa
         set_db_for_tests(None)
         conn.close()
 
+
+def test_pause_and_cancel_endpoints_return_under_200ms(tmp_path: Path):
+    from fastapi.testclient import TestClient
+    from server.app import create_app
+    from server.db.connection import set_db_for_tests
+    from server.db.downloader import create_download_job
+    from server.models import DownloadPreviewItem
+
+    db_file = tmp_path / 'dl_latency.db'
+    conn = create_database(str(db_file))
+    set_db_for_tests(conn)
+    try:
+        job = create_download_job(
+            mode='download_only',
+            throttle_ms=1500,
+            items=[
+                DownloadPreviewItem(
+                    key='lat1',
+                    symbol='TST.N0000',
+                    company_name='Test PLC',
+                    canonical_sector='Capital Goods',
+                    file_text='Interim Q1',
+                    report_path='cmt/upload_report_file/lat1.pdf',
+                    report_type='Quarterly',
+                    fiscal_year=2026,
+                    fiscal_period='Q1',
+                    fiscal_period_label='FY2026 Q1',
+                    period_end_date='2026-06-30',
+                    target_path=str(tmp_path / 'pdfs' / 'TST.N0000' / 'FY2026' / 'lat1.pdf'),
+                )
+            ],
+        )
+        client = TestClient(create_app())
+
+        t0 = time.monotonic()
+        r_pause = client.post(f'/api/downloader/jobs/{job.id}/pause')
+        pause_ms = (time.monotonic() - t0) * 1000.0
+        assert r_pause.status_code == 200
+        assert pause_ms < 200.0
+        assert r_pause.json()['detail']['job']['state'] == 'paused'
+
+        t1 = time.monotonic()
+        r_cancel = client.post(f'/api/downloader/jobs/{job.id}/cancel')
+        cancel_ms = (time.monotonic() - t1) * 1000.0
+        assert r_cancel.status_code == 200
+        assert cancel_ms < 200.0
+        assert r_cancel.json()['detail']['job']['state'] == 'stopped'
+    finally:
+        set_db_for_tests(None)
+        conn.close()
+

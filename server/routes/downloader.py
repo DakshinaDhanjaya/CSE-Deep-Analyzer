@@ -156,7 +156,7 @@ async def downloader_job_stream(job_id: str):
 
 @router.get('/jobs/{job_id}')
 async def downloader_job_detail(job_id: str):
-    detail = build_job_detail(job_id)
+    detail = await asyncio.to_thread(build_job_detail, job_id)
     if detail is None:
         raise HTTPException(status_code=404, detail='Download job not found')
     return detail
@@ -167,7 +167,8 @@ async def downloader_pause_job(job_id: str):
     job = pause_download_job(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail='Download job not found')
-    return {'success': True, 'detail': build_job_detail(job_id)}
+    detail = await asyncio.to_thread(build_job_detail, job_id)
+    return {'success': True, 'detail': detail}
 
 
 @router.post('/jobs/{job_id}/resume')
@@ -176,7 +177,8 @@ async def downloader_resume_job(job_id: str):
     job = resume_download_job(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail='Download job not found')
-    return {'success': True, 'detail': build_job_detail(job_id)}
+    detail = await asyncio.to_thread(build_job_detail, job_id)
+    return {'success': True, 'detail': detail}
 
 
 @router.post('/jobs/{job_id}/cancel')
@@ -184,7 +186,8 @@ async def downloader_cancel_job(job_id: str):
     job = cancel_download_job(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail='Download job not found')
-    return {'success': True, 'detail': build_job_detail(job_id)}
+    detail = await asyncio.to_thread(build_job_detail, job_id)
+    return {'success': True, 'detail': detail}
 
 
 @router.post('/jobs/{job_id}/retry')
@@ -193,7 +196,8 @@ async def downloader_retry_job(job_id: str):
     job = retry_failed_download_job(job_id, auto_resume=True)
     if job is None:
         raise HTTPException(status_code=404, detail='Download job not found')
-    return {'success': True, 'detail': build_job_detail(job_id)}
+    detail = await asyncio.to_thread(build_job_detail, job_id)
+    return {'success': True, 'detail': detail}
 
 
 @router.get('/presets')
