@@ -28,6 +28,7 @@ import type {
 import { getBadgeClass, useThemeTokens } from '../theme.js';
 import CompanySearchInput from './CompanySearchInput.js';
 import { KpiCard, PageHeader, PageShell, StatusBadge } from './ui/PagePrimitives.js';
+import DataQualityAuditPanel from './DataQualityAuditPanel.js';
 
 type AiProvider = 'gemini' | 'groq' | 'openrouter' | 'cerebras' | 'mistral' | 'sambanova';
 
@@ -97,7 +98,7 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'eligible' | 'technical' | 'review' | 'spsl20'>('all');
-  const [activeSubTab, setActiveSubTab] = useState<'ai_center' | 'companies'>('ai_center');
+  const [activeSubTab, setActiveSubTab] = useState<'ai_center' | 'companies' | 'quality_audit'>('ai_center');
   const [tier3Status, setTier3Status] = useState<any>(null);
   const [tier3Triggering, setTier3Triggering] = useState(false);
   const [controlPending, setControlPending] = useState<'pause' | 'resume' | 'stop' | null>(null);
@@ -579,6 +580,13 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
                 className={`px-3 py-1.5 ${activeSubTab === 'companies' ? t.tabActive : t.tabInactive}`}
               >
                 Company Coverage
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSubTab('quality_audit')}
+                className={`px-3 py-1.5 ${activeSubTab === 'quality_audit' ? t.tabActive : t.tabInactive}`}
+              >
+                Quality Audit
               </button>
             </div>
             <button
@@ -1673,6 +1681,10 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
             )}
           </div>
         </div>
+      )}
+
+      {activeSubTab === 'quality_audit' && (
+        <DataQualityAuditPanel onInspectSymbol={onOpenExplorer} />
       )}
 
       {activeSubTab === 'companies' && (
