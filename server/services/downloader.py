@@ -1111,8 +1111,25 @@ def build_job_detail(job_id: str) -> Optional[Dict[str, Any]]:
             comp['pending'] += 1
 
     per_company = sorted(by_company.values(), key=lambda c: c['symbol'])
+    job_payload = job.model_dump()
+    ctrl = _active_job_controls.get(job_id)
+    if ctrl is not None:
+        job_payload['state'] = ctrl.state
+        job_payload['pause_reason'] = ctrl.pause_reason
+    else:
+        status_to_state = {
+            'pending': 'idle',
+            'running': 'running',
+            'paused': 'paused',
+            'cancelled': 'stopped',
+            'completed': 'completed',
+            'completed_with_errors': 'completed',
+            'failed': 'failed',
+        }
+        job_payload['state'] = status_to_state.get(job.status, 'idle')
+        job_payload['pause_reason'] = None
     return {
-        'job': job.model_dump(),
+        'job': job_payload,
         'items': serialized_items,
         'per_company': per_company,
     }

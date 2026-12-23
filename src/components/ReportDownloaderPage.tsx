@@ -83,6 +83,7 @@ export default function ReportDownloaderPage() {
 
   const [exportDir, setExportDir] = useState('data/exports');
   const [busy, setBusy] = useState<string | null>(null);
+  const [jobControlPending, setJobControlPending] = useState<'pause' | 'resume' | 'cancel' | 'retry' | null>(null);
   const [offlineMode, setOfflineMode] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -298,6 +299,7 @@ export default function ReportDownloaderPage() {
 
   const runJobControl = async (jobId: string, action: 'pause' | 'resume' | 'cancel' | 'retry') => {
     setBusy(action);
+    setJobControlPending(action);
     setError(null);
     try {
       const res = await fetch(`/api/downloader/jobs/${jobId}/${action}`, { method: 'POST' });
@@ -309,6 +311,7 @@ export default function ReportDownloaderPage() {
       setError(err.message || `Action ${action} failed`);
     } finally {
       setBusy(null);
+      setJobControlPending(null);
     }
   };
 
@@ -1165,24 +1168,24 @@ export default function ReportDownloaderPage() {
               )}
               <button
                 onClick={() => runJobControl(job.id, 'pause')}
-                disabled={job.status !== 'running'}
+                disabled={job.status !== 'running' || jobControlPending !== null}
                 className={`px-2.5 py-1 ${getBadgeClass('amber', t.isDark)} rounded-lg text-[10px] font-bold uppercase disabled:opacity-40 flex items-center gap-1`}
               >
-                <Pause size={11} /> Pause
+                <Pause size={11} /> {jobControlPending === 'pause' || (job as any).state === 'pausing' ? 'Pausing...' : 'Pause'}
               </button>
               <button
                 onClick={() => runJobControl(job.id, 'resume')}
-                disabled={job.status !== 'paused' && job.status !== 'pending'}
+                disabled={(job.status !== 'paused' && job.status !== 'pending') || jobControlPending !== null}
                 className={`px-2.5 py-1 ${getBadgeClass('emerald', t.isDark)} rounded-lg text-[10px] font-bold uppercase disabled:opacity-40 flex items-center gap-1`}
               >
-                <Play size={11} /> Resume
+                <Play size={11} /> {jobControlPending === 'resume' ? 'Resuming...' : 'Resume'}
               </button>
               <button
                 onClick={() => runJobControl(job.id, 'cancel')}
-                disabled={job.status === 'cancelled' || job.status === 'completed'}
+                disabled={job.status === 'cancelled' || job.status === 'completed' || jobControlPending !== null}
                 className={`px-2.5 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase disabled:opacity-40 flex items-center gap-1`}
               >
-                <XCircle size={11} /> Cancel
+                <XCircle size={11} /> {jobControlPending === 'cancel' || (job as any).state === 'stopping' ? 'Stopping...' : 'Stop'}
               </button>
               <button
                 onClick={() => runJobControl(job.id, 'retry')}
@@ -1195,9 +1198,31 @@ export default function ReportDownloaderPage() {
           </div>
 
           <div className="space-y-1">
-            {job.status === 'paused' && (
-              <div className={`p-2 ${getBadgeClass('amber', t.isDark)} rounded-lg text-[11px] font-mono`}>
-                Job paused (resumable across restarts). Click <strong>Resume</strong> to continue remaining pending files.
+            {(job.status === 'paused' || Boolean((job as any).pause_reason)) && (
+              <div className={`p-2.5 ${getBadgeClass('amber', t.isDark)} rounded-lg text-[11px] font-mono flex flex-wrap items-center justify-between gap-2`}>
+                <span>
+                  {(job as any).pause_reason
+                    ? <><strong>Paused:</strong> {(job as any).pause_reason}</>
+                    : <>Job paused (resumable across restarts). Click <strong>Resume</strong> to continue remaining pending files.</>}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => runJobControl(job.id, 'resume')}
+                    disabled={jobControlPending !== null}
+                    className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold uppercase hover:bg-emerald-500 disabled:opacity-50"
+                  >
+                    {jobControlPending === 'resume' ? 'Resuming...' : 'Resume'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => runJobControl(job.id, 'cancel')}
+                    disabled={jobControlPending !== null}
+                    className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold uppercase hover:bg-rose-500 disabled:opacity-50"
+                  >
+                    {jobControlPending === 'cancel' ? 'Stopping...' : 'Stop'}
+                  </button>
+                </div>
               </div>
             )}
             <div className={`flex justify-between text-[10px] font-mono ${t.textSecondary}`}>

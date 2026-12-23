@@ -1056,7 +1056,10 @@ _unlinked_status: Dict[str, Any] = {
 
 def get_extract_unlinked_status() -> Dict[str, Any]:
     with _unlinked_lock:
-        return dict(_unlinked_status)
+        out = dict(_unlinked_status)
+    out['state'] = _unlinked_ctrl.state
+    out['pause_reason'] = _unlinked_ctrl.pause_reason
+    return out
 
 
 def _run_extract_unlinked_worker(job_id: Optional[str] = None, limit: int = 1000) -> None:

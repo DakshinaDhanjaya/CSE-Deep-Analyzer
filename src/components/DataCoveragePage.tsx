@@ -857,6 +857,25 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
               </div>
             </div>
 
+            {tier3Status?.pause_reason && (
+              <div className={`${getBadgeClass('amber', t.isDark)} rounded-lg px-3 py-2 text-[11px] font-mono flex flex-wrap items-center justify-between gap-2`}>
+                <span className="flex items-center gap-2">
+                  <AlertCircle size={14} />
+                  <span><strong>Paused:</strong> {tier3Status.pause_reason}</span>
+                </span>
+                {tier3Status.paused && (
+                  <button
+                    type="button"
+                    onClick={() => handleBatchControl('resume')}
+                    disabled={controlPending !== null}
+                    className="px-2.5 py-1 rounded bg-emerald-600 text-white text-[10px] font-bold uppercase hover:bg-emerald-500 disabled:opacity-50"
+                  >
+                    {controlPending === 'resume' ? 'Resuming...' : 'Resume'}
+                  </button>
+                )}
+              </div>
+            )}
+
             {tier3Status?.last_error && (
               <div className={`${getBadgeClass('red', t.isDark)} rounded-lg px-3 py-2 text-[11px] font-mono flex items-center gap-2`}>
                 <AlertCircle size={14} /> {tier3Status.last_error}
