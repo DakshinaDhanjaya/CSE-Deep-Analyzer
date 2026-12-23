@@ -608,7 +608,7 @@ def get_scan_job_state(scan_id: str) -> Optional[Dict[str, Any]]:
 
 _active_job_controls: Dict[str, JobControl] = {}
 DOWNLOAD_CHUNK_SIZE = 65536
-MIN_PDF_BYTES = 16
+MIN_PDF_BYTES = 100
 
 
 def _cleanup_part_file(part_path: Path) -> None:
@@ -690,7 +690,11 @@ async def _download_pdf_bytes_throttled(
     global _last_download_request_at
     ensure_online_mode()
     normalized_rel = report_path.lstrip('/')
-    url = f'{CSE_CDN_BASE}/{normalized_rel}'
+    # CSE CDN migrated legacy `upload_report_file/...` PDFs under `cmt/upload_report_file/...`.
+    # Try the `cmt/` path on HTTP 403/404 automatically when not already prefixed.
+    candidate_rels: List[str] = [normalized_rel]
+    if normalized_rel.lower().startswith('upload_report_file/'):
+        candidate_rels.insert(0, f'cmt/{normalized_rel}')
     min_delay_sec = max(MIN_THROTTLE_MS / 1000.0, throttle_ms / 1000.0)
     ctrl = job_control or JobControl('download_tmp')
     dl_sem = get_async_download_semaphore()
@@ -713,35 +717,43 @@ async def _download_pdf_bytes_throttled(
                                 raise asyncio.CancelledError('Download stopped during throttle')
                         _last_download_request_at = time.monotonic()
 
-                    chunks: List[bytes] = []
-                    header_buf = bytearray()
-                    total_bytes = 0
-                    async with client.stream(
-                        'GET',
-                        url,
-                        headers={
-                            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-                            'Accept': 'application/pdf,*/*',
-                            'Referer': 'https://www.cse.lk/',
-                        },
-                    ) as resp:
-                        if resp.status_code == 429 or resp.status_code >= 500:
-                            raise RuntimeError(f'CDN HTTP {resp.status_code}')
-                        if resp.status_code >= 400:
-                            raise ValueError(f'CDN HTTP {resp.status_code} for {normalized_rel}')
-                        async for chunk in resp.aiter_bytes(chunk_size=DOWNLOAD_CHUNK_SIZE):
-                            if ctrl.is_stopped():
-                                raise asyncio.CancelledError('Download stopped mid-stream')
-                            if not chunk:
+                    last_http_err: Optional[Exception] = None
+                    for rel_idx, cand_rel in enumerate(candidate_rels):
+                        url = f'{CSE_CDN_BASE}/{cand_rel}'
+                        chunks: List[bytes] = []
+                        header_buf = bytearray()
+                        total_bytes = 0
+                        async with client.stream(
+                            'GET',
+                            url,
+                            headers={
+                                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+                                'Accept': 'application/pdf,*/*',
+                                'Referer': 'https://www.cse.lk/',
+                            },
+                        ) as resp:
+                            if resp.status_code == 429 or resp.status_code >= 500:
+                                raise RuntimeError(f'CDN HTTP {resp.status_code}')
+                            if resp.status_code in (403, 404) and rel_idx < len(candidate_rels) - 1:
+                                last_http_err = ValueError(f'CDN HTTP {resp.status_code} for {cand_rel}')
                                 continue
-                            if len(header_buf) < 5:
-                                header_buf.extend(chunk[: 5 - len(header_buf)])
-                            chunks.append(chunk)
-                            total_bytes += len(chunk)
+                            if resp.status_code >= 400:
+                                raise ValueError(f'CDN HTTP {resp.status_code} for {normalized_rel}')
+                            async for chunk in resp.aiter_bytes(chunk_size=DOWNLOAD_CHUNK_SIZE):
+                                if ctrl.is_stopped():
+                                    raise asyncio.CancelledError('Download stopped mid-stream')
+                                if not chunk:
+                                    continue
+                                if len(header_buf) < 5:
+                                    header_buf.extend(chunk[: 5 - len(header_buf)])
+                                chunks.append(chunk)
+                                total_bytes += len(chunk)
 
-                    if total_bytes < MIN_PDF_BYTES or not bytes(header_buf).startswith(b'%PDF-'):
-                        raise ValueError(f'Downloaded file is not a valid PDF ({normalized_rel})')
-                    return b''.join(chunks)
+                        if total_bytes < MIN_PDF_BYTES or not bytes(header_buf).startswith(b'%PDF-'):
+                            raise ValueError(f'Downloaded file is not a valid PDF ({normalized_rel})')
+                        return b''.join(chunks)
+                    if last_http_err is not None:
+                        raise last_http_err
             except (ValueError, asyncio.CancelledError):
                 raise
             except Exception as exc:

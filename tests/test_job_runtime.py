@@ -77,7 +77,7 @@ def test_wait_if_paused_resumes_and_exits_immediately_on_stop():
 
 def test_stream_download_atomic_replace_and_part_cleanup_on_cancel(tmp_path: Path):
     target_ok = tmp_path / 'ok.pdf'
-    valid_pdf = b'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n'
+    valid_pdf = b'%PDF-1.4\n' + b'0' * 120 + b'\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n'
 
     async def _run_ok():
         transport = httpx.MockTransport(
@@ -187,3 +187,107 @@ def test_stop_all_jobs_signals_and_joins_registered_worker():
         assert exited == [True]
     finally:
         unregister_job('shutdown_test')
+
+
+def test_process_download_job_end_to_end_streaming_and_403_handling(tmp_path: Path, monkeypatch):
+    from server.db.connection import set_db_for_tests
+    from server.db.downloader import create_download_job, list_download_items
+    from server.models import DownloadPreviewItem
+    from server.services import downloader as dl_mod
+
+    db_file = tmp_path / 'dl_e2e.db'
+    conn = create_database(str(db_file))
+    set_db_for_tests(conn)
+    monkeypatch.setenv('CSE_DATA_DIR', str(tmp_path))
+    monkeypatch.setattr(dl_mod, 'ensure_online_mode', lambda: None)
+    monkeypatch.setattr(dl_mod, 'MIN_THROTTLE_MS', 0)
+
+    valid_pdf_1 = b'%PDF-1.4\n%GOOD1\n' + b'0' * 120 + b'\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n'
+    valid_pdf_2 = b'%PDF-1.4\n%MIGRATED2\n' + b'1' * 120 + b'\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n'
+
+    def _mock_handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if 'really_blocked.pdf' in url:
+            return httpx.Response(403, text='Forbidden')
+        if 'migrated_2018.pdf' in url:
+            if '/cmt/upload_report_file/' in url:
+                return httpx.Response(200, content=valid_pdf_2)
+            return httpx.Response(403, text='Forbidden')
+        return httpx.Response(200, content=valid_pdf_1)
+
+    real_async_client = httpx.AsyncClient
+
+    def _patched_async_client(*args, **kwargs):
+        kwargs['transport'] = httpx.MockTransport(_mock_handler)
+        return real_async_client(*args, **kwargs)
+
+    monkeypatch.setattr(dl_mod.httpx, 'AsyncClient', _patched_async_client)
+
+    try:
+        job = create_download_job(
+            mode='download_only',
+            throttle_ms=0,
+            items=[
+                DownloadPreviewItem(
+                    key='k1',
+                    symbol='TST.N0000',
+                    company_name='Test PLC',
+                    canonical_sector='Capital Goods',
+                    file_text='Interim Q1',
+                    report_path='cmt/upload_report_file/good.pdf',
+                    report_type='Quarterly',
+                    fiscal_year=2026,
+                    fiscal_period='Q1',
+                    fiscal_period_label='FY2026 Q1',
+                    period_end_date='2026-06-30',
+                    target_path=str(tmp_path / 'pdfs' / 'TST.N0000' / 'FY2026' / 'good.pdf'),
+                ),
+                DownloadPreviewItem(
+                    key='k2',
+                    symbol='TST.N0000',
+                    company_name='Test PLC',
+                    canonical_sector='Capital Goods',
+                    file_text='Annual 2018',
+                    report_path='upload_report_file/migrated_2018.pdf',
+                    report_type='Annual',
+                    fiscal_year=2018,
+                    fiscal_period='Annual',
+                    fiscal_period_label='FY2018 Annual',
+                    period_end_date='2018-03-31',
+                    target_path=str(tmp_path / 'pdfs' / 'TST.N0000' / 'FY2018' / 'migrated_2018.pdf'),
+                ),
+                DownloadPreviewItem(
+                    key='k3',
+                    symbol='TST.N0000',
+                    company_name='Test PLC',
+                    canonical_sector='Capital Goods',
+                    file_text='Annual 2025',
+                    report_path='cmt/upload_report_file/really_blocked.pdf',
+                    report_type='Annual',
+                    fiscal_year=2025,
+                    fiscal_period='Annual',
+                    fiscal_period_label='FY2025 Annual',
+                    period_end_date='2025-03-31',
+                    target_path=str(tmp_path / 'pdfs' / 'TST.N0000' / 'FY2025' / 'really_blocked.pdf'),
+                ),
+            ],
+        )
+
+        final_job = asyncio.run(dl_mod.process_download_job(job.id))
+        items = list_download_items(job.id)
+        by_path = {it.report_path: it for it in items}
+
+        assert final_job.status == 'completed_with_errors'
+        assert final_job.completed_items == 2
+        assert final_job.failed_items == 1
+        assert by_path['cmt/upload_report_file/good.pdf'].status == 'done'
+        assert by_path['upload_report_file/migrated_2018.pdf'].status == 'done'
+        good_target = Path(by_path['cmt/upload_report_file/good.pdf'].target_path)
+        assert good_target.exists()
+        assert not good_target.with_name(f'{good_target.name}.part').exists()
+        assert by_path['cmt/upload_report_file/really_blocked.pdf'].status == 'failed'
+        assert '403' in (by_path['cmt/upload_report_file/really_blocked.pdf'].error or '')
+    finally:
+        set_db_for_tests(None)
+        conn.close()
+
