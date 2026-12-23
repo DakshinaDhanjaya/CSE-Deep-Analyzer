@@ -140,7 +140,7 @@ export default function HomePage() {
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
           <span className="font-semibold text-slate-600 dark:text-slate-400">RS Leaders:</span>
           {stats.rsLeaders.map((r) => (
-            <Link key={r.symbol} to={`/company/${encodeURIComponent(r.symbol)}`} className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:border-emerald-500/30 dark:text-emerald-200 dark:hover:bg-emerald-500/25">
+            <Link key={r.symbol} to={`/company/${encodeURIComponent(r.symbol)}`} className="px-2 py-0.5 rounded-full bg-emerald-100/90 border border-emerald-300/80 text-emerald-900 hover:bg-emerald-200/80 dark:bg-emerald-500/15 dark:border-emerald-500/30 dark:text-emerald-200 dark:hover:bg-emerald-500/25">
               {r.symbol} ({r.rs_rating})
             </Link>
           ))}
@@ -174,13 +174,13 @@ export default function HomePage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <section className="lg:col-span-2 glass-card rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-white flex items-center gap-2"><TrendingUp size={15} className="text-emerald-400" /> Top Ranked Stocks</h2>
-            <Link to="/recommendations" className="text-xs text-sky-400 hover:underline">View all →</Link>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2"><TrendingUp size={15} className="text-emerald-600 dark:text-emerald-400" /> Top Ranked Stocks</h2>
+            <Link to="/recommendations" className="text-xs font-medium text-sky-700 dark:text-sky-400 hover:underline">View all →</Link>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
-                <tr className="text-slate-400 border-b border-white/10 text-left">
+                <tr className="text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-white/10 text-left">
                   <th className="py-2 pr-2">Ticker</th>
                   <th className="py-2 pr-2">Sector</th>
                   <th className="py-2 pr-2 text-right">Price</th>
@@ -191,16 +191,16 @@ export default function HomePage() {
               </thead>
               <tbody>
                 {stats.topPicks.map((s) => (
-                  <tr key={s.symbol} className="border-b border-white/5 hover:bg-white/5">
+                  <tr key={s.symbol} className="border-b border-slate-200/70 dark:border-white/5 hover:bg-slate-100/70 dark:hover:bg-white/5">
                     <td className="py-2 pr-2">
-                      <Link to={`/company/${encodeURIComponent(s.symbol)}`} className="font-mono font-bold text-sky-300 hover:underline">{s.symbol}</Link>
-                      <div className="text-[10px] text-slate-400 truncate max-w-[160px]">{s.name}</div>
+                      <Link to={`/company/${encodeURIComponent(s.symbol)}`} className="font-mono font-bold text-sky-700 dark:text-sky-300 hover:underline">{s.symbol}</Link>
+                      <div className="text-[10px] text-slate-600 dark:text-slate-400 truncate max-w-[160px]">{s.name}</div>
                     </td>
-                    <td className="py-2 pr-2 text-slate-300 truncate max-w-[130px]">{s.sector}</td>
-                    <td className="py-2 pr-2 text-right font-mono">{fmtNum(s.price)}</td>
-                    <td className="py-2 pr-2 text-right font-mono font-bold text-white">{fmtNum(s.composite, 1)}</td>
-                    <td className="py-2 pr-2 text-right font-mono text-slate-300">{s.rs_rating ?? '—'}</td>
-                    <td className="py-2 text-right"><span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${ratingBadgeClass(s.rating)}`}>{s.rating}</span></td>
+                    <td className="py-2 pr-2 text-slate-700 dark:text-slate-300 truncate max-w-[130px]">{s.sector}</td>
+                    <td className="py-2 pr-2 text-right font-mono text-slate-800 dark:text-slate-200">{fmtNum(s.price)}</td>
+                    <td className="py-2 pr-2 text-right font-mono font-bold text-slate-900 dark:text-white">{fmtNum(s.composite, 1)}</td>
+                    <td className="py-2 pr-2 text-right font-mono text-slate-700 dark:text-slate-300">{s.rs_rating ?? '—'}</td>
+                    <td className="py-2 text-right whitespace-nowrap"><span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${ratingBadgeClass(s.rating)}`}>{s.rating}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -209,18 +209,18 @@ export default function HomePage() {
         </section>
 
         <section className="glass-card rounded-2xl p-4 space-y-3">
-          <h2 className="text-sm font-bold text-white flex items-center gap-2"><ShieldAlert size={15} className="text-amber-400" /> Qualitative Scans</h2>
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2"><ShieldAlert size={15} className="text-amber-500 dark:text-amber-400" /> Qualitative Scans</h2>
           {scans.length === 0 ? (
-            <div className="text-xs text-slate-400">No qualitative scans synced yet.</div>
+            <div className="text-xs text-slate-600 dark:text-slate-400">No qualitative scans synced yet.</div>
           ) : (
             <div className="space-y-2">
               {scans.slice(0, 4).map((sc) => (
-                <Link key={sc.id} to={`/company/${encodeURIComponent(sc.ticker)}`} className="block glass-sub rounded-xl p-2.5 hover:bg-white/10">
+                <Link key={sc.id} to={`/company/${encodeURIComponent(sc.ticker)}`} className="block glass-sub rounded-xl p-2.5 hover:bg-slate-100/80 dark:hover:bg-white/10">
                   <div className="flex justify-between items-center text-[10px] font-mono">
-                    <span className="font-bold text-sky-300">{sc.ticker}</span>
+                    <span className="font-bold text-sky-700 dark:text-sky-300">{sc.ticker}</span>
                     <span className={`px-1.5 py-0.5 rounded-full border uppercase ${qualRiskBadgeClass(sc.overall_risk_level)}`}>{sc.overall_risk_level}</span>
                   </div>
-                  <div className="text-[11px] text-slate-300 line-clamp-2 mt-1">{sc.summary_short}</div>
+                  <div className="text-[11px] text-slate-700 dark:text-slate-300 line-clamp-2 mt-1">{sc.summary_short}</div>
                 </Link>
               ))}
             </div>
@@ -231,29 +231,29 @@ export default function HomePage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <section className="glass-card rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-white flex items-center gap-2"><Layers size={15} className="text-sky-400" /> Explore by Sector</h2>
-            <Link to="/sectors" className="text-xs text-sky-400 hover:underline">All 20 sectors →</Link>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2"><Layers size={15} className="text-sky-600 dark:text-sky-400" /> Explore by Sector</h2>
+            <Link to="/sectors" className="text-xs font-medium text-sky-700 dark:text-sky-400 hover:underline">All 20 sectors →</Link>
           </div>
           <div className="grid grid-cols-2 gap-2">
             {stats.topSectors.map(([sec, cnt]) => (
-              <Link key={sec} to={`/recommendations?sector=${encodeURIComponent(sec)}`} className="glass-sub rounded-xl p-2.5 hover:bg-white/10">
-                <div className="text-xs font-semibold text-white truncate">{sec}</div>
-                <div className="text-[10px] font-mono text-slate-400">{cnt} stocks</div>
+              <Link key={sec} to={`/recommendations?sector=${encodeURIComponent(sec)}`} className="glass-sub rounded-xl p-2.5 hover:bg-slate-100/80 dark:hover:bg-white/10">
+                <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">{sec}</div>
+                <div className="text-[10px] font-mono text-slate-600 dark:text-slate-400">{cnt} stocks</div>
               </Link>
             ))}
           </div>
         </section>
 
         <section className="glass-card rounded-2xl p-4 space-y-3">
-          <h2 className="text-sm font-bold text-white flex items-center gap-2"><Bell size={15} className="text-sky-400" /> Recent Announcements</h2>
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2"><Bell size={15} className="text-sky-600 dark:text-sky-400" /> Recent Announcements</h2>
           <div className="space-y-1.5">
             {anns.slice(0, 5).map((a) => (
-              <Link key={a.id} to={`/company/${encodeURIComponent(a.symbol)}`} className="block glass-sub rounded-xl p-2 hover:bg-white/10">
-                <div className="flex justify-between text-[10px] font-mono text-sky-300">
+              <Link key={a.id} to={`/company/${encodeURIComponent(a.symbol)}`} className="block glass-sub rounded-xl p-2 hover:bg-slate-100/80 dark:hover:bg-white/10">
+                <div className="flex justify-between text-[10px] font-mono text-sky-700 dark:text-sky-300">
                   <span className="font-bold">{a.symbol}</span>
-                  <span className="text-slate-400">{a.published_at?.slice(0, 10)}</span>
+                  <span className="text-slate-600 dark:text-slate-400">{a.published_at?.slice(0, 10)}</span>
                 </div>
-                <div className="text-xs text-slate-200 line-clamp-1">{a.title}</div>
+                <div className="text-xs text-slate-800 dark:text-slate-200 line-clamp-1">{a.title}</div>
               </Link>
             ))}
           </div>
