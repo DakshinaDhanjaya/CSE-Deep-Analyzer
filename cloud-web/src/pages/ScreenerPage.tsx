@@ -413,7 +413,7 @@ export default function ScreenerPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl bg-slate-100 border border-slate-200 dark:bg-slate-900/70 dark:border-white/10 p-0.5 text-[11px]">
+          <div className="segmented-track text-[11px]">
             {([
               ['actionable', 'Actionable First'],
               ['composite', 'Score Only'],
@@ -425,17 +425,17 @@ export default function ScreenerPage() {
                   setSortBy(m);
                   setSortDir('desc');
                 }}
-                className={`px-2.5 py-1 rounded-md font-semibold transition-colors whitespace-nowrap ${
+                className={`px-2.5 py-1 segmented-thumb whitespace-nowrap ${
                   sortBy === m
-                    ? 'bg-[#1D4ED8] text-white border border-[#1D4ED8] dark:bg-[#2962FF] dark:text-white dark:border-[#2962FF]'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white border border-transparent'
+                    ? 'segmented-thumb-active'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {lbl}
               </button>
             ))}
           </div>
-          <div className="inline-flex rounded-xl bg-slate-100 border border-slate-200 dark:bg-slate-900/70 dark:border-white/10 p-0.5 text-[11px]">
+          <div className="segmented-track text-[11px]">
             {([
               ['overview', 'Overview'],
               ['fundamentals', 'Fundamentals'],
@@ -445,10 +445,10 @@ export default function ScreenerPage() {
                 key={m}
                 type="button"
                 onClick={() => setView(m)}
-                className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                className={`px-2.5 py-1 segmented-thumb ${
                   view === m
-                    ? 'bg-[#1D4ED8] text-white border border-[#1D4ED8] dark:bg-[#2962FF] dark:text-white dark:border-[#2962FF]'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white border border-transparent'
+                    ? 'segmented-thumb-active'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {lbl}

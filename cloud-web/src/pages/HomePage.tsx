@@ -393,12 +393,12 @@ export default function HomePage() {
             {scans.length === 0 ? (
               <div className="px-3.5 py-4 text-xs text-[var(--text-muted)]">No qualitative scans synced yet.</div>
             ) : (
-              <div>
+              <div className="inset-divider-list">
                 {scans.slice(0, 4).map((sc) => (
                   <Link
                     key={sc.id}
                     to={`/company/${encodeURIComponent(sc.ticker)}`}
-                    className="block px-3.5 py-2 border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
+                    className="block px-3.5 py-2 hover:bg-[var(--bg-hover)] transition-colors"
                   >
                     <div className="flex justify-between items-center gap-2 text-[11px]">
                       <span className="font-mono-num font-semibold text-[var(--accent-text)]">{sc.ticker}</span>
@@ -421,12 +421,12 @@ export default function HomePage() {
                 Recent Announcements
               </h2>
             </div>
-            <div>
+            <div className="inset-divider-list">
               {anns.slice(0, 5).map((a) => (
                 <Link
                   key={a.id}
                   to={`/company/${encodeURIComponent(a.symbol)}`}
-                  className="block px-3.5 py-2 border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] transition-colors"
+                  className="block px-3.5 py-2 hover:bg-[var(--bg-hover)] transition-colors"
                 >
                   <div className="flex justify-between items-center gap-2 text-[10px] font-mono-num">
                     <span className="font-semibold text-[var(--accent-text)]">{a.symbol}</span>

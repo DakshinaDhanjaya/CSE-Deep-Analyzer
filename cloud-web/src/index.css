@@ -16,18 +16,18 @@
   --radius-control: 9px;
   --radius-chip: 7px;
 
-  --bg-canvas: #F4F5F7;
+  --bg-canvas: #F2F2F7;
   --bg-surface: #FFFFFF;
-  --bg-inset: #F8F9FB;
-  --bg-hover: #EEF1F6;
+  --bg-inset: #F7F7FA;
+  --bg-hover: #ECECF1;
   --bg-overlay: #FFFFFF;
-  --border-subtle: #E2E6EC;
-  --border-strong: #CBD3DF;
-  --text-primary: #0F172A;
-  --text-secondary: #475569;
-  --text-muted: #64748B;
-  --accent: #1D4ED8;
-  --accent-text: #1D4ED8;
+  --border-subtle: rgba(60, 60, 67, 0.10);
+  --border-strong: rgba(60, 60, 67, 0.18);
+  --text-primary: #000000;
+  --text-secondary: rgba(60, 60, 67, 0.65);
+  --text-muted: rgba(60, 60, 67, 0.42);
+  --accent: #007AFF;
+  --accent-text: #0062CC;
 
   /* Compatibility aliases */
   --bg: var(--bg-canvas);
@@ -42,18 +42,18 @@
 
 html.dark {
   color-scheme: dark;
-  --bg-canvas: #090B0E;
-  --bg-surface: #101318;
-  --bg-inset: #151921;
-  --bg-hover: #1A202B;
-  --bg-overlay: #161B24;
-  --border-subtle: #1C222B;
-  --border-strong: #27303E;
-  --text-primary: #ECEFF4;
-  --text-secondary: #8B95A5;
-  --text-muted: #5F6978;
-  --accent: #2962FF;
-  --accent-text: #5B8BFF;
+  --bg-canvas: #06070A;
+  --bg-surface: #14161B;
+  --bg-inset: #1C1F26;
+  --bg-hover: #242832;
+  --bg-overlay: #1A1D24;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text-primary: #F5F5F7;
+  --text-secondary: rgba(235, 235, 245, 0.62);
+  --text-muted: rgba(235, 235, 245, 0.40);
+  --accent: #0A84FF;
+  --accent-text: #409CFF;
 
   /* Compatibility aliases */
   --bg: var(--bg-canvas);
@@ -130,12 +130,92 @@ html.dark {
   corner-shape: squircle;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  box-shadow: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 0 0 1px rgba(60, 60, 67, 0.04);
 }
 
 html.dark .terminal-panel,
 html.dark .glass-card {
   box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.04);
+}
+
+/* Apple Stocks / Settings inset hairline dividers */
+.inset-divider-list > * {
+  position: relative;
+}
+.inset-divider-list > * + *::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 1px;
+  background-color: var(--border-subtle);
+  pointer-events: none;
+}
+
+/* Apple Recessed Segmented Controls */
+.segmented-track {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: var(--radius-control);
+  corner-shape: squircle;
+  background-color: rgba(0, 0, 0, 0.055);
+  gap: 2px;
+}
+html.dark .segmented-track {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.segmented-thumb {
+  border-radius: calc(var(--radius-control) - 2px);
+  corner-shape: squircle;
+  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+.segmented-thumb-active {
+  background-color: #FFFFFF;
+  color: var(--text-primary);
+  font-weight: 500;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+}
+html.dark .segmented-thumb-active {
+  background-color: #2A2D36;
+  color: #F5F5F7;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Scroll-aware seamless header states */
+.glass-header {
+  background-color: var(--bg-canvas);
+  border-bottom: 1px solid transparent;
+  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+.glass-header.header-scrolled {
+  border-bottom-color: var(--border-subtle);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.03);
+}
+html.dark .glass-header.header-scrolled {
+  box-shadow: 0 1px 12px rgba(0, 0, 0, 0.35);
+}
+
+/* iOS Floating Bottom Tab Dock (mobile < md) */
+.mobile-dock {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.86) 0%, rgba(246, 248, 252, 0.78) 100%);
+  backdrop-filter: blur(26px) saturate(190%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  border: 1px solid rgba(60, 60, 67, 0.12);
+  border-radius: 22px;
+  corner-shape: squircle;
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.95),
+    0 10px 30px -10px rgba(0, 0, 0, 0.18);
+}
+html.dark .mobile-dock {
+  background: linear-gradient(155deg, rgba(28, 32, 42, 0.82) 0%, rgba(16, 18, 24, 0.76) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.18),
+    0 12px 34px -10px rgba(0, 0, 0, 0.72);
 }
 
 .glass-sub {

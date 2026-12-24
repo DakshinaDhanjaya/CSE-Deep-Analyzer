@@ -207,7 +207,7 @@ export default function TradingViewChart({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <div className="inline-flex rounded-xl bg-slate-100 border border-slate-200 dark:bg-slate-900/70 dark:border-white/10 p-0.5 text-[11px]">
+          <div className="segmented-track text-[11px]">
             {([
               ['tv_chart', 'TV Chart'],
               ['tv_gauge', 'TA Gauge'],
@@ -217,7 +217,9 @@ export default function TradingViewChart({
                 key={m}
                 type="button"
                 onClick={() => setMode(m)}
-                className={`px-2.5 py-1 rounded-lg font-semibold ${mode === m ? 'bg-sky-500/25 text-sky-200 border border-sky-400/30' : 'text-slate-400 hover:text-white'}`}
+                className={`px-2.5 py-1 segmented-thumb ${
+                  mode === m ? 'segmented-thumb-active' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
               >
                 {lbl}
               </button>
@@ -246,18 +248,22 @@ export default function TradingViewChart({
 
       {mode !== 'db_chart' && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-          <div className="flex items-center gap-1">
-            <span className="text-slate-400 mr-1">Timeframe:</span>
-            {(['60', 'D', 'W', 'M'] as TvInterval[]).map((iv) => (
-              <button
-                key={iv}
-                type="button"
-                onClick={() => setInterval(iv)}
-                className={`px-2 py-0.5 rounded-lg font-mono ${interval === iv ? 'bg-sky-500/25 text-sky-200 border border-sky-400/30' : 'bg-white/5 text-slate-400 hover:text-white'}`}
-              >
-                {iv === '60' ? '1H' : iv}
-              </button>
-            ))}
+          <div className="flex items-center gap-1.5">
+            <span className="text-[var(--text-muted)]">Timeframe:</span>
+            <div className="segmented-track">
+              {(['60', 'D', 'W', 'M'] as TvInterval[]).map((iv) => (
+                <button
+                  key={iv}
+                  type="button"
+                  onClick={() => setInterval(iv)}
+                  className={`px-2 py-0.5 font-mono-num segmented-thumb ${
+                    interval === iv ? 'segmented-thumb-active' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {iv === '60' ? '1H' : iv}
+                </button>
+              ))}
+            </div>
           </div>
           {mode === 'tv_chart' && (
             <div className="flex flex-wrap items-center gap-1">
