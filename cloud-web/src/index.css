@@ -67,6 +67,10 @@ html.dark {
 }
 
 @layer base {
+  html {
+    scrollbar-gutter: stable;
+  }
+
   html,
   body {
     background-color: var(--bg-canvas);
