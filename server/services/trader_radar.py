@@ -1,3 +1,4 @@
+import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 CSE_ROUND_TRIP_FEE_PCT = 2.24
@@ -10,7 +11,7 @@ def _r2(val: Optional[float]) -> Optional[float]:
         f = float(val)
     except (TypeError, ValueError):
         return None
-    if f != f:
+    if not math.isfinite(f):
         return None
     return round(f, 2)
 
@@ -31,17 +32,19 @@ def _extract_ohlcv(prices: Sequence[Any]) -> List[Dict[str, Any]]:
             c = float(close)
         except (TypeError, ValueError):
             continue
-        if c <= 0:
+        if not math.isfinite(c) or c <= 0:
             continue
         high_raw = _bar_val(p, 'high')
         low_raw = _bar_val(p, 'low')
         vol_raw = _bar_val(p, 'volume')
         try:
-            h = float(high_raw) if high_raw is not None and float(high_raw) > 0 else c
+            hf = float(high_raw) if high_raw is not None else float('nan')
+            h = hf if math.isfinite(hf) and hf > 0 else c
         except (TypeError, ValueError):
             h = c
         try:
-            l = float(low_raw) if low_raw is not None and float(low_raw) > 0 else c
+            lf = float(low_raw) if low_raw is not None else float('nan')
+            l = lf if math.isfinite(lf) and lf > 0 else c
         except (TypeError, ValueError):
             l = c
         if h < c:
@@ -49,7 +52,8 @@ def _extract_ohlcv(prices: Sequence[Any]) -> List[Dict[str, Any]]:
         if l > c:
             l = c
         try:
-            v = float(vol_raw) if vol_raw is not None and float(vol_raw) > 0 else 0.0
+            vf = float(vol_raw) if vol_raw is not None else 0.0
+            v = vf if math.isfinite(vf) and vf > 0 else 0.0
         except (TypeError, ValueError):
             v = 0.0
         rows.append(
@@ -102,10 +106,8 @@ def _compute_window_return(
     if aspi_end is not None and aspi_start is not None and aspi_start > 0:
         aspi_ret = ((aspi_end - aspi_start) / aspi_start) * 100.0
         return stock_ret - aspi_ret
-    if len(aspi_bars) > lookback and aspi_bars[-(lookback + 1)]['close'] > 0:
-        aspi_ret = ((aspi_bars[-1]['close'] - aspi_bars[-(lookback + 1)]['close']) / aspi_bars[-(lookback + 1)]['close']) * 100.0
-        return stock_ret - aspi_ret
-    return stock_ret
+    # Avoid comparing mismatched trading dates between illiquid stock bars and ASPI.
+    return None
 
 
 def _fallback_rs_rating(weighted_rs: Optional[float]) -> Optional[int]:

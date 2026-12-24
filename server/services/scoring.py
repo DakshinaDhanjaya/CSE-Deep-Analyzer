@@ -145,7 +145,8 @@ def _derive_total_debt(r: ReportRecord) -> Optional[float]:
     parts = [v for v in (r.short_term_debt, r.long_term_debt, r.lease_liabilities) if v is not None]
     if parts:
         return sum(parts)
-    return derive_report_liabilities(r)
+    # Do NOT fall back to total_liabilities — payables/deposits are not interest-bearing debt.
+    return None
 
 
 def _derive_bvps(r: ReportRecord) -> Optional[float]:

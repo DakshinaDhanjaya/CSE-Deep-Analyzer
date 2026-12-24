@@ -31,6 +31,8 @@ async def _lifespan(_app: FastAPI):
         yield
     finally:
         stop_all_jobs(timeout_sec=5.0)
+        from .services.cse_client import close_shared_client
+        await close_shared_client()
         close_db()
 
 

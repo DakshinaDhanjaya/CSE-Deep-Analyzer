@@ -84,10 +84,34 @@ def _table_exists(db: sqlite3.Connection, table_name: str) -> bool:
     )
 
 
+_table_cols_cache: Dict[Tuple[str, str], Set[str]] = {}
+
+
+def invalidate_table_cols_cache() -> None:
+    _table_cols_cache.clear()
+
+
+def _db_cache_key(db: sqlite3.Connection) -> str:
+    try:
+        row = db.execute('PRAGMA database_list').fetchone()
+        if row and row[2]:
+            return str(row[2])
+    except sqlite3.Error:
+        pass
+    return f'mem:{id(db)}'
+
+
 def _table_cols(db: sqlite3.Connection, table_name: str) -> Set[str]:
     if table_name not in LOCAL_META:
         return set()
-    return {r[1] for r in db.execute(f'PRAGMA table_info([{table_name}])').fetchall()}
+    cache_key = (_db_cache_key(db), table_name)
+    cached = _table_cols_cache.get(cache_key)
+    if cached is not None:
+        return cached
+    cols = {r[1] for r in db.execute(f'PRAGMA table_info([{table_name}])').fetchall()}
+    if cols:
+        _table_cols_cache[cache_key] = cols
+    return cols
 
 
 def mark_sync_pending(
@@ -142,7 +166,11 @@ def _get_row_sync_map(db: sqlite3.Connection, local_table: str, pk_col: str) -> 
     return {str(r[0]): str(r[1] or 'synced') for r in rows}
 
 
-def _extract_table_rows(db: sqlite3.Connection, sb_table: str) -> List[Dict[str, Any]]:
+def _extract_table_rows(
+    db: sqlite3.Connection,
+    sb_table: str,
+    daily_cache: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+) -> List[Dict[str, Any]]:
     extractors: Dict[str, Callable[[sqlite3.Connection], List[Dict[str, Any]]]] = {
         'companies': ptc.extract_companies,
         'reports': ptc.extract_reports,
@@ -158,12 +186,21 @@ def _extract_table_rows(db: sqlite3.Connection, sb_table: str) -> List[Dict[str,
         'prices_daily': ptc.extract_prices_daily,
         'technical_signals_latest': ptc.extract_technical_signals_latest,
     }
+
+    def _get_daily() -> List[Dict[str, Any]]:
+        if daily_cache is not None and 'prices_daily' in daily_cache:
+            return daily_cache['prices_daily']
+        rows = ptc.extract_prices_daily(db)
+        if daily_cache is not None:
+            daily_cache['prices_daily'] = rows
+        return rows
+
+    if sb_table == 'prices_daily':
+        return _get_daily()
     if sb_table == 'price_monthly':
-        daily = ptc.extract_prices_daily(db)
-        return ptc.compute_price_monthly(daily)
+        return ptc.compute_price_monthly(_get_daily())
     if sb_table == 'optimizer_inputs':
-        daily = ptc.extract_prices_daily(db)
-        return ptc.compute_optimizer_inputs(daily)
+        return ptc.compute_optimizer_inputs(_get_daily())
     fn = extractors.get(sb_table)
     if fn is None:
         return []
@@ -177,10 +214,11 @@ def _select_rows_for_sync(
     scope: str = 'all_pending',
     tickers: Optional[Sequence[str]] = None,
     verified_only: bool = True,
+    daily_cache: Optional[Dict[str, List[Dict[str, Any]]]] = None,
 ) -> Tuple[List[Dict[str, Any]], int]:
     """Return (rows_to_send, skipped_count) for a given Supabase table."""
     ticker_set = {str(t).strip().upper() for t in (tickers or ()) if str(t).strip()}
-    raw_rows = _extract_table_rows(db, sb_table)
+    raw_rows = _extract_table_rows(db, sb_table, daily_cache=daily_cache)
     skipped = 0
 
     meta = LOCAL_META.get(sb_table)
@@ -313,6 +351,7 @@ def preview_sync(
     total_update = 0
     total_skip = 0
 
+    daily_cache: Dict[str, List[Dict[str, Any]]] = {}
     for sb_table in chosen_tables:
         rows, skipped = _select_rows_for_sync(
             db,
@@ -320,6 +359,7 @@ def preview_sync(
             scope=scope,
             tickers=tickers,
             verified_only=verified_only,
+            daily_cache=daily_cache,
         )
         # Partition locally into likely insert vs update using last_synced_at presence
         meta = LOCAL_META.get(sb_table)
@@ -447,6 +487,7 @@ def push_sync(
         return _post_batch_supabase(url, service_key, sb_tbl, batch, conflict_mode, http_client)
 
     ctx_client = httpx.Client() if _poster is None else None
+    daily_cache: Dict[str, List[Dict[str, Any]]] = {}
     try:
         for sb_table in chosen_tables:
             rows, skipped = _select_rows_for_sync(
@@ -455,6 +496,7 @@ def push_sync(
                 scope=scope,
                 tickers=tickers,
                 verified_only=verified_only,
+                daily_cache=daily_cache,
             )
             total_skipped += skipped
             meta = LOCAL_META.get(sb_table)

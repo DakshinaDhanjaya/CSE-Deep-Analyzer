@@ -1,10 +1,32 @@
 import asyncio
 import json
+import logging
 import math
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple
 import httpx
+
+logger = logging.getLogger(__name__)
+
+MAX_CACHE_ENTRIES = 512
+RETRIABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+_shared_client: Optional[httpx.AsyncClient] = None
+
+
+def _get_shared_client() -> httpx.AsyncClient:
+    global _shared_client
+    if _shared_client is None or getattr(_shared_client, 'is_closed', False):
+        _shared_client = httpx.AsyncClient(timeout=20.0, follow_redirects=True)
+    return _shared_client
+
+
+async def close_shared_client() -> None:
+    global _shared_client
+    client = _shared_client
+    _shared_client = None
+    if client is not None and not getattr(client, 'is_closed', False) and hasattr(client, 'aclose'):
+        await client.aclose()
 from ..db.companies import get_company_by_symbol, list_companies, sync_companies_bulk
 from ..db.prices import get_latest_price, get_prices_by_symbol, upsert_prices_bulk
 from ..db.settings import get_settings
@@ -51,7 +73,15 @@ def _get_cache(key: str) -> Optional[Any]:
 
 
 def _set_cache(key: str, value: Any, ttl_sec: float) -> None:
-    _memory_cache[key] = (value, time.monotonic() + ttl_sec)
+    now = time.monotonic()
+    if len(_memory_cache) >= MAX_CACHE_ENTRIES:
+        expired = [k for k, (_, exp) in _memory_cache.items() if now > exp]
+        for k in expired:
+            _memory_cache.pop(k, None)
+        while len(_memory_cache) >= MAX_CACHE_ENTRIES:
+            oldest_key = min(_memory_cache, key=lambda k: _memory_cache[k][1])
+            _memory_cache.pop(oldest_key, None)
+    _memory_cache[key] = (value, now + ttl_sec)
 
 
 async def _throttle_cse() -> None:
@@ -79,47 +109,77 @@ async def fetch_cse_endpoint(
         return cached
 
     last_err: Optional[Exception] = None
-    async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
-        for attempt in range(3):
-            try:
-                await _throttle_cse()
-                headers = dict(BROWSER_HEADERS)
-                if method == 'GET':
-                    resp = await client.get(f'{CSE_BASE_URL}/{endpoint}', headers=headers)
-                elif form_body is not None:
-                    headers['Content-Type'] = 'application/x-www-form-urlencoded'
-                    resp = await client.post(
-                        f'{CSE_BASE_URL}/{endpoint}',
-                        headers=headers,
-                        data=form_body,
-                    )
-                else:
-                    headers['Content-Type'] = 'application/json'
-                    resp = await client.post(
-                        f'{CSE_BASE_URL}/{endpoint}',
-                        headers=headers,
-                        json=json_body,
-                    )
+    client = _get_shared_client()
+    for attempt in range(3):
+        try:
+            await _throttle_cse()
+            headers = dict(BROWSER_HEADERS)
+            if method == 'GET':
+                resp = await client.get(f'{CSE_BASE_URL}/{endpoint}', headers=headers)
+            elif form_body is not None:
+                headers['Content-Type'] = 'application/x-www-form-urlencoded'
+                resp = await client.post(
+                    f'{CSE_BASE_URL}/{endpoint}',
+                    headers=headers,
+                    data=form_body,
+                )
+            else:
+                headers['Content-Type'] = 'application/json'
+                resp = await client.post(
+                    f'{CSE_BASE_URL}/{endpoint}',
+                    headers=headers,
+                    json=json_body,
+                )
 
-                if resp.status_code >= 400:
-                    raise RuntimeError(f'CSE HTTP {resp.status_code}')
-
-                text = resp.text
-                parsed = json.loads(text) if text else {}
-                _set_cache(key, parsed, ttl_sec)
-                return parsed
-            except Exception as err:
+            if resp.status_code >= 400:
+                err = RuntimeError(f'CSE HTTP {resp.status_code}')
+                if resp.status_code not in RETRIABLE_STATUS_CODES:
+                    raise err
                 last_err = err
                 if attempt < 2:
-                    await asyncio.sleep((2 ** attempt) * 0.7)
+                    retry_after_raw = resp.headers.get('Retry-After')
+                    delay = (2 ** attempt) * 0.7
+                    if retry_after_raw:
+                        try:
+                            delay = max(delay, min(15.0, float(retry_after_raw)))
+                        except ValueError:
+                            pass
+                    await asyncio.sleep(delay)
+                    continue
+                raise err
+
+            text = resp.text
+            parsed = json.loads(text) if text else {}
+            _set_cache(key, parsed, ttl_sec)
+            return parsed
+        except (httpx.TransportError, httpx.TimeoutException, json.JSONDecodeError) as err:
+            last_err = err
+            if attempt < 2:
+                await asyncio.sleep((2 ** attempt) * 0.7)
+        except RuntimeError:
+            raise
 
     raise last_err if last_err is not None else RuntimeError('CSE fetch failed')
 
 
-def _to_iso_date(raw: Any) -> str:
+def _safe_float(raw: Any) -> Optional[float]:
+    if raw is None or raw == '':
+        return None
+    try:
+        val = float(raw)
+        return val if math.isfinite(val) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _to_iso_date(raw: Any) -> Optional[str]:
     if isinstance(raw, (int, float)) and math.isfinite(raw):
         sec = raw / 1000.0 if raw > 1e12 else raw
-        return datetime.fromtimestamp(sec, tz=timezone.utc).strftime('%Y-%m-%d')
+        try:
+            return datetime.fromtimestamp(sec, tz=timezone.utc).strftime('%Y-%m-%d')
+        except (OverflowError, OSError, ValueError):
+            logger.warning('Invalid numeric timestamp from CSE API: %r', raw)
+            return None
     if isinstance(raw, str) and raw.strip():
         s = raw.strip()
         try:
@@ -127,8 +187,9 @@ def _to_iso_date(raw: Any) -> str:
                 s = s[:-1] + '+00:00'
             return datetime.fromisoformat(s).strftime('%Y-%m-%d')
         except ValueError:
-            pass
-    return datetime.now(timezone.utc).strftime('%Y-%m-%d')
+            logger.warning('Unparseable date string from CSE API: %r', raw)
+            return None
+    return None
 
 
 def parse_chart_bars(symbol: str, raw: Any) -> List[PriceBar]:
@@ -139,17 +200,17 @@ def parse_chart_bars(symbol: str, raw: Any) -> List[PriceBar]:
         for p in raw['priceList']:
             if not isinstance(p, list) or len(p) < 2:
                 continue
-            try:
-                close = float(p[1])
-            except (TypeError, ValueError):
+            close = _safe_float(p[1])
+            if close is None or close <= 0:
                 continue
-            if not math.isfinite(close) or close <= 0:
+            dt = _to_iso_date(p[0])
+            if dt is None:
                 continue
-            vol = float(p[2]) if len(p) > 2 and p[2] is not None else None
+            vol = _safe_float(p[2]) if len(p) > 2 else None
             bars.append(
                 PriceBar(
                     symbol=clean,
-                    date=_to_iso_date(p[0]),
+                    date=dt,
                     close=close,
                     volume=vol,
                 )
@@ -159,28 +220,35 @@ def parse_chart_bars(symbol: str, raw: Any) -> List[PriceBar]:
         for item in items:
             if not isinstance(item, dict):
                 continue
-            raw_close = item.get('p') or item.get('y') or item.get('v') or item.get('close') or item.get('value') or 0
-            try:
-                close = float(raw_close)
-            except (TypeError, ValueError):
+            raw_close = next(
+                (item[k] for k in ('p', 'y', 'v', 'close', 'value') if item.get(k) is not None),
+                None,
+            )
+            close = _safe_float(raw_close)
+            if close is None or close <= 0:
                 continue
-            if not math.isfinite(close) or close <= 0:
+            raw_dt = next(
+                (item[k] for k in ('d', 't', 'date') if item.get(k) is not None),
+                None,
+            )
+            dt = _to_iso_date(raw_dt)
+            if dt is None:
                 continue
             vol: Optional[float] = None
             if item.get('q') is not None:
-                vol = float(item['q'])
+                vol = _safe_float(item['q'])
             elif item.get('v') is not None and item.get('p') is not None:
-                vol = float(item['v'])
+                vol = _safe_float(item['v'])
             bars.append(
                 PriceBar(
                     symbol=clean,
-                    date=_to_iso_date(item.get('d') or item.get('t') or item.get('date')),
-                    open=float(item['o']) if item.get('o') is not None else None,
-                    high=float(item['h']) if item.get('h') is not None else None,
-                    low=float(item['l']) if item.get('l') is not None else None,
+                    date=dt,
+                    open=_safe_float(item.get('o')),
+                    high=_safe_float(item.get('h')),
+                    low=_safe_float(item.get('l')),
                     close=close,
                     volume=vol,
-                    turnover=float(item['to']) if item.get('to') is not None else None,
+                    turnover=_safe_float(item.get('to')),
                 )
             )
     return bars

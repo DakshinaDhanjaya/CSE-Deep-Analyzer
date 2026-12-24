@@ -126,6 +126,7 @@ class Tier3ExtractionPayload(BaseModel):
     cf_months: Optional[Literal[3, 6, 9, 12]] = None
     statement_pages: Dict[str, Optional[int]] = Field(default_factory=dict)
     fields: Dict[str, Tier3ExtractedField] = Field(default_factory=dict)
+    validation_warnings: List[str] = Field(default_factory=list)
 
     @model_validator(mode='before')
     @classmethod
@@ -133,16 +134,19 @@ class Tier3ExtractionPayload(BaseModel):
         if not isinstance(data, dict):
             return data
         out = dict(data)
+        warnings: List[str] = list(out.get('validation_warnings') or [])
+
         rl_raw = str(out.get('reporting_level') or '').strip().lower()
         if 'company' in rl_raw or 'standalone' in rl_raw or 'bank' in rl_raw or 'parent' in rl_raw or 'entity' in rl_raw:
             out['reporting_level'] = 'Company'
         elif 'group' in rl_raw or 'consolidat' in rl_raw or not rl_raw:
             out['reporting_level'] = 'Group'
         else:
+            warnings.append(f'reporting_level_unrecognized:{rl_raw}')
             out['reporting_level'] = 'Group'
 
         um_raw = out.get('unit_multiplier')
-        um_str = str(um_raw or '').strip().lower().replace(',', '').replace(' ', '')
+        um_str = str(um_raw if um_raw is not None else '').strip().lower().replace(',', '').replace(' ', '')
         if um_str in ('1000000', '1000000.0', 'mn', 'million', 'millions') or 'mn' in um_str:
             out['unit_multiplier'] = 1000000
         elif um_str in ('1000', '1000.0', '000', "'000", 'thousand', 'thousands') or '000' == um_str:
@@ -150,30 +154,51 @@ class Tier3ExtractionPayload(BaseModel):
         elif um_str in ('1', '1.0', ''):
             out['unit_multiplier'] = 1
         else:
+            parsed_um: Optional[int] = None
             try:
                 num = int(float(um_str))
-                out['unit_multiplier'] = num if num in (1, 1000, 1000000) else 1
-            except Exception:
+                if num in (1, 1000, 1000000):
+                    parsed_um = num
+            except (TypeError, ValueError):
+                parsed_um = None
+            if parsed_um is not None:
+                out['unit_multiplier'] = parsed_um
+            else:
+                warnings.append(f'unit_multiplier_unrecognized:{um_raw!r}')
                 out['unit_multiplier'] = 1
 
         pm_raw = out.get('period_months')
-        try:
-            pm = int(pm_raw) if pm_raw is not None else 3
-        except Exception:
-            pm = 3
-        if pm not in (3, 6, 9, 12):
+        pm: Optional[int] = None
+        if pm_raw is not None and str(pm_raw).strip() != '':
+            try:
+                candidate = int(float(str(pm_raw).strip()))
+                if candidate in (3, 6, 9, 12):
+                    pm = candidate
+            except (TypeError, ValueError):
+                pm = None
+        if pm is None:
+            if pm_raw is not None and str(pm_raw).strip() != '':
+                warnings.append(f'period_months_invalid:{pm_raw!r}')
             pm = 3
         out['period_months'] = pm
 
         cm_raw = out.get('cf_months')
-        try:
-            cm = int(cm_raw) if cm_raw is not None else None
-        except Exception:
-            cm = None
-        if cm is None or cm not in (3, 6, 9, 12):
+        cm: Optional[int] = None
+        if cm_raw is not None and str(cm_raw).strip() != '':
+            try:
+                candidate_cm = int(float(str(cm_raw).strip()))
+                if candidate_cm in (3, 6, 9, 12):
+                    cm = candidate_cm
+            except (TypeError, ValueError):
+                cm = None
+        if cm is None:
+            if cm_raw is not None and str(cm_raw).strip() != '':
+                warnings.append(f'cf_months_invalid:{cm_raw!r}')
             out['cf_months'] = pm
         else:
             out['cf_months'] = cm
+
+        out['validation_warnings'] = warnings
 
         raw_fields = out.get('fields')
         if isinstance(raw_fields, dict):
