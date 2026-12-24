@@ -74,7 +74,7 @@ export default function TradingViewChart({
   const tvSymbol = useMemo(() => resolveTradingViewSymbol(symbol, tvTicker), [symbol, tvTicker]);
   const externalUrl = useMemo(() => getTradingViewExternalUrl(symbol, tvTicker), [symbol, tvTicker]);
   const studiesPayload = useMemo(() => buildTvStudies(preset), [preset]);
-  const heightPx = expanded ? 660 : 460;
+  const isMobileViewport = typeof window !== 'undefined' ? window.innerWidth < 640 : false;
 
   // Mount TradingView Advanced Chart widget
   useEffect(() => {
@@ -98,10 +98,12 @@ export default function TradingViewChart({
           gridColor: isDark ? 'rgba(148, 163, 184, 0.08)' : 'rgba(15, 23, 42, 0.08)',
           enable_publishing: false,
           allow_symbol_change: true,
-          hide_side_toolbar: false,
+          hide_side_toolbar: isMobileViewport,
           container_id: containerId,
           studies: studiesPayload.studies,
-          studies_overrides: studiesPayload.overrides,
+          ...(Object.keys(studiesPayload.overrides).length > 0
+            ? { studies_overrides: studiesPayload.overrides }
+            : {}),
         });
         setWidgetState('ready');
         return true;
@@ -282,8 +284,12 @@ export default function TradingViewChart({
       )}
 
       {mode === 'tv_chart' && (
-        <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0b0f19]" style={{ height: heightPx }}>
-          <div id={containerId} ref={chartRef} className="w-full h-full" />
+        <div
+          className={`relative rounded-lg overflow-hidden border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0b0f19] w-full ${
+            expanded ? 'h-[660px]' : 'h-[400px] sm:h-[520px]'
+          }`}
+        >
+          <div id={containerId} ref={chartRef} className="tradingview-widget-container w-full h-full" />
           {widgetState === 'loading' && (
             <div className="absolute inset-0 flex items-center justify-center bg-white/90 dark:bg-[#0b0f19]/90 text-xs font-mono text-slate-600 dark:text-slate-300">
               Loading TradingView chart for {tvSymbol}...
