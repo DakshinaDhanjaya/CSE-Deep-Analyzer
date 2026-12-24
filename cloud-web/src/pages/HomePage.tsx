@@ -131,7 +131,7 @@ export default function HomePage() {
         <div className="flex items-center gap-1.5 shrink-0">
           <Link
             to="/recommendations"
-            className="px-2.5 py-1 rounded-md border border-[#1D4ED8]/40 bg-[#2962FF]/10 hover:bg-[#2962FF]/15 text-[var(--accent-text)] text-[11px] font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+            className="px-2.5 py-1 accent-soft-btn text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap"
           >
             Screener <ArrowRight size={12} />
           </Link>

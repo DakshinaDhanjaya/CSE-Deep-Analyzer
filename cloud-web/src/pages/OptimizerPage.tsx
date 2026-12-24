@@ -160,7 +160,7 @@ export default function OptimizerPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <section className="glass-card rounded-lg p-4 space-y-3 text-xs">
+        <section className="glass-card p-4 space-y-3 text-xs">
           <div className="font-bold text-white uppercase tracking-wider text-[11px]">Inputs &amp; Constraints</div>
           <div className="grid grid-cols-2 gap-2.5">
             <label className="space-y-1">
@@ -263,25 +263,25 @@ export default function OptimizerPage() {
 
         <div className="lg:col-span-2 space-y-4">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="glass-card rounded-lg p-3.5">
+            <div className="glass-card p-3.5">
               <div className="text-[10px] font-mono text-slate-400 uppercase">Exp. Return</div>
               <div className="text-xl font-mono font-bold text-emerald-400">{fmtNum(result.expectedReturnPct, 1)}%</div>
             </div>
-            <div className="glass-card rounded-lg p-3.5">
+            <div className="glass-card p-3.5">
               <div className="text-[10px] font-mono text-slate-400 uppercase">Volatility</div>
               <div className="text-xl font-mono font-bold text-white">{fmtNum(result.expectedVolPct, 1)}%</div>
             </div>
-            <div className="glass-card rounded-lg p-3.5">
+            <div className="glass-card p-3.5">
               <div className="text-[10px] font-mono text-slate-400 uppercase">Proj. XIRR</div>
               <div className="text-xl font-mono font-bold text-sky-300">{fmtNum(result.projectedXirrPct, 1)}%</div>
             </div>
-            <div className="glass-card rounded-lg p-3.5">
+            <div className="glass-card p-3.5">
               <div className="text-[10px] font-mono text-slate-400 uppercase">Sharpe</div>
               <div className="text-xl font-mono font-bold text-white">{fmtNum(result.sharpeRatio, 2)}</div>
             </div>
           </div>
 
-          <div className="glass-card rounded-lg p-4 space-y-2">
+          <div className="glass-card p-4 space-y-2">
             <div className="text-sm font-bold text-white">Projected Wealth Range ({cfg.horizonYears} yrs)</div>
             <div className="h-56 w-full">
               <ResponsiveContainer width="100%" height="100%">
@@ -299,7 +299,7 @@ export default function OptimizerPage() {
             </div>
           </div>
 
-          <div className="glass-card rounded-lg p-4 space-y-3 overflow-x-auto">
+          <div className="glass-card p-4 space-y-3 overflow-x-auto">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-sm font-bold text-white">Suggested Allocations</div>
               <div className="text-[11px] font-mono text-slate-400">
@@ -335,11 +335,11 @@ export default function OptimizerPage() {
           </div>
 
           {scenarios.length > 0 && (
-            <div className="glass-card rounded-lg p-4 space-y-2">
+            <div className="glass-card p-4 space-y-2">
               <div className="text-sm font-bold text-white">Saved Scenarios</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {scenarios.map((sc) => (
-                  <div key={sc.id} className="glass-sub rounded-xl p-3 flex items-center justify-between gap-2 text-xs">
+                  <div key={sc.id} className="glass-sub p-3 flex items-center justify-between gap-2 text-xs">
                     <button
                       type="button"
                       onClick={() => setCfg({ ...cfg, ...(sc.config_json as Partial<OptimizerConfig>) })}

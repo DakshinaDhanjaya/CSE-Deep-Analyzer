@@ -50,7 +50,7 @@ export default function SectorsPage() {
       .sort((a, b) => b.count - a.count);
   }, [items, benchmarks, macro]);
 
-  if (loading) return <div className="glass-card rounded-lg p-8 text-center text-sm text-slate-400">Loading sectors...</div>;
+  if (loading) return <div className="glass-card p-8 text-center text-sm text-slate-400">Loading sectors...</div>;
 
   return (
     <div className="space-y-4">
@@ -63,7 +63,7 @@ export default function SectorsPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
         {rows.map(({ sector, count, bm, top, tilt, safeCount, avgScore, avgRs, isFin }) => (
-          <div key={sector} className="glass-card rounded-lg p-4 space-y-3">
+          <div key={sector} className="glass-card p-4 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <Link to={`/recommendations?sector=${encodeURIComponent(sector)}`} className="text-sm font-bold text-white hover:text-sky-300">
@@ -87,11 +87,11 @@ export default function SectorsPage() {
             </div>
 
             <div className="grid grid-cols-5 gap-1.5 text-[11px] font-mono">
-              <div className="glass-sub rounded-lg p-2"><div className="text-[9px] text-slate-400">Med P/E</div><div>{fmtNum(bm?.median_pe, 1)}</div></div>
-              <div className="glass-sub rounded-lg p-2"><div className="text-[9px] text-slate-400">Med P/B</div><div>{fmtNum(bm?.median_pb, 2)}</div></div>
-              <div className="glass-sub rounded-lg p-2"><div className="text-[9px] text-slate-400">Med ROE</div><div>{bm?.median_roe != null ? `${fmtNum(bm.median_roe * 100, 1)}%` : '—'}</div></div>
-              <div className="glass-sub rounded-lg p-2"><div className="text-[9px] text-slate-400">Margin</div><div className="truncate">{isFin ? <span className="text-[var(--text-muted)]">—</span> : bm?.median_net_margin != null ? `${fmtNum(bm.median_net_margin * 100, 1)}%` : '—'}</div></div>
-              <div className="glass-sub rounded-lg p-2"><div className="text-[9px] text-slate-400">D/E</div><div className="truncate">{isFin ? <span className="text-[var(--text-muted)]">—</span> : fmtNum(bm?.median_debt_equity, 2)}</div></div>
+              <div className="glass-sub p-2"><div className="text-[9px] text-slate-400">Med P/E</div><div>{fmtNum(bm?.median_pe, 1)}</div></div>
+              <div className="glass-sub p-2"><div className="text-[9px] text-slate-400">Med P/B</div><div>{fmtNum(bm?.median_pb, 2)}</div></div>
+              <div className="glass-sub p-2"><div className="text-[9px] text-slate-400">Med ROE</div><div>{bm?.median_roe != null ? `${fmtNum(bm.median_roe * 100, 1)}%` : '—'}</div></div>
+              <div className="glass-sub p-2"><div className="text-[9px] text-slate-400">Margin</div><div className="truncate">{isFin ? <span className="text-[var(--text-muted)]">—</span> : bm?.median_net_margin != null ? `${fmtNum(bm.median_net_margin * 100, 1)}%` : '—'}</div></div>
+              <div className="glass-sub p-2"><div className="text-[9px] text-slate-400">D/E</div><div className="truncate">{isFin ? <span className="text-[var(--text-muted)]">—</span> : fmtNum(bm?.median_debt_equity, 2)}</div></div>
             </div>
 
             {top.length > 0 && (

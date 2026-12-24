@@ -152,15 +152,15 @@ export default function ComparePage() {
           <p className="text-xs text-slate-400">Side-by-side fundamental, technical, trade-setup &amp; qualitative matrix for 2–4 CSE stocks</p>
         </div>
         {selectedSymbols.length >= 2 && (
-          <button type="button" onClick={() => navigate(`/optimizer?symbols=${encodeURIComponent(selectedSymbols.join(','))}`)} className="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 text-sky-200 text-xs font-semibold flex items-center gap-1.5">
+          <button type="button" onClick={() => navigate(`/optimizer?symbols=${encodeURIComponent(selectedSymbols.join(','))}`)} className="px-3 py-1.5 accent-soft-btn text-xs font-semibold flex items-center gap-1.5">
             <PieChart size={13} /> Send to Optimizer
           </button>
         )}
       </div>
 
-      <div className="glass-card rounded-lg p-3.5 flex flex-wrap items-center gap-2">
+      <div className="glass-card p-3.5 flex flex-wrap items-center gap-2">
         {selectedSymbols.map((s) => (
-          <span key={s} className="px-2.5 py-1 rounded-full bg-sky-500/20 border border-sky-400/30 text-sky-200 text-xs font-mono flex items-center gap-1.5">
+          <span key={s} className="px-2.5 py-1 rounded-full accent-chip text-xs font-mono-num flex items-center gap-1.5">
             {s}
             <button type="button" onClick={() => removeSymbol(s)}><X size={12} /></button>
           </span>
@@ -169,7 +169,7 @@ export default function ComparePage() {
           <div className="relative flex-1 min-w-[200px] max-w-xs">
             <input type="text" value={addInput} onChange={(e) => setAddInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && suggestions[0]) addSymbol(suggestions[0].symbol); }} placeholder="Add stock (e.g. COMB.N0000)..." className="w-full glass-input px-3 py-1.5 text-xs" />
             {suggestions.length > 0 && (
-              <div className="absolute left-0 mt-1 w-full glass-popover rounded-xl z-30 overflow-hidden">
+              <div className="absolute left-0 mt-1 w-full glass-popover z-30 overflow-hidden">
                 {suggestions.map((sg) => (
                   <button key={sg.symbol} type="button" onClick={() => addSymbol(sg.symbol)} className="w-full px-3 py-2 text-left text-xs hover:bg-white/10 flex justify-between items-center">
                     <span className="font-mono font-bold text-white">{sg.symbol}</span>
@@ -189,7 +189,8 @@ export default function ComparePage() {
       )}
 
       {cols.length > 0 && (
-        <div className="glass-card rounded-lg overflow-x-auto">
+        <div className="glass-card overflow-hidden">
+          <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-white/10 text-left">
@@ -233,11 +234,12 @@ export default function ComparePage() {
               })}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 
       {normChartData.length > 1 && (
-        <div className="glass-card rounded-lg p-4 space-y-3">
+        <div className="glass-card p-4 space-y-3">
           <div className="text-sm font-bold text-white">Normalized Return vs ASPI (%)</div>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -256,7 +258,7 @@ export default function ComparePage() {
         </div>
       )}
 
-      <section className="glass-card rounded-lg p-4 space-y-3">
+      <section className="glass-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-white flex items-center gap-2"><Clock size={15} className="text-sky-400" /> Saved Comparison History</h2>
           <div className="flex items-center gap-2">
@@ -275,7 +277,7 @@ export default function ComparePage() {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
             {filteredHistory.map((h) => (
-              <div key={h.id} className="glass-sub rounded-xl p-3 space-y-2 text-xs">
+              <div key={h.id} className="glass-sub p-3 space-y-2 text-xs">
                 <div className="flex items-start justify-between gap-2">
                   <button type="button" onClick={() => setSearchParams({ s: normalizeCompareKey(h.symbols).symbols.join(',') })} className="text-left min-w-0 flex-1">
                     <div className="font-semibold text-white truncate">{h.title || h.symbols.join(' vs ')}</div>
@@ -290,7 +292,7 @@ export default function ComparePage() {
                 {editingId === h.id && (
                   <div className="flex gap-1">
                     <input type="text" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} className="glass-input px-2 py-1 text-[11px] flex-1" />
-                    <button type="button" onClick={() => void updateCompareHistoryItem(user?.id || null, h.id, { title: editTitle.trim() || null }).then(() => { setEditingId(null); refreshHistory(); })} className="px-2 py-1 rounded bg-sky-500 text-slate-950 font-bold text-[10px]">Save</button>
+                    <button type="button" onClick={() => void updateCompareHistoryItem(user?.id || null, h.id, { title: editTitle.trim() || null }).then(() => { setEditingId(null); refreshHistory(); })} className="px-2 py-1 btn-primary font-semibold text-[10px]">Save</button>
                   </div>
                 )}
                 <div className="text-[10px] font-mono text-slate-400">Views: {h.view_count} · {h.last_viewed_at.slice(0, 10)}</div>

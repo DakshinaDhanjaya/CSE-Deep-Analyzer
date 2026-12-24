@@ -199,7 +199,7 @@ export default function TradingViewChart({
   }, [interval, isDark, mode, tvSymbol]);
 
   return (
-    <section className="glass-card rounded-lg p-4 space-y-3">
+    <section className="glass-card p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-sm font-bold text-white">TradingView Chart &amp; Technicals</h2>
@@ -291,7 +291,7 @@ export default function TradingViewChart({
 
       {mode === 'tv_chart' && (
         <div
-          className={`relative rounded-lg overflow-hidden border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0b0f19] w-full ${
+          className={`relative rounded-[var(--radius-tile)] overflow-hidden border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0b0f19] w-full ${
             expanded ? 'h-[660px]' : 'h-[400px] sm:h-[520px]'
           }`}
         >
@@ -322,7 +322,7 @@ export default function TradingViewChart({
       )}
 
       {mode === 'tv_gauge' && (
-        <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0b0f19] min-h-[430px] p-2">
+        <div className="rounded-[var(--radius-tile)] overflow-hidden border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0b0f19] min-h-[430px] p-2">
           <div ref={gaugeRef} className="w-full h-[430px]" />
         </div>
       )}

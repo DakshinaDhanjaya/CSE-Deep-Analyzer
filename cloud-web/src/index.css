@@ -526,11 +526,11 @@ html:not(.dark) .bg-sky-500 {
   color: #FFFFFF;
 }
 
-/* Floating Scroll Buttons (Squircle crisp terminal style) */
+/* Floating Scroll Buttons (Apple Control Center squircle proportion) */
 .glass-fab {
   background-color: var(--bg-overlay);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
+  border-radius: 12px;
   corner-shape: squircle;
   color: var(--text-secondary);
   transition: background-color 140ms ease, color 140ms ease;
@@ -539,6 +539,37 @@ html:not(.dark) .bg-sky-500 {
 .glass-fab:hover {
   background-color: var(--bg-hover);
   color: var(--text-primary);
+}
+
+/* Brand Icon Square (Apple squircle ratio on 24x24) */
+.brand-icon {
+  border-radius: 8px;
+  corner-shape: squircle;
+}
+
+/* Unified theme-aware soft button & chip helpers */
+.accent-soft-btn {
+  background-color: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  color: var(--accent-text);
+  border-radius: var(--radius-control);
+  corner-shape: squircle;
+  transition: background-color 140ms ease;
+}
+.accent-soft-btn:hover {
+  background-color: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.accent-chip {
+  background-color: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--accent-text);
+  border-radius: var(--radius-chip);
+  corner-shape: squircle;
+  transition: background-color 140ms ease;
+}
+.accent-chip:hover {
+  background-color: color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
 /* ==========================================================================
@@ -593,8 +624,19 @@ html[data-ui-theme="classic"] .glass-pill,
 html[data-ui-theme="classic"] .glass-fab,
 html[data-ui-theme="classic"] .segmented-track,
 html[data-ui-theme="classic"] .segmented-thumb,
-html[data-ui-theme="classic"] .mobile-dock {
+html[data-ui-theme="classic"] .mobile-dock,
+html[data-ui-theme="classic"] .brand-icon,
+html[data-ui-theme="classic"] .accent-soft-btn,
+html[data-ui-theme="classic"] .accent-chip {
   corner-shape: round;
+}
+
+html[data-ui-theme="classic"] .glass-fab {
+  border-radius: 10px;
+}
+
+html[data-ui-theme="classic"] .brand-icon {
+  border-radius: 6px;
 }
 
 html[data-ui-theme="classic"] .terminal-panel,

@@ -41,14 +41,14 @@ export default function MethodologyPage() {
         </button>
       </div>
 
-      <section className="glass-card rounded-lg p-4 space-y-3 text-xs text-slate-300 leading-relaxed">
+      <section className="glass-card p-4 space-y-3 text-xs text-slate-300 leading-relaxed">
         <h2 className="text-sm font-bold text-white">Rating Thresholds &amp; Strong Buy Institutional Gate</h2>
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 font-mono text-center">
-          <div className="glass-sub rounded-xl p-2.5"><div className="text-emerald-400 font-bold">Strong Buy</div><div>≥ {cal?.cutoffs_json?.strong_buy ?? 70.5}</div></div>
-          <div className="glass-sub rounded-xl p-2.5"><div className="text-emerald-300 font-bold">Buy</div><div>≥ {cal?.cutoffs_json?.buy ?? 60}</div></div>
-          <div className="glass-sub rounded-xl p-2.5"><div className="text-amber-300 font-bold">Hold</div><div>≥ {cal?.cutoffs_json?.hold ?? 40}</div></div>
-          <div className="glass-sub rounded-xl p-2.5"><div className="text-rose-300 font-bold">Sell</div><div>≥ {cal?.cutoffs_json?.sell ?? 25}</div></div>
-          <div className="glass-sub rounded-xl p-2.5"><div className="text-rose-500 font-bold">Strong Sell</div><div>&lt; {cal?.cutoffs_json?.sell ?? 25}</div></div>
+          <div className="glass-sub p-2.5"><div className="text-emerald-400 font-bold">Strong Buy</div><div>≥ {cal?.cutoffs_json?.strong_buy ?? 70.5}</div></div>
+          <div className="glass-sub p-2.5"><div className="text-emerald-300 font-bold">Buy</div><div>≥ {cal?.cutoffs_json?.buy ?? 60}</div></div>
+          <div className="glass-sub p-2.5"><div className="text-amber-300 font-bold">Hold</div><div>≥ {cal?.cutoffs_json?.hold ?? 40}</div></div>
+          <div className="glass-sub p-2.5"><div className="text-rose-300 font-bold">Sell</div><div>≥ {cal?.cutoffs_json?.sell ?? 25}</div></div>
+          <div className="glass-sub p-2.5"><div className="text-rose-500 font-bold">Strong Sell</div><div>&lt; {cal?.cutoffs_json?.sell ?? 25}</div></div>
         </div>
         <p>
           <strong>Strong Buy Gate:</strong> A stock scoring ≥ 70.5 is capped at <strong>Buy</strong> unless it has DB-verified filings, High/Medium confidence, <code>Safe</code> balance-sheet tier, Valuation score ≥ 62, and Margin of Safety ≥ 10%.
@@ -58,7 +58,7 @@ export default function MethodologyPage() {
         </p>
       </section>
 
-      <section className="glass-card rounded-lg p-4 space-y-2 text-xs text-slate-300">
+      <section className="glass-card p-4 space-y-2 text-xs text-slate-300">
         <h2 className="text-sm font-bold text-white flex items-center gap-2">
           <ShieldCheck size={15} className="text-emerald-400" /> 5-Gate Verification Pipeline (Local PC)
         </h2>
@@ -72,13 +72,13 @@ export default function MethodologyPage() {
         </ul>
       </section>
 
-      <section className="glass-card rounded-lg p-4 space-y-3">
+      <section className="glass-card p-4 space-y-3">
         <h2 className="text-sm font-bold text-white">Financial Glossary</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
           {GLOSSARY.map(([term, desc]) => {
             const label = lang === 'en' ? term.split(' / ')[0] : term;
             return (
-              <div key={term} className="glass-sub rounded-xl p-3 space-y-1">
+              <div key={term} className="glass-sub p-3 space-y-1">
                 <div className="font-bold text-sky-300">{label}</div>
                 <div className="text-slate-300">{desc}</div>
               </div>

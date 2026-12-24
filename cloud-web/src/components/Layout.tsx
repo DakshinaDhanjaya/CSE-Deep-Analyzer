@@ -190,7 +190,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           </button>
 
           <Link to="/" className="flex items-center gap-2 shrink-0 font-semibold tracking-tight text-sm text-[var(--text-primary)]">
-            <span className="w-6 h-6 rounded-[7px] bg-[var(--accent)] flex items-center justify-center text-white">
+            <span className="w-6 h-6 brand-icon bg-[var(--accent)] flex items-center justify-center text-white">
               <BarChart3 size={14} />
             </span>
             <span className="hidden sm:inline whitespace-nowrap">CSE Deep Analyzer</span>
@@ -232,14 +232,14 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
-            className="flex-1 min-w-0 max-w-[220px] xl:max-w-[260px] ml-auto glass-input px-2.5 py-1.5 text-xs flex items-center justify-between gap-2 text-[var(--text-muted)] hover:text-[var(--text-secondary)] cursor-pointer"
+            className="h-8 flex-1 min-w-0 max-w-[220px] xl:max-w-[260px] ml-auto glass-input px-2.5 text-xs inline-flex items-center justify-between gap-2 text-[var(--text-muted)] hover:text-[var(--text-secondary)] cursor-pointer"
             aria-label="Open Spotlight Search (Ctrl+K)"
           >
             <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
               <Search size={13} className="shrink-0" />
               <span className="truncate">Search ticker...</span>
             </span>
-            <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-[5px] text-[9px] font-mono-num text-[var(--text-muted)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shrink-0">
+            <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-[var(--radius-chip)] text-[9px] font-mono-num text-[var(--text-muted)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shrink-0">
               Ctrl K
             </kbd>
           </button>
@@ -282,7 +282,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                           : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)]'
                       }`}
                     >
-                      <div className="h-4 rounded-[5px] overflow-hidden flex border border-black/10 dark:border-white/10">
+                      <div className="h-4 rounded-[var(--radius-chip)] overflow-hidden flex border border-black/10 dark:border-white/10">
                         <span className="flex-1 bg-[#F2F2F7] dark:bg-[#06070A]" />
                         <span className="flex-1 bg-[#FFFFFF] dark:bg-[#14161B]" />
                         <span className="w-3 bg-[#007AFF] dark:bg-[#0A84FF]" />
@@ -303,7 +303,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                           : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)]'
                       }`}
                     >
-                      <div className="h-4 rounded-[5px] overflow-hidden flex border border-black/10 dark:border-white/10">
+                      <div className="h-4 rounded-[var(--radius-chip)] overflow-hidden flex border border-black/10 dark:border-white/10">
                         <span className="flex-1 bg-[#f8fafc] dark:bg-[#0b0f19]" />
                         <span className="flex-1 bg-[#ffffff] dark:bg-[#0f172a]" />
                         <span className="w-3 bg-[#2563eb] dark:bg-[#3b82f6]" />
@@ -383,7 +383,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 <button
                   type="button"
                   onClick={() => setMenuOpen((v) => !v)}
-                  className="flex items-center gap-1.5 px-2 py-1 rounded-[var(--radius-control)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs"
+                  className="h-8 inline-flex items-center gap-1.5 px-2 rounded-[var(--radius-control)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs"
                 >
                   {profile?.avatar_url ? (
                     <img src={profile.avatar_url} alt="" className="w-5 h-5 rounded-full object-cover" />
@@ -429,7 +429,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 type="button"
                 disabled={!isSupabaseConfigured}
                 onClick={() => void signInWithGoogle()}
-                className="px-2.5 py-1 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-50"
+                className="h-8 inline-flex items-center px-2.5 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-50"
               >
                 Sign in
               </button>
@@ -448,7 +448,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
         {/* Tablet & Mobile "More" Drawer */}
         {mobileOpen && (
-          <div className="lg:hidden border-t border-[var(--border-subtle)] glass-popover px-3 py-3 space-y-2">
+          <div className="lg:hidden relative z-50 border-t border-[var(--border-subtle)] glass-popover px-3 py-3 space-y-2">
             <div className="space-y-0.5">
               {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
                 <NavLink

@@ -400,7 +400,7 @@ export default function ScreenerPage() {
   };
 
   if (loading) {
-    return <div className="glass-card rounded-lg p-8 text-center text-sm text-slate-400">Loading full institutional screener...</div>;
+    return <div className="glass-card p-8 text-center text-sm text-slate-400">Loading full institutional screener...</div>;
   }
 
   return (
@@ -467,16 +467,16 @@ export default function ScreenerPage() {
 
       {/* KPI Summary Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs font-mono">
-        <div className="glass-card rounded-xl p-3"><div className="text-[10px] text-slate-400 uppercase">Covered</div><div className="text-lg font-bold text-white">{items.length}</div></div>
-        <div className="glass-card rounded-xl p-3"><div className="text-[10px] text-slate-400 uppercase">Actionable</div><div className="text-lg font-bold text-emerald-400">{kpis.actionable}</div></div>
-        <div className="glass-card rounded-xl p-3"><div className="text-[10px] text-slate-400 uppercase">Safe Tier</div><div className="text-lg font-bold text-sky-300">{kpis.safeCnt}</div></div>
-        <div className="glass-card rounded-xl p-3"><div className="text-[10px] text-slate-400 uppercase">GC / Vol Spike</div><div className="text-lg font-bold text-amber-300">{kpis.gcVol}</div></div>
-        <div className="glass-card rounded-xl p-3"><div className="text-[10px] text-slate-400 uppercase">Avg Score</div><div className="text-lg font-bold text-white">{fmtNum(kpis.avgComp, 1)}</div></div>
-        <div className="glass-card rounded-xl p-3"><div className="text-[10px] text-slate-400 uppercase">Avg MoS%</div><div className="text-lg font-bold text-white">{fmtSigned(kpis.avgMos, 1, '%')}</div></div>
+        <div className="glass-card p-3"><div className="text-[10px] text-slate-400 uppercase">Covered</div><div className="text-lg font-bold text-white">{items.length}</div></div>
+        <div className="glass-card p-3"><div className="text-[10px] text-slate-400 uppercase">Actionable</div><div className="text-lg font-bold text-emerald-400">{kpis.actionable}</div></div>
+        <div className="glass-card p-3"><div className="text-[10px] text-slate-400 uppercase">Safe Tier</div><div className="text-lg font-bold text-sky-300">{kpis.safeCnt}</div></div>
+        <div className="glass-card p-3"><div className="text-[10px] text-slate-400 uppercase">GC / Vol Spike</div><div className="text-lg font-bold text-amber-300">{kpis.gcVol}</div></div>
+        <div className="glass-card p-3"><div className="text-[10px] text-slate-400 uppercase">Avg Score</div><div className="text-lg font-bold text-white">{fmtNum(kpis.avgComp, 1)}</div></div>
+        <div className="glass-card p-3"><div className="text-[10px] text-slate-400 uppercase">Avg MoS%</div><div className="text-lg font-bold text-white">{fmtSigned(kpis.avgMos, 1, '%')}</div></div>
       </div>
 
       {/* Playbooks & Radar Tab Bar (matches local main app) */}
-      <div className="glass-card rounded-lg flex flex-wrap items-center gap-1.5 px-3 py-2">
+      <div className="glass-card flex flex-wrap items-center gap-1.5 px-3 py-2">
         <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">
           Playbooks &amp; Radar:
         </span>
@@ -548,7 +548,7 @@ export default function ScreenerPage() {
       </div>
 
       {/* Filter Bar */}
-      <div className="glass-card rounded-lg p-3.5 space-y-2.5 text-xs">
+      <div className="glass-card p-3.5 space-y-2.5 text-xs">
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
           <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ticker / company..." className="glass-input px-2.5 py-1.5 col-span-2" />
           <select value={rating} onChange={(e) => setRating(e.target.value)} className="glass-input px-2 py-1.5">
@@ -665,7 +665,8 @@ export default function ScreenerPage() {
       </div>
 
       {/* Desktop Rich Table + Expandable Row Drawer */}
-      <div className="hidden md:block glass-card rounded-lg overflow-x-auto">
+      <div className="hidden md:block glass-card overflow-hidden">
+        <div className="overflow-x-auto">
         <table className="w-full text-[11px] tabular-nums">
           <thead>
             {view === 'overview' && (
@@ -977,7 +978,7 @@ export default function ScreenerPage() {
                     <tr className="bg-slate-50 dark:bg-slate-950/60 border-b border-sky-200 dark:border-sky-500/20">
                       <td colSpan={20} className="p-4">
                         <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
-                          <div className="glass-sub rounded-xl p-3 space-y-2">
+                          <div className="glass-sub p-3 space-y-2">
                             <div className="font-bold text-white uppercase text-[10px] tracking-wider">Score Drivers, Flags &amp; Playbooks</div>
                             {it.rating_note && <div className="text-[11px] text-amber-200 bg-amber-500/10 rounded p-2">{it.rating_note}</div>}
                             {it.playbooks.length > 0 && (
@@ -1005,7 +1006,7 @@ export default function ScreenerPage() {
                             {it.macro_drivers && <div className="text-[10px] text-slate-400 pt-1 border-t border-white/10">Macro: {it.macro_drivers}</div>}
                           </div>
 
-                          <div className="glass-sub rounded-xl p-3 space-y-2 font-mono text-[11px]">
+                          <div className="glass-sub p-3 space-y-2 font-mono text-[11px]">
                             <div className="font-sans font-bold text-white uppercase text-[10px] tracking-wider">Technical &amp; Trade Snapshot</div>
                             {it.action_reason && <div className="font-sans text-slate-300">{it.action_reason}</div>}
                             <div className="grid grid-cols-2 gap-x-3 gap-y-1">
@@ -1030,7 +1031,7 @@ export default function ScreenerPage() {
                             </div>
                           </div>
 
-                          <div className="glass-sub rounded-xl p-3 space-y-2 flex flex-col justify-between">
+                          <div className="glass-sub p-3 space-y-2 flex flex-col justify-between">
                             <div className="space-y-1.5">
                               <div className="font-bold text-white uppercase text-[10px] tracking-wider">Qualitative Scan &amp; Actions</div>
                               {it.qual ? (
@@ -1045,7 +1046,7 @@ export default function ScreenerPage() {
                               )}
                             </div>
                             <div className="flex flex-wrap gap-2 pt-2 border-t border-white/10">
-                              <Link to={`/company/${encodeURIComponent(it.symbol)}`} className="px-2.5 py-1 rounded-lg bg-sky-500 text-slate-950 font-bold text-[11px] inline-flex items-center gap-1">
+                              <Link to={`/company/${encodeURIComponent(it.symbol)}`} className="px-2.5 py-1 btn-primary font-semibold text-[11px] inline-flex items-center gap-1">
                                 <ExternalLink size={11} /> Full Report
                               </Link>
                               <button type="button" onClick={() => toggleCompare(it.symbol)} className="px-2.5 py-1 rounded-lg bg-white/10 text-white text-[11px] inline-flex items-center gap-1">
@@ -1065,12 +1066,13 @@ export default function ScreenerPage() {
             })}
           </tbody>
         </table>
+        </div>
       </div>
 
       {/* Mobile Cards */}
       <div className="md:hidden space-y-2.5">
         {filtered.slice(0, 60).map((it) => (
-          <div key={it.symbol} className="glass-card rounded-xl p-3 space-y-2">
+          <div key={it.symbol} className="glass-card p-3 space-y-2">
             <div className="flex items-start justify-between gap-2">
               <Link to={`/company/${encodeURIComponent(it.symbol)}`} className="min-w-0">
                 <div className="font-mono font-bold text-sm text-sky-300">{it.symbol}</div>
@@ -1094,7 +1096,7 @@ export default function ScreenerPage() {
       </div>
 
       {compareTray.length > 0 && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 glass-card rounded-lg px-4 py-2.5 flex items-center gap-3 shadow-2xl border-sky-400/40">
+        <div className="fixed bottom-20 md:bottom-4 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-1.5rem)] glass-card px-4 py-2.5 flex flex-wrap items-center justify-center gap-3 shadow-2xl border-[var(--accent)]/40">
           <div className="flex flex-wrap gap-1.5">
             {compareTray.map((s) => (
               <span key={s} className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 text-xs font-mono flex items-center gap-1">
@@ -1107,7 +1109,7 @@ export default function ScreenerPage() {
             type="button"
             disabled={compareTray.length < 2}
             onClick={() => navigate(`/compare?s=${encodeURIComponent(compareTray.join(','))}`)}
-            className="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs flex items-center gap-1 disabled:opacity-40 whitespace-nowrap"
+            className="px-3 py-1.5 btn-primary font-semibold text-xs flex items-center gap-1 disabled:opacity-40 whitespace-nowrap"
           >
             <GitCompare size={13} /> Compare ({compareTray.length}/4)
           </button>
