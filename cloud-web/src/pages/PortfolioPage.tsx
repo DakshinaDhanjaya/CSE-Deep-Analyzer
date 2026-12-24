@@ -191,7 +191,7 @@ export default function PortfolioPage() {
         {summary.heldSymbols.length >= 2 && (
           <Link
             to={`/compare?s=${encodeURIComponent(summary.heldSymbols.join(','))}`}
-            className="px-3 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/30 text-sky-200 text-xs font-semibold flex items-center gap-1.5"
+            className="px-3 py-1.5 accent-soft-btn text-xs font-semibold flex items-center gap-1.5"
           >
             <GitCompare size={13} /> Compare Held Stocks
           </Link>
@@ -199,7 +199,7 @@ export default function PortfolioPage() {
       </div>
 
       {!user && (
-        <div className="glass-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-sky-400/30">
+        <div className="glass-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-sky-400/30">
           <div className="space-y-1">
             <div className="text-sm font-bold text-white">Sign in with Google to sync Holdings &amp; Transactions</div>
             <p className="text-xs text-slate-300">
@@ -219,10 +219,10 @@ export default function PortfolioPage() {
       {user && holdings.length > 0 && (
         <div className="space-y-3">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="glass-card rounded-2xl p-3.5"><div className="text-[10px] font-mono text-slate-400 uppercase">Market Value</div><div className="text-xl font-mono font-bold text-white">{fmtCompactLkr(summary.mkt)}</div></div>
-            <div className="glass-card rounded-2xl p-3.5"><div className="text-[10px] font-mono text-slate-400 uppercase">Unrealized P&amp;L</div><div className={`text-xl font-mono font-bold ${summary.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{fmtCompactLkr(summary.pnl)} ({fmtNum(summary.pnlPct, 1)}%)</div></div>
-            <div className="glass-card rounded-2xl p-3.5"><div className="text-[10px] font-mono text-slate-400 uppercase">Weighted Score</div><div className="text-xl font-mono font-bold text-sky-300">{fmtNum(summary.wScore, 1)}</div></div>
-            <div className="glass-card rounded-2xl p-3.5"><div className="text-[10px] font-mono text-slate-400 uppercase">Wtd P/E / Div%</div><div className="text-lg font-mono font-bold text-white">{fmtNum(summary.wPe, 1)} / {fmtNum(summary.wDiv, 1)}%</div></div>
+            <div className="glass-card p-3.5"><div className="text-[10px] font-mono text-slate-400 uppercase">Market Value</div><div className="text-xl font-mono font-bold text-white">{fmtCompactLkr(summary.mkt)}</div></div>
+            <div className="glass-card p-3.5"><div className="text-[10px] font-mono text-slate-400 uppercase">Unrealized P&amp;L</div><div className={`text-xl font-mono font-bold ${summary.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{fmtCompactLkr(summary.pnl)} ({fmtNum(summary.pnlPct, 1)}%)</div></div>
+            <div className="glass-card p-3.5"><div className="text-[10px] font-mono text-slate-400 uppercase">Weighted Score</div><div className="text-xl font-mono font-bold text-sky-300">{fmtNum(summary.wScore, 1)}</div></div>
+            <div className="glass-card p-3.5"><div className="text-[10px] font-mono text-slate-400 uppercase">Wtd P/E / Div%</div><div className="text-lg font-mono font-bold text-white">{fmtNum(summary.wPe, 1)} / {fmtNum(summary.wDiv, 1)}%</div></div>
           </div>
           {summary.warnings.map((w, i) => (
             <div key={i} className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 flex items-center gap-2">
@@ -232,12 +232,12 @@ export default function PortfolioPage() {
         </div>
       )}
 
-      <section className="glass-card rounded-2xl p-4 space-y-3">
+      <section className="glass-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-white">Watchlist</h2>
           <div className="flex gap-1.5">
             <input type="text" value={newWatchSym} onChange={(e) => setNewWatchSym(e.target.value)} placeholder="COMB.N0000" className="glass-input px-2.5 py-1 text-xs w-32" />
-            <button type="button" onClick={() => void addWatch()} className="px-2.5 py-1 rounded-lg bg-sky-500 text-slate-950 font-bold text-xs flex items-center gap-1">
+            <button type="button" onClick={() => void addWatch()} className="px-2.5 py-1 btn-primary font-semibold text-xs flex items-center gap-1">
               <Plus size={12} /> Add
             </button>
           </div>
@@ -250,7 +250,7 @@ export default function PortfolioPage() {
               const it = itemMap.get(w.symbol);
               const changed = Boolean(w.last_seen_rating && it && w.last_seen_rating !== it.rating);
               return (
-                <div key={w.symbol} className="glass-sub rounded-xl p-3 flex items-center justify-between gap-2 text-xs">
+                <div key={w.symbol} className="glass-sub p-3 flex items-center justify-between gap-2 text-xs">
                   <div>
                     <Link to={`/company/${encodeURIComponent(w.symbol)}`} className="font-mono font-bold text-sky-300 hover:underline">{w.symbol}</Link>
                     <div className="text-[11px] font-mono text-slate-300">Rs {fmtNum(it?.price)} · Score {fmtNum(it?.composite, 1)}</div>
@@ -273,13 +273,13 @@ export default function PortfolioPage() {
 
       {user && (
         <>
-          <section className="glass-card rounded-2xl p-4 space-y-3">
+          <section className="glass-card p-4 space-y-3">
             <h2 className="text-sm font-bold text-white">Holdings</h2>
             <div className="flex flex-wrap gap-2 text-xs">
               <input type="text" value={hSym} onChange={(e) => setHSym(e.target.value)} placeholder="Ticker" className="glass-input px-2.5 py-1.5 w-28" />
               <input type="number" value={hQty} onChange={(e) => setHQty(e.target.value)} placeholder="Qty" className="glass-input px-2.5 py-1.5 w-24" />
               <input type="number" value={hPrice} onChange={(e) => setHPrice(e.target.value)} placeholder="Buy Price" className="glass-input px-2.5 py-1.5 w-28" />
-              <button type="button" onClick={() => void addHolding()} className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold">+ Add Holding</button>
+              <button type="button" onClick={() => void addHolding()} className="px-3 py-1.5 btn-primary font-semibold">+ Add Holding</button>
             </div>
             {holdings.length > 0 && (
               <div className="overflow-x-auto">
@@ -312,7 +312,7 @@ export default function PortfolioPage() {
             )}
           </section>
 
-          <section className="glass-card rounded-2xl p-4 space-y-3">
+          <section className="glass-card p-4 space-y-3">
             <h2 className="text-sm font-bold text-white">Transaction Ledger</h2>
             <div className="flex flex-wrap gap-2 text-xs">
               <input type="text" value={txSym} onChange={(e) => setTxSym(e.target.value)} placeholder="Ticker" className="glass-input px-2.5 py-1.5 w-28" />
@@ -326,12 +326,12 @@ export default function PortfolioPage() {
               <input type="number" value={txPrice} onChange={(e) => setTxPrice(e.target.value)} placeholder="Price" className="glass-input px-2.5 py-1.5 w-24" />
               <input type="number" value={txFee} onChange={(e) => setTxFee(e.target.value)} placeholder="Fee" className="glass-input px-2.5 py-1.5 w-20" />
               <input type="date" value={txDate} onChange={(e) => setTxDate(e.target.value)} className="glass-input px-2 py-1.5" />
-              <button type="button" onClick={() => void addTx()} className="px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 font-bold">Record</button>
+              <button type="button" onClick={() => void addTx()} className="px-3 py-1.5 btn-primary font-semibold">Record</button>
             </div>
             {txs.length > 0 && (
               <div className="space-y-1.5 text-xs font-mono">
                 {txs.slice(0, 15).map((tx) => (
-                  <div key={tx.id} className="glass-sub rounded-lg px-3 py-1.5 flex flex-wrap justify-between gap-2">
+                  <div key={tx.id} className="glass-sub px-3 py-1.5 flex flex-wrap justify-between gap-2">
                     <span>{tx.tx_date} · <strong className="text-sky-300">{tx.symbol}</strong> · {tx.tx_type}</span>
                     <span>Qty {tx.quantity ?? '—'} @ {tx.price ?? '—'} (Fee {tx.fee_amount})</span>
                   </div>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Bookmark, ArrowLeftRight, GitCompare, ShieldCheck } from 'lucide-react';
+import { ArrowLeftRight, Bookmark, GitCompare, ShieldCheck } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import TradingViewChart from '../components/TradingViewChart.tsx';
 import type {
@@ -25,7 +25,9 @@ import {
   fmtUnitValue,
   getShareClass,
   getSiblingSymbol,
+  humanizeSnakeCase,
   isFinancialSector,
+  parseQualitativeItems,
   qualRiskBadgeClass,
   ratingBadgeClass,
   safetyBadgeClass,
@@ -117,10 +119,10 @@ export default function CompanyDetailPage() {
     setWatchNotice(`Saved ${decodedSym} to your watchlist.`);
   };
 
-  if (loading) return <div className="glass-card rounded-2xl p-8 text-center text-sm text-slate-400">Loading {decodedSym}...</div>;
+  if (loading) return <div className="glass-card p-8 text-center text-sm text-slate-400">Loading {decodedSym}...</div>;
   if (!company) {
     return (
-      <div className="glass-card rounded-2xl p-8 text-center space-y-3">
+      <div className="glass-card p-8 text-center space-y-3">
         <div className="text-lg font-bold text-white">Company {decodedSym} not found</div>
         <Link to="/recommendations" className="text-xs text-sky-400 hover:underline">Back to Screener</Link>
       </div>
@@ -134,7 +136,7 @@ export default function CompanyDetailPage() {
 
   return (
     <div className="space-y-4">
-      <section className="glass-card rounded-2xl p-5 space-y-4">
+      <section className="glass-card p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
@@ -142,7 +144,7 @@ export default function CompanyDetailPage() {
               <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-semibold text-slate-200">{getShareClass(company.symbol)}</span>
               {company.is_sp_sl20 && <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-semibold">S&amp;P SL20</span>}
               {siblingSym && (
-                <button type="button" onClick={() => navigate(`/company/${encodeURIComponent(siblingSym)}`)} className="px-2 py-0.5 rounded-full bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-200 text-[10px] font-mono inline-flex items-center gap-1">
+                <button type="button" onClick={() => navigate(`/company/${encodeURIComponent(siblingSym)}`)} className="px-2 py-0.5 accent-chip text-[10px] font-mono-num inline-flex items-center gap-1">
                   <ArrowLeftRight size={10} /> Switch to {siblingSym}
                 </button>
               )}
@@ -190,7 +192,7 @@ export default function CompanyDetailPage() {
           <button type="button" onClick={() => void handleAddWatchlist()} className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold flex items-center gap-1.5">
             <Bookmark size={13} /> Watchlist
           </button>
-          <Link to={`/compare?s=${encodeURIComponent([company.symbol, ...peerSymbols].join(','))}`} className="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 text-sky-200 text-xs font-semibold flex items-center gap-1.5">
+          <Link to={`/compare?s=${encodeURIComponent([company.symbol, ...peerSymbols].join(','))}`} className="px-3 py-1.5 accent-soft-btn text-xs font-semibold flex items-center gap-1.5">
             <GitCompare size={13} /> Compare Peers
           </Link>
           {watchNotice && <span className="text-xs text-emerald-300 self-center">{watchNotice}</span>}
@@ -218,7 +220,7 @@ export default function CompanyDetailPage() {
       {tab === 'overview' && (
         <div className="space-y-4">
           {/* Smart Money & Trade Execution Plan */}
-          <section className="glass-card rounded-2xl p-4 space-y-3">
+          <section className="glass-card p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-white">Smart Money &amp; Trade Execution Plan</h2>
@@ -232,29 +234,29 @@ export default function CompanyDetailPage() {
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {playbooks.length > 0 ? playbooks.map((pb) => (
-                  <span key={pb} className="px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/30 text-sky-200 text-[10px] font-semibold">{pb}</span>
+                  <span key={pb} className="px-2 py-0.5 accent-chip text-[10px] font-semibold">{pb}</span>
                 )) : <span className="text-[10px] text-slate-500">No playbook match</span>}
               </div>
             </div>
             {score?.action_reason && <div className="text-xs text-slate-300">{score.action_reason}</div>}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs font-mono">
-              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">Entry Zone</div><div className="font-bold text-white">{score?.entry_zone_low != null && score?.entry_zone_high != null ? `${score.entry_zone_low.toFixed(2)} – ${score.entry_zone_high.toFixed(2)}` : '—'}</div></div>
-              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">Stop / Target</div><div className="font-bold"><span className="text-rose-400">{fmtNum(score?.stop_loss)}</span> / <span className="text-emerald-400">{fmtNum(score?.target_price)}</span></div></div>
-              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">Net R:R</div><div className="font-bold text-white">{score?.net_rr_ratio != null ? `${score.net_rr_ratio.toFixed(2)}x` : '—'}</div></div>
-              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">Upside / Risk</div><div className="font-bold"><span className="text-emerald-400">{fmtSigned(score?.net_upside_pct, 1, '%')}</span> / <span className="text-rose-400">{fmtNum(score?.net_risk_pct, 1)}%</span></div></div>
-              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">Fair Value / MoS</div><div className="font-bold text-white">Rs {fmtNum(score?.fair_value, 1)} <span className={(score?.mos_pct ?? 0) >= 10 ? 'text-emerald-400' : 'text-slate-300'}>({fmtSigned(score?.mos_pct, 1, '%')})</span></div></div>
-              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">Base MoS / Macro</div><div className="font-bold text-slate-200">{fmtSigned(score?.base_mos_pct, 1, '%')} · {fmtSigned(score?.macro_impact_score, 1)}</div></div>
+              <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">Entry Zone</div><div className="font-bold text-white">{score?.entry_zone_low != null && score?.entry_zone_high != null ? `${score.entry_zone_low.toFixed(2)} – ${score.entry_zone_high.toFixed(2)}` : '—'}</div></div>
+              <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">Stop / Target</div><div className="font-bold"><span className="text-rose-400">{fmtNum(score?.stop_loss)}</span> / <span className="text-emerald-400">{fmtNum(score?.target_price)}</span></div></div>
+              <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">Net R:R</div><div className="font-bold text-white">{score?.net_rr_ratio != null ? `${score.net_rr_ratio.toFixed(2)}x` : '—'}</div></div>
+              <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">Upside / Risk</div><div className="font-bold"><span className="text-emerald-400">{fmtSigned(score?.net_upside_pct, 1, '%')}</span> / <span className="text-rose-400">{fmtNum(score?.net_risk_pct, 1)}%</span></div></div>
+              <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">Fair Value / MoS</div><div className="font-bold text-white">Rs {fmtNum(score?.fair_value, 1)} <span className={(score?.mos_pct ?? 0) >= 10 ? 'text-emerald-400' : 'text-slate-300'}>({fmtSigned(score?.mos_pct, 1, '%')})</span></div></div>
+              <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">Base MoS / Macro</div><div className="font-bold text-slate-200">{fmtSigned(score?.base_mos_pct, 1, '%')} · {fmtSigned(score?.macro_impact_score, 1)}</div></div>
             </div>
           </section>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <div className="lg:col-span-2 glass-card rounded-2xl p-4 space-y-4">
+            <div className="lg:col-span-2 glass-card p-4 space-y-4">
               <h2 className="text-sm font-bold text-white">4-Pillar Score Breakdown</h2>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {['valuation', 'quality', 'growth', 'momentum'].map((pk) => {
                   const p = score?.pillars_json?.[pk];
                   return (
-                    <div key={pk} className="glass-sub rounded-xl p-3 space-y-1">
+                    <div key={pk} className="glass-sub p-3 space-y-1">
                       <div className="text-[11px] uppercase text-slate-400 font-mono">{pk}</div>
                       <div className="text-xl font-mono font-bold text-white">{fmtNum(p?.score, 1)}</div>
                       <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
@@ -274,14 +276,14 @@ export default function CompanyDetailPage() {
                 </div>
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="glass-sub rounded-xl p-3 space-y-1.5">
+                <div className="glass-sub p-3 space-y-1.5">
                   <div className="font-semibold text-emerald-300">Positive Drivers</div>
                   {(score?.drivers_json?.positive_drivers || []).map((d, i) => (
                     <div key={i} className="text-slate-200">• {d.label}: <span className="text-emerald-300">{d.detail}</span></div>
                   ))}
                   {!(score?.drivers_json?.positive_drivers || []).length && <div className="text-slate-400">None recorded</div>}
                 </div>
-                <div className="glass-sub rounded-xl p-3 space-y-1.5">
+                <div className="glass-sub p-3 space-y-1.5">
                   <div className="font-semibold text-rose-300">Risks / Negative Drivers</div>
                   {(score?.drivers_json?.negative_drivers || []).map((d, i) => (
                     <div key={i} className="text-slate-200">• {d.label}: <span className="text-rose-300">{d.detail}</span></div>
@@ -291,7 +293,7 @@ export default function CompanyDetailPage() {
               </div>
             </div>
 
-            <div className="glass-card rounded-2xl p-4 space-y-2.5 text-xs font-mono">
+            <div className="glass-card p-4 space-y-2.5 text-xs font-mono">
               <h2 className="text-sm font-sans font-bold text-white">Safety &amp; Macro Context</h2>
               <div className="flex justify-between"><span className="text-slate-400">Safety Tier</span><span className={`px-2 py-0.5 rounded border text-[10px] font-sans ${safetyBadgeClass(score?.safety_tier)}`}>{score?.safety_tier || '—'}</span></div>
               <div className="flex justify-between"><span className="text-slate-400">Confidence</span><span>{score?.confidence || '—'}</span></div>
@@ -307,7 +309,7 @@ export default function CompanyDetailPage() {
 
       {tab === 'radar' && (
         <div className="space-y-4">
-          <div className="glass-card rounded-2xl p-4 space-y-3">
+          <div className="glass-card p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-bold text-white">Trader Radar &amp; Signal Snapshot</h2>
@@ -318,21 +320,21 @@ export default function CompanyDetailPage() {
                 {signal?.signal_golden_cross_entry && <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">GC Entry</span>}
                 {signal?.signal_rsi_oversold && <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">RSI Oversold</span>}
                 {signal?.signal_rsi_overbought && <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300">RSI Overbought</span>}
-                {signal?.signal_volume_spike && <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300">Volume Spike</span>}
+                {signal?.signal_volume_spike && <span className="px-2 py-0.5 accent-chip">Volume Spike</span>}
               </div>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5 text-xs font-mono">
-              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">RS Rating</div><div className="text-lg font-bold text-white">{score?.rs_rating ?? '—'} / 99</div><div className="text-[10px] text-slate-400">63D: {fmtSigned(score?.rs_vs_aspi_63d_pct, 1, '%')}</div></div>
-              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">RVOL / Accum</div><div className="font-bold text-white">{score?.rvol_20d != null ? `${score.rvol_20d.toFixed(2)}x` : '—'}</div><div className="text-[10px] text-slate-400">10D: {score?.accum_ratio_10d != null ? `${score.accum_ratio_10d.toFixed(2)}x` : '—'}</div></div>
-              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">52W Dist / VCP</div><div className="font-bold text-white">{fmtNum(score?.pct_from_52w_high, 1)}%</div><div className="text-[10px] text-slate-400">VCP: {fmtNum(score?.vcp_tightness, 2)}</div></div>
-              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">RSI (14)</div><div className="text-lg font-bold text-white">{fmtNum(signal?.rsi_14, 1)}</div></div>
-              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">MACD / Sig / Hist</div><div className="font-bold text-white">{fmtNum(signal?.macd, 2)} / {fmtNum(signal?.macd_signal, 2)}</div><div className="text-[10px] text-slate-400">Hist: {fmtSigned(signal?.macd_hist, 2)}</div></div>
-              <div className="glass-sub rounded-xl p-2.5"><div className="text-[10px] text-slate-400">ATR / OBV</div><div className="font-bold text-white">{fmtNum(signal?.atr_14, 2)}</div><div className="text-[10px] text-slate-400 truncate">OBV: {signal?.obv != null ? Math.round(signal.obv).toLocaleString() : '—'}</div></div>
+              <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">RS Rating</div><div className="text-lg font-bold text-white">{score?.rs_rating ?? '—'} / 99</div><div className="text-[10px] text-slate-400">63D: {fmtSigned(score?.rs_vs_aspi_63d_pct, 1, '%')}</div></div>
+              <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">RVOL / Accum</div><div className="font-bold text-white">{score?.rvol_20d != null ? `${score.rvol_20d.toFixed(2)}x` : '—'}</div><div className="text-[10px] text-slate-400">10D: {score?.accum_ratio_10d != null ? `${score.accum_ratio_10d.toFixed(2)}x` : '—'}</div></div>
+              <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">52W Dist / VCP</div><div className="font-bold text-white">{fmtNum(score?.pct_from_52w_high, 1)}%</div><div className="text-[10px] text-slate-400">VCP: {fmtNum(score?.vcp_tightness, 2)}</div></div>
+              <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">RSI (14)</div><div className="text-lg font-bold text-white">{fmtNum(signal?.rsi_14, 1)}</div></div>
+              <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">MACD / Sig / Hist</div><div className="font-bold text-white">{fmtNum(signal?.macd, 2)} / {fmtNum(signal?.macd_signal, 2)}</div><div className="text-[10px] text-slate-400">Hist: {fmtSigned(signal?.macd_hist, 2)}</div></div>
+              <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">ATR / OBV</div><div className="font-bold text-white">{fmtNum(signal?.atr_14, 2)}</div><div className="text-[10px] text-slate-400 truncate">OBV: {signal?.obv != null ? Math.round(signal.obv).toLocaleString() : '—'}</div></div>
             </div>
 
             {signal && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs font-mono">
-                <div className="glass-sub rounded-xl p-3 space-y-1.5">
+                <div className="glass-sub p-3 space-y-1.5">
                   <div className="text-[10px] font-sans uppercase font-bold text-slate-400">Price vs EMAs</div>
                   <div className="grid grid-cols-4 gap-2">
                     {[['EMA 9', signal.ema_9], ['EMA 21', signal.ema_21], ['EMA 50', signal.ema_50], ['EMA 200', signal.ema_200]].map(([lbl, v]) => {
@@ -348,7 +350,7 @@ export default function CompanyDetailPage() {
                     })}
                   </div>
                 </div>
-                <div className="glass-sub rounded-xl p-3 space-y-2">
+                <div className="glass-sub p-3 space-y-2">
                   <div className="text-[10px] font-sans uppercase font-bold text-slate-400">Bollinger Band Position</div>
                   <div className="relative h-2.5 rounded-full bg-slate-200 dark:bg-slate-800">
                     <div className="absolute top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-sky-400 border border-white" style={{ left: `calc(${bbMarkerPct}% - 6px)` }} />
@@ -363,7 +365,7 @@ export default function CompanyDetailPage() {
             )}
           </div>
 
-          <div className="glass-card rounded-2xl p-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] font-mono">
+          <div className="glass-card p-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] font-mono">
             <span className="text-slate-400">Entry: <strong className="text-sky-300">{score?.entry_zone_low != null && score?.entry_zone_high != null ? `${score.entry_zone_low.toFixed(2)}–${score.entry_zone_high.toFixed(2)}` : '—'}</strong></span>
             <span className="text-slate-400">Stop: <strong className="text-rose-400">{fmtNum(score?.stop_loss)}</strong></span>
             <span className="text-slate-400">Target: <strong className="text-emerald-400">{fmtNum(score?.target_price)}</strong></span>
@@ -385,11 +387,11 @@ export default function CompanyDetailPage() {
       )}
 
       {tab === 'financials' && (
-        <div className="glass-card rounded-2xl p-4 space-y-4">
+        <div className="glass-card p-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-1.5">
               {(['Annual', 'Quarterly'] as const).map((pf) => (
-                <button key={pf} type="button" onClick={() => setPeriodFilter(pf)} className={`px-3 py-1 rounded-lg text-xs font-semibold ${periodFilter === pf ? 'bg-sky-500/25 text-sky-200 border border-sky-400/30' : 'bg-white/5 text-slate-300'}`}>{pf}</button>
+                <button key={pf} type="button" onClick={() => setPeriodFilter(pf)} className={`px-3 py-1 text-xs font-semibold ${periodFilter === pf ? 'accent-chip' : 'rounded-[var(--radius-chip)] bg-[var(--bg-inset)] text-[var(--text-secondary)]'}`}>{pf}</button>
               ))}
               {(['Group', 'Company'] as const).map((b) => (
                 <button key={b} type="button" onClick={() => setBasis(b)} className={`px-3 py-1 rounded-lg text-xs font-semibold ${basis === b ? 'bg-indigo-500/25 text-indigo-200 border border-indigo-400/30' : 'bg-white/5 text-slate-300'}`}>{b}</button>
@@ -474,7 +476,7 @@ export default function CompanyDetailPage() {
 
       {tab === 'ratios' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="glass-card rounded-2xl p-4 space-y-2 text-xs font-mono">
+          <div className="glass-card p-4 space-y-2 text-xs font-mono">
             <h2 className="text-sm font-sans font-bold text-white mb-2">Key Ratios &amp; Missing Explanations</h2>
             {[
               ['P/E (TTM)', fmtNum(ratio?.pe_ttm, 1), ratio?.pe_reason],
@@ -487,39 +489,85 @@ export default function CompanyDetailPage() {
               ['Dividend Yield %', fmtNum(ratio?.div_yield, 1), ratio?.div_yield_reason],
               ['Beta', fmtNum(ratio?.beta ?? merged?.beta, 2), null],
               ['52W High / Low', `${fmtNum(ratio?.week_52_high ?? merged?.week_52_high)} / ${fmtNum(ratio?.week_52_low ?? merged?.week_52_low)}`, null],
-            ].map(([k, v, reason]) => (
-              <div key={k as string} className="flex justify-between items-start py-1.5 border-b border-white/5 gap-3">
-                <span className="text-slate-400">{k as string}</span>
-                <div className="text-right">
-                  <div className="text-white">{v as string}</div>
-                  {reason && <div className="text-[10px] font-sans text-amber-300/80">{reason as string}</div>}
+            ].map(([k, v, reason]) => {
+              const displayVal = v === null || v === undefined || String(v).trim() === '' ? '—' : String(v);
+              const isMuted = displayVal === '—';
+              return (
+                <div key={k as string} className="flex justify-between items-start py-1.5 border-b border-[var(--border-subtle)] last:border-b-0 gap-3">
+                  <span className="text-[var(--text-secondary)]">{k as string}</span>
+                  <div className="text-right">
+                    <div className={isMuted ? 'text-[var(--text-muted)]' : 'text-[var(--text-primary)] font-mono-num'}>{displayVal}</div>
+                    {reason && (
+                      <div className="text-[10px] font-sans text-amber-700 dark:text-amber-300/90">
+                        {humanizeSnakeCase(reason as string)}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
-          <div className="glass-card rounded-2xl p-4 space-y-3">
-            <h2 className="text-sm font-bold text-white">Qualitative Scans &amp; Announcements</h2>
-            {scans.map((sc) => (
-              <div key={sc.id} className="glass-sub rounded-xl p-3 text-xs space-y-1.5">
-                <div className="flex justify-between items-center text-[10px] font-mono">
-                  <span className={`px-2 py-0.5 rounded-full border uppercase font-semibold ${qualRiskBadgeClass(sc.overall_risk_level)}`}>{sc.overall_risk_level}</span>
-                  <span className="text-slate-400">{sc.scanned_at.slice(0, 10)}</span>
+          <div className="glass-card p-4 space-y-3">
+            <h2 className="text-sm font-bold text-[var(--text-primary)]">Qualitative Scans &amp; Announcements</h2>
+            {scans.map((sc) => {
+              const redFlags = parseQualitativeItems(sc.red_flags_json);
+              const catalysts = parseQualitativeItems(sc.catalysts_json);
+              return (
+                <div key={sc.id} className="glass-sub p-3 text-xs space-y-2">
+                  <div className="flex justify-between items-center text-[10px] font-mono-num">
+                    <span className={`px-2 py-0.5 rounded-[var(--radius-chip)] border uppercase font-semibold ${qualRiskBadgeClass(sc.overall_risk_level)}`}>{sc.overall_risk_level}</span>
+                    <span className="text-[var(--text-muted)]">{sc.scanned_at.slice(0, 10)}</span>
+                  </div>
+                  <p className="text-[var(--text-primary)] leading-relaxed">{sc.summary_short || 'Scan completed.'}</p>
+                  {sc.total_one_off_net_lkr != null && (
+                    <div className="text-[10px] font-mono-num text-amber-700 dark:text-amber-200">Net one-off items: {fmtCompactLkr(sc.total_one_off_net_lkr)}</div>
+                  )}
+                  {redFlags.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-400">Red Flags</div>
+                      <ul className="space-y-1 pl-3 list-disc marker:text-rose-500/70">
+                        {redFlags.map((item, idx) => (
+                          <li key={idx} className="text-[11px] text-[var(--text-secondary)] leading-snug" title={item.quote}>
+                            <span className="text-[var(--text-primary)]">{item.summary}</span>
+                            {item.page != null && (
+                              <span className="ml-1.5 px-1 py-0.2 rounded-[var(--radius-chip)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[9px] font-mono-num text-[var(--text-muted)]">
+                                p. {item.page}
+                              </span>
+                            )}
+                            {item.quote && (
+                              <div className="text-[10px] text-[var(--text-muted)] italic line-clamp-2 mt-0.5">&ldquo;{item.quote}&rdquo;</div>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {catalysts.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Catalysts</div>
+                      <ul className="space-y-1 pl-3 list-disc marker:text-emerald-500/70">
+                        {catalysts.map((item, idx) => (
+                          <li key={idx} className="text-[11px] text-[var(--text-secondary)] leading-snug" title={item.quote}>
+                            <span className="text-[var(--text-primary)]">{item.summary}</span>
+                            {item.page != null && (
+                              <span className="ml-1.5 px-1 py-0.2 rounded-[var(--radius-chip)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[9px] font-mono-num text-[var(--text-muted)]">
+                                p. {item.page}
+                              </span>
+                            )}
+                            {item.quote && (
+                              <div className="text-[10px] text-[var(--text-muted)] italic line-clamp-2 mt-0.5">&ldquo;{item.quote}&rdquo;</div>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
-                <p className="text-slate-200 leading-relaxed">{sc.summary_short || 'Scan completed.'}</p>
-                {sc.total_one_off_net_lkr != null && (
-                  <div className="text-[10px] font-mono text-amber-200">Net one-off items: {fmtCompactLkr(sc.total_one_off_net_lkr)}</div>
-                )}
-                {(sc.red_flags_json || []).length > 0 && (
-                  <div className="text-[10px] text-rose-300">Red Flags: {sc.red_flags_json.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('; ')}</div>
-                )}
-                {(sc.catalysts_json || []).length > 0 && (
-                  <div className="text-[10px] text-emerald-300">Catalysts: {sc.catalysts_json.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('; ')}</div>
-                )}
-              </div>
-            ))}
+              );
+            })}
             {announcements.slice(0, 6).map((a) => (
-              <div key={a.id} className="glass-sub rounded-xl p-2.5 text-xs">
+              <div key={a.id} className="glass-sub p-2.5 text-xs">
                 <div className="text-[10px] font-mono text-slate-400">{a.published_at?.slice(0, 10)} · {a.category}</div>
                 <div className="text-slate-200">{a.title}</div>
               </div>

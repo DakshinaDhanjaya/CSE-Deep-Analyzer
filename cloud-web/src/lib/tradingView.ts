@@ -32,10 +32,7 @@ export function buildTvStudies(preset: TvStudyPreset): {
           'ADX@tv-basicstudies',
           'Volume@tv-basicstudies',
         ],
-        overrides: {
-          'moving average exponential.length': 21,
-          'moving average.length': 50,
-        },
+        overrides: {},
       };
     case 'momentum':
       return {
@@ -61,9 +58,7 @@ export function buildTvStudies(preset: TvStudyPreset): {
           'RSI@tv-basicstudies',
           'MACD@tv-basicstudies',
         ],
-        overrides: {
-          'moving average exponential.length': 21,
-        },
+        overrides: {},
       };
   }
 }

@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fmtColomboDate } from '../lib/format';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
@@ -7,27 +7,33 @@ import {
   BarChart3,
   BookOpen,
   Briefcase,
+  Check,
   ChevronLeft,
   GitCompare,
   Layers,
   LogOut,
   Menu,
+  Monitor,
   Moon,
+  MoreHorizontal,
+  Palette,
   PieChart,
   Search,
   SlidersHorizontal,
-  Sparkles,
   Sun,
   X,
 } from 'lucide-react';
 import type { Company, SyncMetadata } from '../types.ts';
+import { useAppearance, type ColorMode } from '../lib/appearance.tsx';
 import { useAuth } from '../lib/auth.tsx';
 import { fetchCompanies, fetchSyncMetadata } from '../lib/data.ts';
+import { fmtColomboDate } from '../lib/format.ts';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
+import CommandPalette from './CommandPalette.tsx';
 import FloatingScrollButtons from './FloatingScrollButtons.tsx';
 
 const NAV_ITEMS = [
-  { to: '/', label: 'Home', icon: Activity },
+  { to: '/', label: 'Overview', icon: Activity },
   { to: '/recommendations', label: 'Screener', icon: SlidersHorizontal },
   { to: '/sectors', label: 'Sectors', icon: Layers },
   { to: '/compare', label: 'Compare', icon: GitCompare },
@@ -35,71 +41,135 @@ const NAV_ITEMS = [
   { to: '/portfolio', label: 'Portfolio', icon: Briefcase },
 ];
 
-const THEME_KEY = 'cse-theme';
-const LIQUID_GLASS_KEY = 'cse_liquid_glass';
+const MOBILE_DOCK_ITEMS = [
+  { to: '/', label: 'Overview', icon: Activity },
+  { to: '/recommendations', label: 'Screener', icon: SlidersHorizontal },
+  { to: '/sectors', label: 'Sectors', icon: Layers },
+  { to: '/portfolio', label: 'Portfolio', icon: Briefcase },
+];
+
+const COLOR_MODE_OPTIONS: Array<{ id: ColorMode; label: string; icon: React.ComponentType<{ size?: number }> }> = [
+  { id: 'system', label: 'System', icon: Monitor },
+  { id: 'light', label: 'Light', icon: Sun },
+  { id: 'dark', label: 'Dark', icon: Moon },
+];
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   const { user, profile, signInWithGoogle, signOut } = useAuth();
+  const {
+    uiTheme,
+    setUiTheme,
+    colorMode,
+    setColorMode,
+    resolvedColorMode,
+    toggleColorMode,
+    liquidGlass,
+    toggleLiquidGlass,
+  } = useAppearance();
   const navigate = useNavigate();
   const location = useLocation();
   const [syncMeta, setSyncMeta] = useState<SyncMetadata | null>(null);
   const [companies, setCompanies] = useState<Company[]>([]);
-  const [searchQ, setSearchQ] = useState('');
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const searchRef = useRef<HTMLDivElement>(null);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuPopoverRef = useRef<HTMLDivElement>(null);
+  const appearanceRef = useRef<HTMLDivElement>(null);
+  const appearancePopoverRef = useRef<HTMLDivElement>(null);
+  const [appearancePos, setAppearancePos] = useState<{ top: number; right: number } | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
 
-  const [isDark, setIsDark] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(THEME_KEY) !== 'light';
-    } catch {
-      return true;
-    }
-  });
-  const [isGlass, setIsGlass] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(LIQUID_GLASS_KEY) !== 'false';
-    } catch {
-      return true;
-    }
-  });
+  const toggleAppearance = () => {
+    setMenuOpen(false);
+    setAppearanceOpen((prev) => {
+      const next = !prev;
+      if (next && appearanceRef.current) {
+        const rect = appearanceRef.current.getBoundingClientRect();
+        setAppearancePos({
+          top: rect.bottom + 8,
+          right: Math.max(12, window.innerWidth - rect.right),
+        });
+      }
+      return next;
+    });
+  };
+
+  const toggleMenu = () => {
+    setAppearanceOpen(false);
+    setMenuOpen((prev) => {
+      const next = !prev;
+      if (next && menuRef.current) {
+        const rect = menuRef.current.getBoundingClientRect();
+        setMenuPos({
+          top: rect.bottom + 8,
+          right: Math.max(12, window.innerWidth - rect.right),
+        });
+      }
+      return next;
+    });
+  };
+
+  const isDark = resolvedColorMode === 'dark';
+  const hasCustomAppearance = uiTheme !== 'pro' || liquidGlass;
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.classList.toggle('dark', isDark);
-    root.style.colorScheme = isDark ? 'dark' : 'light';
-    try {
-      window.localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
-    } catch {
-      // ignore storage errors
-    }
-  }, [isDark]);
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
-  useEffect(() => {
-    const root = document.documentElement;
-    root.classList.toggle('liquid-glass', isGlass);
-    root.setAttribute('data-glass', isGlass ? 'on' : 'off');
-    try {
-      window.localStorage.setItem(LIQUID_GLASS_KEY, String(isGlass));
-    } catch {
-      // ignore storage errors
-    }
-  }, [isGlass]);
+  const isHome = location.pathname === '/';
+  const historyIdx =
+    typeof window !== 'undefined' && typeof window.history.state?.idx === 'number'
+      ? window.history.state.idx
+      : 0;
+  const canGoBack = historyIdx > 0 || !isHome;
 
   const handleGoBack = useCallback(() => {
-    if (window.history.length > 1) {
+    if (historyIdx > 0) {
       navigate(-1);
-    } else if (location.pathname !== '/') {
+    } else if (!isHome) {
       navigate('/');
     }
-  }, [navigate, location.pathname]);
+  }, [navigate, historyIdx, isHome]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.altKey && e.key === 'ArrowLeft') {
         e.preventDefault();
         handleGoBack();
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const inEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setAppearanceOpen(false);
+        setMenuOpen(false);
+        setPaletteOpen(true);
+        return;
+      }
+      if (e.key === '/' && !inEditable && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setAppearanceOpen(false);
+        setMenuOpen(false);
+        setPaletteOpen(true);
+        return;
+      }
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+        setAppearanceOpen(false);
+        setMobileOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -113,79 +183,85 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const onDoc = (e: MouseEvent) => {
-      if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
-        setSearchOpen(false);
+      const node = e.target as Node;
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(node) &&
+        !(menuPopoverRef.current && menuPopoverRef.current.contains(node))
+      ) {
+        setMenuOpen(false);
+      }
+      if (
+        appearanceRef.current &&
+        !appearanceRef.current.contains(node) &&
+        !(appearancePopoverRef.current && appearancePopoverRef.current.contains(node))
+      ) {
+        setAppearanceOpen(false);
       }
     };
+    const onScrollOrResize = () => {
+      setAppearanceOpen(false);
+      setMenuOpen(false);
+    };
     document.addEventListener('mousedown', onDoc);
-    return () => document.removeEventListener('mousedown', onDoc);
+    window.addEventListener('scroll', onScrollOrResize, { passive: true });
+    window.addEventListener('resize', onScrollOrResize);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      window.removeEventListener('scroll', onScrollOrResize);
+      window.removeEventListener('resize', onScrollOrResize);
+    };
   }, []);
-
-  const matches = useMemo(() => {
-    const q = searchQ.trim().toLowerCase();
-    if (!q) return [];
-    return companies
-      .map((c) => {
-        const s = c.symbol.toLowerCase();
-        const n = c.name.toLowerCase();
-        let rank = 99;
-        if (s.startsWith(q)) rank = 0;
-        else if (s.includes(q)) rank = 1;
-        else if (n.split(/\s+/).some((w) => w.startsWith(q))) rank = 2;
-        else if (n.includes(q)) rank = 3;
-        return { c, rank };
-      })
-      .filter((x) => x.rank < 99)
-      .sort((a, b) => a.rank - b.rank || a.c.symbol.localeCompare(b.c.symbol))
-      .slice(0, 8)
-      .map((x) => x.c);
-  }, [companies, searchQ]);
 
   const syncedDate = syncMeta?.synced_at ? fmtColomboDate(syncMeta.synced_at) : '—';
   const priceDate = syncMeta?.latest_price_date || '—';
+  const colorModeLabel =
+    colorMode === 'system'
+      ? `System (${isDark ? 'Dark' : 'Light'})`
+      : isDark
+        ? 'Dark'
+        : 'Light';
 
   return (
     <div className="min-h-screen max-w-full overflow-x-clip flex flex-col">
-      <header className="sticky top-0 z-40 max-w-full overflow-x-clip glass-header">
-        <div className="max-w-7xl mx-auto px-3 sm:px-5 h-14 flex items-center gap-2 sm:gap-3 min-w-0">
+      <header className={`sticky top-0 z-40 max-w-full overflow-x-clip glass-header ${scrolled ? 'header-scrolled' : ''}`}>
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-4 h-12 flex items-center gap-2 sm:gap-3 min-w-0">
           <button
             type="button"
             onClick={handleGoBack}
+            disabled={!canGoBack}
+            aria-disabled={!canGoBack}
             aria-label="Go back (Alt+Left)"
-            title="Go back (Alt+Left)"
-            className={`relative inline-flex items-center gap-0.5 rounded-full px-2.5 sm:px-3 py-1.5 text-xs font-medium shrink-0 border transition-all duration-200 active:scale-[0.96] ${
-              isGlass
-                ? isDark
-                  ? 'bg-white/[0.08] hover:bg-white/[0.14] border-white/15 text-slate-100 backdrop-blur-xl'
-                  : 'bg-white/75 hover:bg-white/95 border-slate-300/80 text-slate-800 backdrop-blur-xl'
-                : isDark
-                  ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-100'
-                  : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800'
+            title={canGoBack ? 'Go back (Alt+Left)' : 'Back'}
+            className={`inline-flex items-center justify-center shrink-0 w-8 h-8 sm:w-auto sm:px-2.5 sm:gap-1 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] text-xs font-medium text-[var(--text-secondary)] transition-colors ${
+              canGoBack
+                ? 'hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer'
+                : 'opacity-35 cursor-default'
             }`}
           >
-            <ChevronLeft size={14} className="-ml-0.5" />
-            <span className="hidden sm:inline">Back</span>
+            <ChevronLeft size={14} className="shrink-0" />
+            <span className="hidden sm:inline whitespace-nowrap">Back</span>
           </button>
 
-          <Link to="/" className="flex items-center gap-2 shrink-0 font-bold tracking-tight text-sm sm:text-base text-white">
-            <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-500 to-cyan-400 flex items-center justify-center shadow-lg">
-              <BarChart3 size={15} className="text-slate-950" />
+          <Link to="/" className="flex items-center gap-2 shrink-0 font-semibold tracking-tight text-sm text-[var(--text-primary)]">
+            <span className="w-6 h-6 brand-icon bg-[var(--accent)] flex items-center justify-center text-white">
+              <BarChart3 size={14} />
             </span>
-            <span className="hidden sm:inline">CSE Deep Analyzer</span>
+            <span className="hidden sm:inline whitespace-nowrap">CSE Deep Analyzer</span>
             <span className="sm:hidden">CSE</span>
           </Link>
 
-          <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 ml-1 xl:ml-2 shrink-0">
+          <nav className="hidden lg:flex items-center h-full ml-1 xl:ml-3 gap-0.5 shrink-0">
             {NAV_ITEMS.map(({ to, label }) => (
               <NavLink
                 key={to}
                 to={to}
                 end={to === '/'}
                 className={({ isActive }) =>
-                  `px-2 xl:px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+                  `h-full inline-flex items-center px-2.5 text-xs font-medium whitespace-nowrap border-b-2 transition-colors ${
                     isActive
-                      ? 'bg-blue-100 text-blue-800 border border-blue-300 dark:bg-blue-500/20 dark:text-sky-300 dark:border-sky-400/30'
-                      : 'text-slate-700 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/5 border border-transparent'
+                      ? 'border-[var(--accent)] text-[var(--text-primary)]'
+                      : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`
                 }
               >
@@ -194,157 +270,237 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             ))}
             <NavLink
               to="/methodology"
+              title="Methodology & Glossary"
               className={({ isActive }) =>
-                `hidden xl:inline-flex shrink-0 px-2 xl:px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors items-center gap-1 ${
+                `hidden xl:inline-flex shrink-0 h-full items-center px-2.5 text-xs font-medium whitespace-nowrap border-b-2 transition-colors ${
                   isActive
-                    ? 'bg-blue-100 text-blue-800 border border-blue-300 dark:bg-blue-500/20 dark:text-sky-300 dark:border-sky-400/30'
-                    : 'text-slate-700 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/5 border border-transparent'
+                    ? 'border-[var(--accent)] text-[var(--text-primary)]'
+                    : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`
               }
             >
-              <BookOpen size={13} className="shrink-0" />
-              <span>Methodology &amp; Glossary</span>
+              Methodology
             </NavLink>
           </nav>
 
-          <div ref={searchRef} className="relative flex-1 min-w-0 max-w-[220px] xl:max-w-xs ml-auto">
-            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQ}
-              onFocus={() => setSearchOpen(true)}
-              onChange={(e) => {
-                setSearchQ(e.target.value);
-                setSearchOpen(true);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && matches[0]) {
-                  navigate(`/company/${encodeURIComponent(matches[0].symbol)}`);
-                  setSearchQ('');
-                  setSearchOpen(false);
-                } else if (e.key === 'Escape') {
-                  setSearchOpen(false);
-                }
-              }}
-              placeholder="Search ticker or name..."
-              className="w-full glass-input pl-8 pr-3 py-1.5 text-xs"
-            />
-            {searchOpen && matches.length > 0 && (
-              <div className="fixed left-3 right-3 top-[58px] w-auto max-w-none max-h-[55vh] overflow-y-auto overscroll-contain sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-1.5 sm:w-80 md:w-96 sm:max-h-96 glass-popover rounded-xl z-50">
-                {matches.map((c) => (
-                  <button
-                    key={c.symbol}
-                    type="button"
-                    onClick={() => {
-                      navigate(`/company/${encodeURIComponent(c.symbol)}`);
-                      setSearchQ('');
-                      setSearchOpen(false);
-                    }}
-                    className="w-full px-3 py-2.5 sm:py-2 text-left hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-white/5 last:border-0"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs font-mono font-bold text-slate-900 dark:text-white truncate">{c.symbol}</div>
-                      <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate">{c.name}</div>
+          {/* Spotlight Search Trigger */}
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            className="h-8 flex-1 min-w-0 sm:min-w-[152px] xl:min-w-[184px] sm:shrink-0 max-w-[220px] xl:max-w-[260px] ml-auto glass-input px-2.5 text-xs inline-flex items-center justify-between gap-2 text-[var(--text-muted)] hover:text-[var(--text-secondary)] cursor-pointer"
+            aria-label="Open Spotlight Search (Ctrl+K)"
+          >
+            <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+              <Search size={13} className="shrink-0" />
+              <span className="truncate">Search ticker...</span>
+            </span>
+            <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-[var(--radius-chip)] text-[9px] font-mono-num text-[var(--text-muted)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shrink-0">
+              Ctrl K
+            </kbd>
+          </button>
+
+          {/* Appearance Popover Button (guest + signed-in, fixed width) */}
+          <div ref={appearanceRef} className="hidden sm:block relative shrink-0">
+            <button
+              type="button"
+              onClick={toggleAppearance}
+              aria-expanded={appearanceOpen}
+              aria-haspopup="menu"
+              aria-label="Appearance settings"
+              title={`Appearance: ${uiTheme === 'pro' ? 'Studio' : 'Classic'}${liquidGlass ? ' · Glass On' : ''}`}
+              className={`relative w-8 h-8 inline-flex items-center justify-center rounded-[var(--radius-control)] border transition-colors ${
+                appearanceOpen
+                  ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--accent-text)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+              }`}
+            >
+              <Palette className="w-4 h-4" strokeWidth={1.6} />
+              {hasCustomAppearance && (
+                <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
+              )}
+            </button>
+
+            {appearanceOpen &&
+              appearancePos &&
+              createPortal(
+                <div
+                  ref={appearancePopoverRef}
+                  style={{ position: 'fixed', top: appearancePos.top, right: appearancePos.right }}
+                  className="w-72 glass-popover p-3 z-50 space-y-3 text-xs"
+                >
+                  {/* Section 1: Theme Style */}
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Theme Style
                     </div>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 shrink-0 max-w-[110px] truncate">
-                      {c.sector}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setUiTheme('pro')}
+                        className={`p-2 rounded-[var(--radius-tile)] border text-left transition-colors space-y-1.5 ${
+                          uiTheme === 'pro'
+                            ? 'border-[var(--accent)] bg-[var(--accent)]/8'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)]'
+                        }`}
+                      >
+                        <div className="h-4 rounded-[var(--radius-chip)] overflow-hidden flex border border-black/10 dark:border-white/10">
+                          <span className="flex-1 bg-[#F2F2F7] dark:bg-[#06070A]" />
+                          <span className="flex-1 bg-[#FFFFFF] dark:bg-[#14161B]" />
+                          <span className="w-3 bg-[#007AFF] dark:bg-[#0A84FF]" />
+                        </div>
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-semibold text-[11px] text-[var(--text-primary)]">Studio</span>
+                          {uiTheme === 'pro' && <Check size={12} className="text-[var(--accent-text)] shrink-0" />}
+                        </div>
+                        <div className="text-[9.5px] leading-tight text-[var(--text-muted)]">Squircle &amp; clean hierarchy</div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setUiTheme('classic')}
+                        className={`p-2 rounded-[var(--radius-tile)] border text-left transition-colors space-y-1.5 ${
+                          uiTheme === 'classic'
+                            ? 'border-[var(--accent)] bg-[var(--accent)]/8'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)]'
+                        }`}
+                      >
+                        <div className="h-4 rounded-[var(--radius-chip)] overflow-hidden flex border border-black/10 dark:border-white/10">
+                          <span className="flex-1 bg-[#f8fafc] dark:bg-[#0b0f19]" />
+                          <span className="flex-1 bg-[#ffffff] dark:bg-[#0f172a]" />
+                          <span className="w-3 bg-[#2563eb] dark:bg-[#3b82f6]" />
+                        </div>
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-semibold text-[11px] text-[var(--text-primary)]">Classic</span>
+                          {uiTheme === 'classic' && <Check size={12} className="text-[var(--accent-text)] shrink-0" />}
+                        </div>
+                        <div className="text-[9.5px] leading-tight text-[var(--text-muted)]">Original CSE palette</div>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Section 2: Color Mode */}
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Color Mode
+                    </div>
+                    <div className="segmented-track w-full grid grid-cols-3 text-[11px]">
+                      {COLOR_MODE_OPTIONS.map(({ id, label, icon: Icon }) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setColorMode(id)}
+                          className={`py-1.5 px-2 segmented-thumb inline-flex items-center justify-center gap-1 ${
+                            colorMode === id
+                              ? 'segmented-thumb-active'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <Icon size={12} />
+                          <span>{label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Section 3: Liquid Glass */}
+                  <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3">
+                    <div>
+                      <div className="font-medium text-[var(--text-primary)]">Liquid Glass</div>
+                      <div className="text-[10px] text-[var(--text-muted)]">Translucent frosted surfaces</div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={liquidGlass}
+                      onClick={toggleLiquidGlass}
+                      className={`relative w-9 h-5 rounded-full transition-colors shrink-0 ${
+                        liquidGlass ? 'bg-[var(--accent)]' : 'bg-slate-300 dark:bg-slate-700'
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                          liquidGlass ? 'translate-x-4' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>,
+                document.body,
+              )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsGlass((prev) => !prev)}
-              aria-pressed={isGlass}
-              title={isGlass ? 'Disable Apple Liquid Glass UI' : 'Enable Apple Liquid Glass UI'}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-semibold border transition-all duration-200 whitespace-nowrap ${
-                isGlass
-                  ? isDark
-                    ? 'bg-sky-500/20 border-sky-400/40 text-sky-200 hover:bg-sky-500/30'
-                    : 'bg-sky-500/15 border-sky-500/35 text-sky-700 hover:bg-sky-500/25'
-                  : isDark
-                    ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                    : 'bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              <Sparkles size={13} className={isGlass ? (isDark ? 'text-sky-400' : 'text-sky-600') : ''} />
-              <span className="hidden sm:inline">{isGlass ? 'Glass: On' : 'Glass'}</span>
-            </button>
+          <button
+            type="button"
+            onClick={toggleColorMode}
+            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={`Theme: ${colorModeLabel} — click to switch`}
+            className="w-8 h-8 inline-flex items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors shrink-0"
+          >
+            {isDark ? <Sun size={14} /> : <Moon size={14} />}
+          </button>
 
-            <button
-              type="button"
-              onClick={() => setIsDark((prev) => !prev)}
-              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-              title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-              className={`p-1.5 rounded-lg border transition-colors ${
-                isDark
-                  ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-                  : 'bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              {isDark ? <Sun size={15} /> : <Moon size={15} />}
-            </button>
-          </div>
-
-          <div className="hidden sm:block relative shrink-0">
+          <div ref={menuRef} className="hidden sm:block relative shrink-0">
             {user ? (
               <div>
                 <button
                   type="button"
-                  onClick={() => setMenuOpen((v) => !v)}
-                  className="flex items-center gap-2 px-2 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-xs"
+                  onClick={toggleMenu}
+                  className="h-8 inline-flex items-center gap-1.5 px-2 rounded-[var(--radius-control)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs"
                 >
                   {profile?.avatar_url ? (
-                    <img src={profile.avatar_url} alt="" className="w-6 h-6 rounded-full object-cover" />
+                    <img src={profile.avatar_url} alt="" className="w-5 h-5 rounded-full object-cover" />
                   ) : (
-                    <span className="w-6 h-6 rounded-full bg-sky-500/30 text-sky-200 flex items-center justify-center font-bold text-[10px]">
+                    <span className="w-5 h-5 rounded-full bg-[var(--accent)]/18 text-[var(--accent-text)] flex items-center justify-center font-semibold text-[10px]">
                       {(profile?.display_name || user.email || 'U')[0].toUpperCase()}
                     </span>
                   )}
-                  <span className="max-w-[110px] truncate text-slate-200">
+                  <span className="max-w-[90px] truncate text-[var(--text-primary)]">
                     {profile?.display_name?.split(' ')[0] || 'Account'}
                   </span>
                 </button>
-                {menuOpen && (
-                  <div className="absolute right-0 mt-2 w-56 glass-popover rounded-xl p-2 z-50 text-xs space-y-1">
-                    <div className="px-2 py-1.5 border-b border-white/10">
-                      <div className="font-semibold text-white truncate">{profile?.display_name || 'Google User'}</div>
-                      <div className="text-[11px] text-slate-400 truncate">{profile?.email || user.email}</div>
-                    </div>
-                    <Link to="/portfolio" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded-lg hover:bg-white/10 text-slate-200">
-                      Portfolio &amp; Watchlist
-                    </Link>
-                    <Link to="/optimizer" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded-lg hover:bg-white/10 text-slate-200">
-                      Saved Scenarios
-                    </Link>
-                    <Link to="/compare" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded-lg hover:bg-white/10 text-slate-200">
-                      Compare History
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        void signOut();
-                      }}
-                      className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-rose-500/20 text-rose-300 flex items-center gap-1.5"
+                {menuOpen &&
+                  menuPos &&
+                  createPortal(
+                    <div
+                      ref={menuPopoverRef}
+                      style={{ position: 'fixed', top: menuPos.top, right: menuPos.right }}
+                      className="w-56 glass-popover p-1.5 z-50 text-xs space-y-0.5"
                     >
-                      <LogOut size={12} /> Sign Out
-                    </button>
-                  </div>
-                )}
+                      <div className="px-2 py-1.5 border-b border-[var(--border-subtle)] mb-1">
+                        <div className="font-semibold text-[var(--text-primary)] truncate">{profile?.display_name || 'Google User'}</div>
+                        <div className="text-[11px] text-[var(--text-muted)] truncate">{profile?.email || user.email}</div>
+                      </div>
+                      <Link to="/portfolio" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded-[var(--radius-chip)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]">
+                        Portfolio &amp; Watchlist
+                      </Link>
+                      <Link to="/optimizer" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded-[var(--radius-chip)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]">
+                        Saved Scenarios
+                      </Link>
+                      <Link to="/compare" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded-[var(--radius-chip)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]">
+                        Compare History
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          void signOut();
+                        }}
+                        className="w-full text-left px-2 py-1.5 rounded-[var(--radius-chip)] hover:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center gap-1.5"
+                      >
+                        <LogOut size={12} /> Sign Out
+                      </button>
+                    </div>,
+                    document.body,
+                  )}
               </div>
             ) : (
               <button
                 type="button"
                 disabled={!isSupabaseConfigured}
                 onClick={() => void signInWithGoogle()}
-                className="px-3 py-1.5 rounded-full bg-white text-slate-900 hover:bg-slate-100 text-xs font-semibold whitespace-nowrap transition-colors disabled:opacity-50"
+                className="h-8 inline-flex items-center px-2.5 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-50"
               >
-                Continue with Google
+                Sign in
               </button>
             )}
           </div>
@@ -352,50 +508,102 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
-            className="lg:hidden p-1.5 rounded-lg hover:bg-white/10 text-slate-200"
+            className="hidden md:inline-flex lg:hidden p-1.5 rounded-[var(--radius-control)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
             aria-label="Toggle menu"
           >
-            {mobileOpen ? <X size={18} /> : <Menu size={18} />}
+            {mobileOpen ? <X size={17} /> : <Menu size={17} />}
           </button>
         </div>
 
-        <div className="border-t border-slate-200/80 bg-slate-100/70 dark:border-white/5 dark:bg-slate-950/35">
-          <div className="max-w-7xl mx-auto px-3 sm:px-5 py-1 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-600 dark:text-slate-400">
-            <span>
-              Synced: <strong className="text-slate-900 dark:text-slate-200">{syncedDate}</strong> · Prices as of:{' '}
-              <strong className="text-slate-900 dark:text-slate-200">{priceDate}</strong>
-            </span>
-            {!isSupabaseConfigured && (
-              <span className="text-amber-300">Configure VITE_SUPABASE_URL &amp; VITE_SUPABASE_ANON_KEY to load live data</span>
-            )}
-          </div>
-        </div>
-
+        {/* Tablet & Mobile "More" Drawer */}
         {mobileOpen && (
-          <div className="lg:hidden border-t border-slate-200 dark:border-white/10 glass-popover px-3 py-3 space-y-1">
-            {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+          <div className="lg:hidden relative z-50 border-t border-[var(--border-subtle)] glass-popover px-3 py-3 space-y-2">
+            <div className="space-y-0.5">
+              {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end={to === '/'}
+                  onClick={() => setMobileOpen(false)}
+                  className={({ isActive }) =>
+                    `flex items-center gap-2 px-3 py-2 rounded-[var(--radius-control)] text-sm ${
+                      isActive
+                        ? 'bg-[var(--bg-hover)] text-[var(--text-primary)] font-medium'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                    }`
+                  }
+                >
+                  <Icon size={15} /> {label}
+                </NavLink>
+              ))}
               <NavLink
-                key={to}
-                to={to}
-                end={to === '/'}
+                to="/methodology"
                 onClick={() => setMobileOpen(false)}
-                className={({ isActive }) =>
-                  `flex items-center gap-2 px-3 py-2 rounded-lg text-sm ${
-                    isActive ? 'bg-blue-500/20 text-sky-300' : 'text-slate-200 hover:bg-white/5'
-                  }`
-                }
+                className="flex items-center gap-2 px-3 py-2 rounded-[var(--radius-control)] text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
               >
-                <Icon size={15} /> {label}
+                <BookOpen size={15} /> Methodology &amp; Glossary
               </NavLink>
-            ))}
-            <NavLink
-              to="/methodology"
-              onClick={() => setMobileOpen(false)}
-              className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-slate-200 hover:bg-white/5"
-            >
-              <BookOpen size={15} /> Methodology &amp; Glossary
-            </NavLink>
-            <div className="pt-2 border-t border-white/10">
+            </div>
+
+            {/* Mobile Appearance Controls */}
+            <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2.5 px-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">Theme Style</span>
+                <div className="segmented-track text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setUiTheme('pro')}
+                    className={`px-2.5 py-1 segmented-thumb ${uiTheme === 'pro' ? 'segmented-thumb-active' : 'text-[var(--text-secondary)]'}`}
+                  >
+                    Studio
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setUiTheme('classic')}
+                    className={`px-2.5 py-1 segmented-thumb ${uiTheme === 'classic' ? 'segmented-thumb-active' : 'text-[var(--text-secondary)]'}`}
+                  >
+                    Classic
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">Color Mode</span>
+                <div className="segmented-track text-xs">
+                  {COLOR_MODE_OPTIONS.map(({ id, label }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setColorMode(id)}
+                      className={`px-2 py-1 segmented-thumb ${colorMode === id ? 'segmented-thumb-active' : 'text-[var(--text-secondary)]'}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">Liquid Glass</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={liquidGlass}
+                  onClick={toggleLiquidGlass}
+                  className={`relative w-9 h-5 rounded-full transition-colors shrink-0 ${
+                    liquidGlass ? 'bg-[var(--accent)]' : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                      liquidGlass ? 'translate-x-4' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-[var(--border-subtle)]">
               {user ? (
                 <button
                   type="button"
@@ -403,7 +611,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                     setMobileOpen(false);
                     void signOut();
                   }}
-                  className="w-full px-3 py-2 rounded-lg bg-rose-500/15 text-rose-300 text-sm text-left"
+                  className="w-full px-3 py-2 rounded-[var(--radius-control)] bg-rose-500/10 text-rose-600 dark:text-rose-400 text-sm text-left"
                 >
                   Sign Out ({profile?.email || user.email})
                 </button>
@@ -412,7 +620,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   type="button"
                   disabled={!isSupabaseConfigured}
                   onClick={() => void signInWithGoogle()}
-                  className="w-full px-3 py-2 rounded-lg bg-white text-slate-900 font-semibold text-sm disabled:opacity-50"
+                  className="w-full px-3 py-2 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium text-sm disabled:opacity-50"
                 >
                   Continue with Google
                 </button>
@@ -422,26 +630,76 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         )}
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-5 py-5 space-y-5">
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-4 py-3 pb-24 md:pb-6 space-y-3 min-w-0">
+        {!isSupabaseConfigured && (
+          <div className="rounded-[var(--radius-control)] border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-800 dark:text-amber-300">
+            Configure VITE_SUPABASE_URL &amp; VITE_SUPABASE_ANON_KEY to load live data.
+          </div>
+        )}
         {children}
       </main>
 
-      <footer className="border-t border-slate-200 bg-white/80 dark:border-white/10 dark:bg-slate-950/50 mt-8">
-        <div className="max-w-7xl mx-auto px-3 sm:px-5 py-4 space-y-3">
-          <div className="rounded-xl border border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200 px-3 py-2 text-[11px] flex items-start gap-2">
-            <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+      <footer className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] mt-6 pb-20 md:pb-0">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-4 py-3 space-y-2">
+          <div className="rounded-[var(--radius-control)] border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 px-3 py-1.5 text-[11px] flex items-start gap-2">
+            <AlertTriangle size={13} className="shrink-0 mt-0.5" />
             <span>
               Educational research tool only — not licensed investment advice. Data is synced periodically from local verified CSE filings and may be delayed.
             </span>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-            <span>CSE Deep Analyzer Cloud Viewer</span>
-            <Link to="/methodology" className="hover:text-sky-300 flex items-center gap-1">
-              <BookOpen size={13} /> Methodology, Glossary &amp; Disclaimer
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+            <span className="font-mono-num">
+              CSE Deep Analyzer · Synced {syncedDate} · Prices {priceDate}
+            </span>
+            <Link to="/methodology" className="hover:text-[var(--text-primary)] flex items-center gap-1">
+              <BookOpen size={12} /> Methodology, Glossary &amp; Disclaimer
             </Link>
           </div>
         </div>
       </footer>
+
+      {/* iOS Native Floating Bottom Tab Bar (< md) */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="fixed bottom-3 inset-x-3 z-40 md:hidden mobile-dock px-1.5 py-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))]"
+      >
+        <div className="grid grid-cols-5 gap-0.5">
+          {MOBILE_DOCK_ITEMS.map(({ to, label, icon: Icon }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={to === '/'}
+              onClick={() => setMobileOpen(false)}
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[14px] text-[10px] font-medium transition-colors ${
+                  isActive
+                    ? 'text-[var(--accent-text)] bg-[var(--accent)]/12'
+                    : 'text-[var(--text-secondary)]'
+                }`
+              }
+            >
+              <Icon size={17} />
+              <span className="truncate max-w-full">{label}</span>
+            </NavLink>
+          ))}
+          <button
+            type="button"
+            onClick={() => setMobileOpen((v) => !v)}
+            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[14px] text-[10px] font-medium transition-colors ${
+              mobileOpen ? 'text-[var(--accent-text)] bg-[var(--accent)]/12' : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            <MoreHorizontal size={17} />
+            <span>More</span>
+          </button>
+        </div>
+      </nav>
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        companies={companies}
+      />
 
       <FloatingScrollButtons />
     </div>

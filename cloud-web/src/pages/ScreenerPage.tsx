@@ -102,10 +102,10 @@ function formatPlaybookShort(pb: string): string {
 }
 
 function formatMacroShort(stance?: string | null): { label: string; cls: string } {
-  if (!stance) return { label: 'Neut', cls: 'bg-slate-500/15 text-slate-300 border-slate-500/25' };
-  if (stance.includes('Tailwind')) return { label: 'Tail', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' };
-  if (stance.includes('Headwind')) return { label: 'Head', cls: 'bg-rose-500/20 text-rose-300 border-rose-500/30' };
-  return { label: 'Neut', cls: 'bg-slate-500/15 text-slate-300 border-slate-500/25' };
+  if (!stance) return { label: 'Neut', cls: 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-zinc-900/60 dark:text-zinc-400 dark:border-zinc-800' };
+  if (stance.includes('Tailwind')) return { label: 'Tail', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30' };
+  if (stance.includes('Headwind')) return { label: 'Head', cls: 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30' };
+  return { label: 'Neut', cls: 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-zinc-900/60 dark:text-zinc-400 dark:border-zinc-800' };
 }
 
 function techTagCls(tag: string): string {
@@ -400,7 +400,7 @@ export default function ScreenerPage() {
   };
 
   if (loading) {
-    return <div className="glass-card rounded-2xl p-8 text-center text-sm text-slate-400">Loading full institutional screener...</div>;
+    return <div className="glass-card p-8 text-center text-sm text-slate-400">Loading full institutional screener...</div>;
   }
 
   return (
@@ -413,7 +413,7 @@ export default function ScreenerPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl bg-slate-100 border border-slate-200 dark:bg-slate-900/70 dark:border-white/10 p-0.5 text-[11px]">
+          <div className="segmented-track text-[11px]">
             {([
               ['actionable', 'Actionable First'],
               ['composite', 'Score Only'],
@@ -425,15 +425,17 @@ export default function ScreenerPage() {
                   setSortBy(m);
                   setSortDir('desc');
                 }}
-                className={`px-2.5 py-1 rounded-lg font-semibold transition-colors whitespace-nowrap ${
-                  sortBy === m ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/30' : 'text-slate-400 hover:text-white'
+                className={`px-2.5 py-1 segmented-thumb whitespace-nowrap ${
+                  sortBy === m
+                    ? 'segmented-thumb-active'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {lbl}
               </button>
             ))}
           </div>
-          <div className="inline-flex rounded-xl bg-slate-100 border border-slate-200 dark:bg-slate-900/70 dark:border-white/10 p-0.5 text-[11px]">
+          <div className="segmented-track text-[11px]">
             {([
               ['overview', 'Overview'],
               ['fundamentals', 'Fundamentals'],
@@ -443,8 +445,10 @@ export default function ScreenerPage() {
                 key={m}
                 type="button"
                 onClick={() => setView(m)}
-                className={`px-2.5 py-1 rounded-lg font-semibold transition-colors ${
-                  view === m ? 'bg-sky-500/25 text-sky-200 border border-sky-400/30' : 'text-slate-400 hover:text-white'
+                className={`px-2.5 py-1 segmented-thumb ${
+                  view === m
+                    ? 'segmented-thumb-active'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {lbl}
@@ -463,28 +467,28 @@ export default function ScreenerPage() {
 
       {/* KPI Summary Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs font-mono">
-        <div className="glass-card rounded-xl p-3"><div className="text-[10px] text-slate-400 uppercase">Covered</div><div className="text-lg font-bold text-white">{items.length}</div></div>
-        <div className="glass-card rounded-xl p-3"><div className="text-[10px] text-slate-400 uppercase">Actionable</div><div className="text-lg font-bold text-emerald-400">{kpis.actionable}</div></div>
-        <div className="glass-card rounded-xl p-3"><div className="text-[10px] text-slate-400 uppercase">Safe Tier</div><div className="text-lg font-bold text-sky-300">{kpis.safeCnt}</div></div>
-        <div className="glass-card rounded-xl p-3"><div className="text-[10px] text-slate-400 uppercase">GC / Vol Spike</div><div className="text-lg font-bold text-amber-300">{kpis.gcVol}</div></div>
-        <div className="glass-card rounded-xl p-3"><div className="text-[10px] text-slate-400 uppercase">Avg Score</div><div className="text-lg font-bold text-white">{fmtNum(kpis.avgComp, 1)}</div></div>
-        <div className="glass-card rounded-xl p-3"><div className="text-[10px] text-slate-400 uppercase">Avg MoS%</div><div className="text-lg font-bold text-white">{fmtSigned(kpis.avgMos, 1, '%')}</div></div>
+        <div className="glass-card p-3"><div className="text-[10px] text-slate-400 uppercase">Covered</div><div className="text-lg font-bold text-white">{items.length}</div></div>
+        <div className="glass-card p-3"><div className="text-[10px] text-slate-400 uppercase">Actionable</div><div className="text-lg font-bold text-emerald-400">{kpis.actionable}</div></div>
+        <div className="glass-card p-3"><div className="text-[10px] text-slate-400 uppercase">Safe Tier</div><div className="text-lg font-bold text-sky-300">{kpis.safeCnt}</div></div>
+        <div className="glass-card p-3"><div className="text-[10px] text-slate-400 uppercase">GC / Vol Spike</div><div className="text-lg font-bold text-amber-300">{kpis.gcVol}</div></div>
+        <div className="glass-card p-3"><div className="text-[10px] text-slate-400 uppercase">Avg Score</div><div className="text-lg font-bold text-white">{fmtNum(kpis.avgComp, 1)}</div></div>
+        <div className="glass-card p-3"><div className="text-[10px] text-slate-400 uppercase">Avg MoS%</div><div className="text-lg font-bold text-white">{fmtSigned(kpis.avgMos, 1, '%')}</div></div>
       </div>
 
       {/* Playbooks & Radar Tab Bar (matches local main app) */}
-      <div className="glass-card rounded-2xl flex flex-wrap items-center gap-1.5 px-3 py-2">
+      <div className="glass-card flex flex-wrap items-center gap-1.5 px-3 py-2">
         <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">
           Playbooks &amp; Radar:
         </span>
         {(
           [
             { id: 'ALL', label: 'All Radar' },
-            { id: 'BUY_NOW', label: '⚡ BUY NOW (Aligned)' },
-            { id: 'Buffett Moat', label: '🏛️ Buffett Moat' },
-            { id: 'Minervini Leader', label: '🚀 Minervini Leaders' },
-            { id: 'Lynch GARP', label: '📈 Lynch GARP' },
-            { id: 'Dividend Fortress', label: '💰 Dividend Fortress' },
-            { id: 'SMART_ACCUM', label: '🐋 Smart Money Accum' },
+            { id: 'BUY_NOW', label: 'BUY NOW (Aligned)' },
+            { id: 'Buffett Moat', label: 'Buffett Moat' },
+            { id: 'Minervini Leader', label: 'Minervini Leaders' },
+            { id: 'Lynch GARP', label: 'Lynch GARP' },
+            { id: 'Dividend Fortress', label: 'Dividend Fortress' },
+            { id: 'SMART_ACCUM', label: 'Smart Money Accum' },
           ] as Array<{ id: PlaybookFilter; label: string }>
         ).map((pb) => {
           const cnt =
@@ -500,10 +504,10 @@ export default function ScreenerPage() {
               key={pb.id}
               type="button"
               onClick={() => setActivePlaybook(pb.id)}
-              className={`px-2.5 py-1 text-[10px] font-bold tracking-wide rounded-lg transition-colors whitespace-nowrap ${
+              className={`px-2.5 py-1 text-[10px] font-semibold tracking-wide rounded-[var(--radius-chip)] transition-colors whitespace-nowrap border ${
                 activePlaybook === pb.id
-                  ? 'bg-sky-500/25 text-sky-200 border border-sky-400/40'
-                  : 'bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10'
+                  ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
+                  : 'bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
               }`}
             >
               {pb.label} <span className="opacity-75 font-mono">({cnt})</span>
@@ -544,7 +548,7 @@ export default function ScreenerPage() {
       </div>
 
       {/* Filter Bar */}
-      <div className="glass-card rounded-2xl p-3.5 space-y-2.5 text-xs">
+      <div className="glass-card p-3.5 space-y-2.5 text-xs">
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
           <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ticker / company..." className="glass-input px-2.5 py-1.5 col-span-2" />
           <select value={rating} onChange={(e) => setRating(e.target.value)} className="glass-input px-2 py-1.5">
@@ -661,7 +665,8 @@ export default function ScreenerPage() {
       </div>
 
       {/* Desktop Rich Table + Expandable Row Drawer */}
-      <div className="hidden md:block glass-card rounded-2xl overflow-x-auto">
+      <div className="hidden md:block glass-card overflow-hidden">
+        <div className="overflow-x-auto">
         <table className="w-full text-[11px] tabular-nums">
           <thead>
             {view === 'overview' && (
@@ -973,7 +978,7 @@ export default function ScreenerPage() {
                     <tr className="bg-slate-50 dark:bg-slate-950/60 border-b border-sky-200 dark:border-sky-500/20">
                       <td colSpan={20} className="p-4">
                         <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
-                          <div className="glass-sub rounded-xl p-3 space-y-2">
+                          <div className="glass-sub p-3 space-y-2">
                             <div className="font-bold text-white uppercase text-[10px] tracking-wider">Score Drivers, Flags &amp; Playbooks</div>
                             {it.rating_note && <div className="text-[11px] text-amber-200 bg-amber-500/10 rounded p-2">{it.rating_note}</div>}
                             {it.playbooks.length > 0 && (
@@ -1001,7 +1006,7 @@ export default function ScreenerPage() {
                             {it.macro_drivers && <div className="text-[10px] text-slate-400 pt-1 border-t border-white/10">Macro: {it.macro_drivers}</div>}
                           </div>
 
-                          <div className="glass-sub rounded-xl p-3 space-y-2 font-mono text-[11px]">
+                          <div className="glass-sub p-3 space-y-2 font-mono text-[11px]">
                             <div className="font-sans font-bold text-white uppercase text-[10px] tracking-wider">Technical &amp; Trade Snapshot</div>
                             {it.action_reason && <div className="font-sans text-slate-300">{it.action_reason}</div>}
                             <div className="grid grid-cols-2 gap-x-3 gap-y-1">
@@ -1026,7 +1031,7 @@ export default function ScreenerPage() {
                             </div>
                           </div>
 
-                          <div className="glass-sub rounded-xl p-3 space-y-2 flex flex-col justify-between">
+                          <div className="glass-sub p-3 space-y-2 flex flex-col justify-between">
                             <div className="space-y-1.5">
                               <div className="font-bold text-white uppercase text-[10px] tracking-wider">Qualitative Scan &amp; Actions</div>
                               {it.qual ? (
@@ -1041,7 +1046,7 @@ export default function ScreenerPage() {
                               )}
                             </div>
                             <div className="flex flex-wrap gap-2 pt-2 border-t border-white/10">
-                              <Link to={`/company/${encodeURIComponent(it.symbol)}`} className="px-2.5 py-1 rounded-lg bg-sky-500 text-slate-950 font-bold text-[11px] inline-flex items-center gap-1">
+                              <Link to={`/company/${encodeURIComponent(it.symbol)}`} className="px-2.5 py-1 btn-primary font-semibold text-[11px] inline-flex items-center gap-1">
                                 <ExternalLink size={11} /> Full Report
                               </Link>
                               <button type="button" onClick={() => toggleCompare(it.symbol)} className="px-2.5 py-1 rounded-lg bg-white/10 text-white text-[11px] inline-flex items-center gap-1">
@@ -1061,12 +1066,13 @@ export default function ScreenerPage() {
             })}
           </tbody>
         </table>
+        </div>
       </div>
 
       {/* Mobile Cards */}
       <div className="md:hidden space-y-2.5">
         {filtered.slice(0, 60).map((it) => (
-          <div key={it.symbol} className="glass-card rounded-xl p-3 space-y-2">
+          <div key={it.symbol} className="glass-card p-3 space-y-2">
             <div className="flex items-start justify-between gap-2">
               <Link to={`/company/${encodeURIComponent(it.symbol)}`} className="min-w-0">
                 <div className="font-mono font-bold text-sm text-sky-300">{it.symbol}</div>
@@ -1090,7 +1096,7 @@ export default function ScreenerPage() {
       </div>
 
       {compareTray.length > 0 && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 glass-card rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-2xl border-sky-400/40">
+        <div className="fixed bottom-20 md:bottom-4 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-1.5rem)] glass-card px-4 py-2.5 flex flex-wrap items-center justify-center gap-3 shadow-2xl border-[var(--accent)]/40">
           <div className="flex flex-wrap gap-1.5">
             {compareTray.map((s) => (
               <span key={s} className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 text-xs font-mono flex items-center gap-1">
@@ -1103,7 +1109,7 @@ export default function ScreenerPage() {
             type="button"
             disabled={compareTray.length < 2}
             onClick={() => navigate(`/compare?s=${encodeURIComponent(compareTray.join(','))}`)}
-            className="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs flex items-center gap-1 disabled:opacity-40 whitespace-nowrap"
+            className="px-3 py-1.5 btn-primary font-semibold text-xs flex items-center gap-1 disabled:opacity-40 whitespace-nowrap"
           >
             <GitCompare size={13} /> Compare ({compareTray.length}/4)
           </button>

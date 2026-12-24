@@ -5,18 +5,39 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <meta name="theme-color" content="#0b1220" />
+  <meta name="theme-color" content="#06070A" />
   <title>CSE Deep Analyzer — Cloud Viewer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <script>
     try {
-      var t = localStorage.getItem('cse-theme');
-      var isDark = t !== 'light';
+      var rawUi = localStorage.getItem('cse-ui-theme');
+      var uiTheme = rawUi === 'classic' ? 'classic' : 'pro';
+      document.documentElement.dataset.uiTheme = uiTheme;
+
+      var mode = localStorage.getItem('cse-color-mode');
+      if (mode !== 'system' && mode !== 'light' && mode !== 'dark') {
+        var legacy = localStorage.getItem('cse-theme');
+        mode = (legacy === 'light' || legacy === 'dark') ? legacy : 'system';
+      }
+      var osDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var isDark = mode === 'dark' || (mode === 'system' && osDark);
       document.documentElement.classList.toggle('dark', isDark);
       document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+
       var g = localStorage.getItem('cse_liquid_glass');
-      var isGlass = g !== 'false';
+      var isGlass = g === 'true';
       document.documentElement.classList.toggle('liquid-glass', isGlass);
       document.documentElement.setAttribute('data-glass', isGlass ? 'on' : 'off');
+
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) {
+        var tc = uiTheme === 'classic'
+          ? (isDark ? '#0b0f19' : '#f8fafc')
+          : (isDark ? '#06070A' : '#F2F2F7');
+        meta.setAttribute('content', tc);
+      }
     } catch (e) {}
   </script>
   <meta name="description"

@@ -95,17 +95,17 @@ export function fmtColomboDateTime(raw: string | null | undefined): string {
 export function ratingBadgeClass(rating: string | null | undefined): string {
   switch (rating) {
     case 'Strong Buy':
-      return 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-600/90 dark:border-emerald-400/40';
+      return 'badge-strong-buy bg-emerald-500/12 text-emerald-800 border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30';
     case 'Buy':
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35';
+      return 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/25';
     case 'Hold':
-      return 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/35';
+      return 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/25';
     case 'Sell':
-      return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/35';
+      return 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/25';
     case 'Strong Sell':
-      return 'bg-rose-600 text-white border-rose-600 dark:bg-rose-600/90 dark:border-rose-400/40';
+      return 'badge-strong-sell bg-rose-500/12 text-rose-800 border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30';
     default:
-      return 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-700/40 dark:text-slate-300 dark:border-slate-600/50';
+      return 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-700/25 dark:text-slate-300 dark:border-slate-600/40';
   }
 }
 
@@ -128,16 +128,12 @@ export function actionBadgeClass(status: string | null | undefined): string {
 
 export function safetyBadgeClass(tier: string | null | undefined): string {
   switch (tier) {
-    case 'Safe':
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30';
-    case 'Moderate':
-      return 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30';
     case 'Caution':
-      return 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30';
+      return 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/25';
     case 'High Risk':
-      return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30';
+      return 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/25';
     default:
-      return 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-700/30 dark:text-slate-400 dark:border-slate-600/40';
+      return 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-zinc-900/60 dark:text-zinc-400 dark:border-zinc-800';
   }
 }
 
@@ -191,6 +187,70 @@ export function getEmaAlignmentLabel(
   if (ema9 > ema21 && ema21 > ema50) return 'Short Bull';
   if (ema9 < ema21 && ema21 < ema50) return 'Short Bear';
   return 'Mixed';
+}
+
+export interface QualitativeItem {
+  summary: string;
+  quote?: string;
+  page?: number | string;
+}
+
+export function parseQualitativeItems(raw: unknown): QualitativeItem[] {
+  if (!raw) return [];
+  let arr: unknown[] = [];
+  if (Array.isArray(raw)) {
+    arr = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        arr = Array.isArray(parsed) ? parsed : [parsed];
+      } catch {
+        return [{ summary: trimmed }];
+      }
+    } else {
+      return [{ summary: trimmed }];
+    }
+  } else if (typeof raw === 'object') {
+    arr = [raw];
+  } else {
+    return [{ summary: String(raw) }];
+  }
+
+  const out: QualitativeItem[] = [];
+  for (const entry of arr) {
+    if (entry === null || entry === undefined) continue;
+    if (typeof entry === 'string') {
+      const s = entry.trim();
+      if (!s) continue;
+      if (s.startsWith('{') || s.startsWith('[')) {
+        out.push(...parseQualitativeItems(s));
+      } else {
+        out.push({ summary: s });
+      }
+    } else if (typeof entry === 'object') {
+      const obj = entry as Record<string, unknown>;
+      const rawSummary = obj.summary ?? obj.title ?? obj.label ?? obj.text ?? obj.description ?? obj.quote ?? '';
+      const rawQuote = obj.quote && obj.quote !== rawSummary ? String(obj.quote).trim() : undefined;
+      const summary = String(rawSummary).trim() || rawQuote || '';
+      if (!summary) continue;
+      const pageVal = obj.page ?? obj.page_number;
+      const page = pageVal !== null && pageVal !== undefined && String(pageVal).trim() !== '' ? (pageVal as number | string) : undefined;
+      out.push({ summary, quote: rawQuote, page });
+    } else {
+      out.push({ summary: String(entry) });
+    }
+  }
+  return out;
+}
+
+export function humanizeSnakeCase(raw: string | null | undefined): string {
+  if (!raw) return '';
+  const cleaned = String(raw).trim().replace(/_/g, ' ').replace(/\s+/g, ' ');
+  if (!cleaned) return '';
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
 }
 
 export function downloadCsv(filename: string, rows: Record<string, unknown>[]) {

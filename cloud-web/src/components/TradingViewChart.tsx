@@ -74,7 +74,7 @@ export default function TradingViewChart({
   const tvSymbol = useMemo(() => resolveTradingViewSymbol(symbol, tvTicker), [symbol, tvTicker]);
   const externalUrl = useMemo(() => getTradingViewExternalUrl(symbol, tvTicker), [symbol, tvTicker]);
   const studiesPayload = useMemo(() => buildTvStudies(preset), [preset]);
-  const heightPx = expanded ? 660 : 460;
+  const isMobileViewport = typeof window !== 'undefined' ? window.innerWidth < 640 : false;
 
   // Mount TradingView Advanced Chart widget
   useEffect(() => {
@@ -98,10 +98,12 @@ export default function TradingViewChart({
           gridColor: isDark ? 'rgba(148, 163, 184, 0.08)' : 'rgba(15, 23, 42, 0.08)',
           enable_publishing: false,
           allow_symbol_change: true,
-          hide_side_toolbar: false,
+          hide_side_toolbar: isMobileViewport,
           container_id: containerId,
           studies: studiesPayload.studies,
-          studies_overrides: studiesPayload.overrides,
+          ...(Object.keys(studiesPayload.overrides).length > 0
+            ? { studies_overrides: studiesPayload.overrides }
+            : {}),
         });
         setWidgetState('ready');
         return true;
@@ -197,7 +199,7 @@ export default function TradingViewChart({
   }, [interval, isDark, mode, tvSymbol]);
 
   return (
-    <section className="glass-card rounded-2xl p-4 space-y-3">
+    <section className="glass-card p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-sm font-bold text-white">TradingView Chart &amp; Technicals</h2>
@@ -205,7 +207,7 @@ export default function TradingViewChart({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <div className="inline-flex rounded-xl bg-slate-100 border border-slate-200 dark:bg-slate-900/70 dark:border-white/10 p-0.5 text-[11px]">
+          <div className="segmented-track text-[11px]">
             {([
               ['tv_chart', 'TV Chart'],
               ['tv_gauge', 'TA Gauge'],
@@ -215,7 +217,9 @@ export default function TradingViewChart({
                 key={m}
                 type="button"
                 onClick={() => setMode(m)}
-                className={`px-2.5 py-1 rounded-lg font-semibold ${mode === m ? 'bg-sky-500/25 text-sky-200 border border-sky-400/30' : 'text-slate-400 hover:text-white'}`}
+                className={`px-2.5 py-1 segmented-thumb ${
+                  mode === m ? 'segmented-thumb-active' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
               >
                 {lbl}
               </button>
@@ -244,18 +248,22 @@ export default function TradingViewChart({
 
       {mode !== 'db_chart' && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-          <div className="flex items-center gap-1">
-            <span className="text-slate-400 mr-1">Timeframe:</span>
-            {(['60', 'D', 'W', 'M'] as TvInterval[]).map((iv) => (
-              <button
-                key={iv}
-                type="button"
-                onClick={() => setInterval(iv)}
-                className={`px-2 py-0.5 rounded-lg font-mono ${interval === iv ? 'bg-sky-500/25 text-sky-200 border border-sky-400/30' : 'bg-white/5 text-slate-400 hover:text-white'}`}
-              >
-                {iv === '60' ? '1H' : iv}
-              </button>
-            ))}
+          <div className="flex items-center gap-1.5">
+            <span className="text-[var(--text-muted)]">Timeframe:</span>
+            <div className="segmented-track">
+              {(['60', 'D', 'W', 'M'] as TvInterval[]).map((iv) => (
+                <button
+                  key={iv}
+                  type="button"
+                  onClick={() => setInterval(iv)}
+                  className={`px-2 py-0.5 font-mono-num segmented-thumb ${
+                    interval === iv ? 'segmented-thumb-active' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {iv === '60' ? '1H' : iv}
+                </button>
+              ))}
+            </div>
           </div>
           {mode === 'tv_chart' && (
             <div className="flex flex-wrap items-center gap-1">
@@ -282,8 +290,12 @@ export default function TradingViewChart({
       )}
 
       {mode === 'tv_chart' && (
-        <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0b0f19]" style={{ height: heightPx }}>
-          <div id={containerId} ref={chartRef} className="w-full h-full" />
+        <div
+          className={`relative rounded-[var(--radius-tile)] overflow-hidden border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0b0f19] w-full ${
+            expanded ? 'h-[660px]' : 'h-[400px] sm:h-[520px]'
+          }`}
+        >
+          <div id={containerId} ref={chartRef} className="tradingview-widget-container w-full h-full" />
           {widgetState === 'loading' && (
             <div className="absolute inset-0 flex items-center justify-center bg-white/90 dark:bg-[#0b0f19]/90 text-xs font-mono text-slate-600 dark:text-slate-300">
               Loading TradingView chart for {tvSymbol}...
@@ -310,7 +322,7 @@ export default function TradingViewChart({
       )}
 
       {mode === 'tv_gauge' && (
-        <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0b0f19] min-h-[430px] p-2">
+        <div className="rounded-[var(--radius-tile)] overflow-hidden border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0b0f19] min-h-[430px] p-2">
           <div ref={gaugeRef} className="w-full h-[430px]" />
         </div>
       )}
