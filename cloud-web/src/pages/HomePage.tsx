@@ -244,24 +244,29 @@ export default function HomePage() {
                     {fmtSigned(macro.overall_macro_score, 1)}
                   </strong>
                   <span className="text-[var(--text-muted)]"> · {fmtNum(macro.volatility_multiplier, 2)}x</span>
+                  {macro.as_of_date && (
+                    <span className="hidden sm:inline text-[var(--text-muted)]"> · {macro.as_of_date}</span>
+                  )}
                 </span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-2 xl:grid-cols-5 gap-1.5">
                 {(macro.factors_json || []).slice(0, 5).map((f) => (
-                  <div key={f.key} className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2 py-1.5 min-w-0">
+                  <div key={f.key} className="rounded-[var(--radius-chip)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2 py-1.5 min-w-0">
                     <div className="text-[9px] uppercase tracking-wide text-[var(--text-muted)] truncate">
                       {f.short_label || f.label}
                     </div>
                     <div
-                      className={`text-[11px] num font-semibold mt-0.5 ${
+                      className={`text-[11px] num font-semibold mt-0.5 truncate ${
                         f.score > 0
                           ? 'text-emerald-700 dark:text-emerald-400'
                           : f.score < 0
                             ? 'text-rose-700 dark:text-rose-400'
                             : 'text-[var(--text-secondary)]'
                       }`}
+                      title={f.trend ? `${fmtSigned(f.score, 2)} · ${f.trend}` : fmtSigned(f.score, 2)}
                     >
                       {fmtSigned(f.score, 2)}
+                      {f.trend && <span className="text-[9px] font-normal text-[var(--text-muted)]"> · {f.trend}</span>}
                     </div>
                   </div>
                 ))}
@@ -269,6 +274,18 @@ export default function HomePage() {
               <p className="text-[11px] text-[var(--text-secondary)] leading-snug line-clamp-2">
                 {macro.summary}
               </p>
+              {(macro.catalysts_json || []).length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {macro.catalysts_json.slice(0, 4).map((c, i) => (
+                    <span
+                      key={i}
+                      className="px-2 py-0.5 rounded-[var(--radius-chip)] border text-[10px] bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-500/10 dark:border-emerald-500/25 dark:text-emerald-300"
+                    >
+                      {c}
+                    </span>
+                  ))}
+                </div>
+              )}
             </section>
           )}
 
