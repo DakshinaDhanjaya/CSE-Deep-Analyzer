@@ -702,8 +702,8 @@ export default function ScreenerPage() {
 
       {/* Desktop Rich Table + Expandable Row Drawer */}
       <div className="hidden md:block glass-card overflow-hidden">
-        <div className="overflow-x-auto">
-        <table className="w-full min-w-[1040px] lg:min-w-0 table-fixed text-[11px] tabular-nums">
+        <div className="overflow-x-auto" style={{ overflowAnchor: 'none' }}>
+        <table className="w-full min-w-[1080px] lg:min-w-0 table-fixed text-[11px] tabular-nums" style={{ overflowAnchor: 'none' }}>
           <thead>
             {view === 'overview' && (
               <tr className="text-slate-400 border-b border-white/10 text-left uppercase font-mono text-[10px]">
@@ -798,42 +798,42 @@ export default function ScreenerPage() {
 
                     {view === 'overview' && (
                       <>
-                        <td className="p-2.5 text-right font-mono">
-                          <div className="font-bold text-white">{fmtNum(it.price, 2)}</div>
+                        <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap">
+                          <div className="font-bold text-[var(--text-primary)]">{fmtNum(it.price, 2)}</div>
                           <div className="text-[10px] mt-0.5">
-                            <span className="text-slate-400">{it.fair_value != null ? `FV ${it.fair_value.toFixed(1)}` : 'FV -'}</span>
+                            <span className="text-[var(--text-muted)]">{it.fair_value != null ? `FV ${it.fair_value.toFixed(1)}` : 'FV -'}</span>
                             {it.mos_pct != null && (
-                              <span className={`ml-1 font-bold ${it.mos_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                              <span className={`ml-1 font-bold ${it.mos_pct >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
                                 {fmtSigned(it.mos_pct, 1, '%')}
                               </span>
                             )}
                           </div>
                         </td>
 
-                        <td className="p-2.5 min-w-0" title={it.rating_note || undefined}>
+                        <td className="px-3 py-2.5 min-w-0" title={it.rating_note || undefined}>
                           <div className="flex flex-wrap items-center gap-1 min-w-0">
                             <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold whitespace-nowrap ${ratingBadgeClass(it.rating)}`}>
                               {it.rating}
                             </span>
                             {isGenuineCap && (
-                              <span data-tag-explain="Caution" className="px-1 py-0.5 rounded border text-[8px] font-bold tag-mod cursor-pointer" title={it.rating_note || undefined}>Cap</span>
+                              <span data-tag-explain="Caution" className="px-1 py-0.5 rounded border text-[8px] font-bold tag-mod cursor-pointer whitespace-nowrap" title={it.rating_note || undefined}>Cap</span>
                             )}
                           </div>
                           <div className="flex flex-wrap items-center gap-1 mt-1 min-w-0">
                             {it.safety_tier ? (
-                              <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${safetyBadgeClass(it.safety_tier)}`}>
+                              <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold whitespace-nowrap ${safetyBadgeClass(it.safety_tier)}`}>
                                 {formatSafetyShort(it.safety_tier)}
                               </span>
                             ) : <span className="text-[9px] text-[var(--text-muted)]">-</span>}
                             {it.illiquid && (
-                              <span data-tag-explain="High Risk" className="px-1 py-0.5 rounded border text-[8px] font-bold tag-risk-high cursor-pointer" title="Illiquid order book">Illiq</span>
+                              <span data-tag-explain="High Risk" className="px-1 py-0.5 rounded border text-[8px] font-bold tag-risk-high cursor-pointer whitespace-nowrap" title="Illiquid order book">Illiq</span>
                             )}
                           </div>
                         </td>
 
-                        <td className="p-2.5 min-w-0" title={it.action_reason || undefined}>
+                        <td className="px-3 py-2.5 min-w-0" title={it.action_reason || undefined}>
                           <div className="flex flex-wrap items-center gap-1 min-w-0">
-                            <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${timing.cls}`}>
+                            <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold whitespace-nowrap ${timing.cls}`}>
                               {timing.label}
                             </span>
                           </div>
