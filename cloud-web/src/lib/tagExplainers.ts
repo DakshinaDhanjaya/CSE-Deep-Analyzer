@@ -614,23 +614,30 @@ for (const entry of RAW_EXPLAINERS) {
 }
 
 function normalizeTagKey(raw: string): string {
-  const s = raw.trim().toLowerCase().replace(/\s+/g, ' ');
+  const s = raw
+    .trim()
+    .toLowerCase()
+    .replace(/\(\s*\d+\s*\)/g, '')
+    .replace(/[^\w\s&/+-]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (s.includes('strong buy')) return 'strong buy';
   if (s.includes('strong sell')) return 'strong sell';
   if (s === 'buy') return 'buy';
   if (s === 'hold') return 'hold';
   if (s === 'sell') return 'sell';
   if (s.includes('buy now')) return 'buy now';
-  if (s.includes('accumulate') || s === 'accum') return 'accumulate';
+  if (s.includes('accumulation') || s === 'accum') return 'accum';
+  if (s.includes('accumulate')) return 'accumulate';
   if (s.includes('wait')) return 'wait';
-  if (s.includes('watch')) return 'watch';
+  if (s.includes('watchlist') || s.includes('watch')) return 'watch';
   if (s.includes('momentum')) return 'momentum';
   if (s.includes('avoid') || s.includes('exit')) return 'avoid';
   if (s.includes('trim')) return 'trim';
-  if (s.includes('stage 1')) return 'stage 1';
-  if (s.includes('stage 2')) return 'stage 2';
-  if (s.includes('stage 3')) return 'stage 3';
-  if (s.includes('stage 4')) return 'stage 4';
+  if (s.includes('stage 1') || s === 'base' || s === 'basing') return 'stage 1';
+  if (s.includes('stage 2') || s === 'markup' || s === 'advancing') return 'stage 2';
+  if (s.includes('stage 3') || s === 'topping') return 'stage 3';
+  if (s.includes('stage 4') || s === 'declining') return 'stage 4';
   if (s.includes('sl20')) return 'sl20';
   if (s.includes('buffett')) return 'buffett';
   if (s.includes('garp')) return 'garp';
@@ -642,7 +649,7 @@ function normalizeTagKey(raw: string): string {
   if (s.includes('bb_break') || s.includes('bollinger')) return 'bb_break';
   if (s.includes('vcp')) return 'vcp';
   if (s.includes('smart money accum')) return 'accum';
-  if (s.includes('dist')) return 'dist';
+  if (s.includes('distribution') || s === 'dist') return 'dist';
   if (s.includes('rsi os') || s === 'os' || s.includes('oversold')) return 'rsi os';
   if (s.includes('rsi ob') || s === 'ob' || s.includes('overbought')) return 'rsi ob';
   if (s.includes('vol spike') || s.includes('volume spike')) return 'vol spike';

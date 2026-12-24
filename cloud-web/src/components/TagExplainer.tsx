@@ -43,6 +43,7 @@ const SEMANTIC_TAG_SELECTOR = [
   '.tag-playbook',
   '.tag-tech-bull',
   '.tag-tech-bear',
+  '.tag-neutral',
 ].join(', ');
 
 function computePopoverStyle(rect: DOMRect): React.CSSProperties {

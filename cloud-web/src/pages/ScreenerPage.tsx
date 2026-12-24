@@ -867,13 +867,19 @@ export default function ScreenerPage() {
                               </span>
                             ) : <span className="text-[9px] text-slate-500">-</span>}
                             {it.rs_rating != null && (
-                              <span className={`px-1 py-0.5 rounded border text-[8px] font-bold ${it.rs_rating >= 80 ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' : it.rs_rating >= 50 ? 'bg-sky-500/20 text-sky-300 border-sky-500/30' : 'bg-slate-500/15 text-slate-300 border-slate-500/25'}`}>
+                              <span
+                                data-tag-explain="RS Leaders"
+                                className={`px-1 py-0.5 rounded border text-[8px] font-bold cursor-pointer ${it.rs_rating >= 80 ? 'tag-tech-bull' : it.rs_rating >= 50 ? 'tag-action-accumulate' : 'tag-neutral'}`}
+                              >
                                 RS {it.rs_rating}
                               </span>
                             )}
                           </div>
                           <div className="flex items-center gap-1 mt-1 flex-wrap">
-                            <span className={`text-[9px] font-semibold ${it.smart_money_signal === 'Accumulation' ? 'text-emerald-400' : it.smart_money_signal === 'Distribution' ? 'text-rose-400' : 'text-slate-400'}`}>
+                            <span
+                              data-tag-explain={it.smart_money_signal === 'Accumulation' ? 'Accum' : it.smart_money_signal === 'Distribution' ? 'Dist' : 'Neutral'}
+                              className={`text-[9px] font-semibold cursor-pointer px-1 py-0 rounded ${it.smart_money_signal === 'Accumulation' ? 'tag-tech-bull' : it.smart_money_signal === 'Distribution' ? 'tag-tech-bear' : 'tag-neutral'}`}
+                            >
                               {it.smart_money_signal === 'Accumulation' ? 'Accum' : it.smart_money_signal === 'Distribution' ? 'Dist' : 'Neutral'}
                             </span>
                             {it.tech_tags.slice(0, 3).map((tag) => (
@@ -961,11 +967,14 @@ export default function ScreenerPage() {
                           </div>
                         </td>
                         <td className="p-2.5 text-right font-mono">
-                          {it.rs_rating != null ? <span className={`px-1.5 py-0.5 rounded border text-[9px] font-bold ${it.rs_rating >= 80 ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' : 'bg-sky-500/20 text-sky-300 border-sky-500/30'}`}>RS {it.rs_rating}</span> : '-'}
+                          {it.rs_rating != null ? <span data-tag-explain="RS Leaders" className={`px-1.5 py-0.5 rounded border text-[9px] font-bold cursor-pointer ${it.rs_rating >= 80 ? 'tag-tech-bull' : 'tag-action-accumulate'}`}>RS {it.rs_rating}</span> : '-'}
                           <div className="text-[9px] text-slate-400 mt-0.5">{fmtSigned(it.rs_vs_aspi_63d_pct, 1, '%')}</div>
                         </td>
                         <td className="p-2.5 font-mono">
-                          <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${it.smart_money_signal === 'Accumulation' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' : it.smart_money_signal === 'Distribution' ? 'bg-rose-500/20 text-rose-300 border-rose-500/30' : 'bg-slate-500/15 text-slate-300 border-slate-500/25'}`}>
+                          <span
+                            data-tag-explain={it.smart_money_signal || 'Neutral'}
+                            className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold cursor-pointer ${it.smart_money_signal === 'Accumulation' ? 'tag-tech-bull' : it.smart_money_signal === 'Distribution' ? 'tag-tech-bear' : 'tag-neutral'}`}
+                          >
                             {it.smart_money_signal || 'Neutral'}
                           </span>
                           <div className="text-[9px] text-slate-400 mt-0.5">{it.accum_ratio_10d != null ? `${it.accum_ratio_10d.toFixed(2)}x` : '-'} · RVOL {it.rvol_20d != null ? `${it.rvol_20d.toFixed(1)}x` : '-'}</div>
