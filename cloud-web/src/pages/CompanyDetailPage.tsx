@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Bookmark, ArrowLeftRight, GitCompare, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, ArrowLeftRight, Bookmark, GitCompare, ShieldCheck } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import TradingViewChart from '../components/TradingViewChart.tsx';
 import type {
@@ -133,7 +133,23 @@ export default function CompanyDetailPage() {
       : 50;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
+      <div>
+        <button
+          type="button"
+          onClick={() => {
+            if (window.history.length > 1) {
+              navigate(-1);
+            } else {
+              navigate('/recommendations');
+            }
+          }}
+          className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+        >
+          <ArrowLeft size={13} />
+          Back
+        </button>
+      </div>
       <section className="glass-card rounded-lg p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1.5">

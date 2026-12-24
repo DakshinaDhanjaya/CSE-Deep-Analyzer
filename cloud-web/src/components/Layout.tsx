@@ -6,7 +6,6 @@ import {
   BarChart3,
   BookOpen,
   Briefcase,
-  ChevronLeft,
   Droplets,
   GitCompare,
   Layers,
@@ -175,25 +174,11 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
   const syncedDate = syncMeta?.synced_at ? fmtColomboDate(syncMeta.synced_at) : '—';
   const priceDate = syncMeta?.latest_price_date || '—';
-  const isHome = location.pathname === '/';
 
   return (
     <div className="min-h-screen max-w-full overflow-x-clip flex flex-col">
       <header className="sticky top-0 z-40 max-w-full overflow-x-clip glass-header">
         <div className="max-w-[1440px] mx-auto px-3 sm:px-4 h-12 flex items-center gap-2 sm:gap-3 min-w-0">
-          {!isHome && (
-            <button
-              type="button"
-              onClick={handleGoBack}
-              aria-label="Go back (Alt+Left)"
-              title="Go back (Alt+Left)"
-              className="inline-flex items-center gap-0.5 rounded-md px-2 py-1 text-xs font-medium shrink-0 border border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
-            >
-              <ChevronLeft size={14} className="-ml-0.5" />
-              <span className="hidden sm:inline">Back</span>
-            </button>
-          )}
-
           <Link to="/" className="flex items-center gap-2 shrink-0 font-semibold tracking-tight text-sm text-[var(--text-primary)]">
             <span className="w-6 h-6 rounded-md bg-[#2962FF] flex items-center justify-center text-white">
               <BarChart3 size={14} />
