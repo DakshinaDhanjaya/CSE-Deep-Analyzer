@@ -624,6 +624,79 @@ const RAW_EXPLAINERS: TagExplainerEntry[] = [
     howToRead: 'Above 1:2.0 suggests favorable trade payoff; below 1:1.2 offers weak edge.',
     watchOut: 'R:R depends on target and stop levels—always verify real chart support/resistance.',
   },
+  // Disambiguated Contextual Tags (Tech vs Flow vs Macro)
+  {
+    key: 'tech: neutral',
+    title: 'Tech: Neutral',
+    tierClass: 'tag-neutral',
+    meaning: 'Moving averages, RSI, and MACD are giving mixed signals with no strong chart trend.',
+    howToRead: 'Price is typically moving sideways; wait for a clear breakout or breakdown.',
+    watchOut: 'Do not confuse a neutral chart with neutral institutional volume flow.',
+  },
+  {
+    key: 'tech: bullish',
+    title: 'Tech: Bullish',
+    tierClass: 'tag-tech-bull',
+    meaning: 'Technical confluence (trend, RSI, MACD) leans upward.',
+    howToRead: 'Supportive chart setup for Stage 2 continuation or pullback entries.',
+    watchOut: 'Confirm volume supports the move on the next breakout bar.',
+  },
+  {
+    key: 'tech: bearish',
+    title: 'Tech: Bearish',
+    tierClass: 'tag-tech-bear',
+    meaning: 'Technical confluence (trend, RSI, MACD) leans downward.',
+    howToRead: 'Caution warranted until price reclaims key moving averages.',
+    watchOut: 'Short-term bounces in bearish trends often fade at resistance.',
+  },
+  {
+    key: 'flow: accum',
+    title: 'Flow: Accumulation (10D)',
+    tierClass: 'tag-tech-bull',
+    meaning: 'Over the past 10 trading days, volume was heavier on green (up) days than red days.',
+    howToRead: 'Suggests quiet institutional or informed buying underneath the price.',
+    watchOut: 'A single block trade in a thin CSE counter can skew 10-day flow.',
+  },
+  {
+    key: 'flow: dist',
+    title: 'Flow: Distribution (10D)',
+    tierClass: 'tag-tech-bear',
+    meaning: 'Over the past 10 trading days, volume was heavier on red (down) days than green days.',
+    howToRead: 'Signals selling pressure may be capping rallies.',
+    watchOut: 'Watch support levels closely before averaging down.',
+  },
+  {
+    key: 'flow: neutral',
+    title: 'Flow: Neutral (10D)',
+    tierClass: 'tag-neutral',
+    meaning: 'Up-day and down-day trading volumes were roughly balanced over the past 10 days.',
+    howToRead: 'Neither strong institutional accumulation nor heavy distribution is detected.',
+    watchOut: 'Wait for a volume expansion to confirm the next directional push.',
+  },
+  {
+    key: 'macro: tail',
+    title: 'Macro: Tailwind',
+    tierClass: 'tag-safe',
+    meaning: 'Current Sri Lanka macro regime (CBSL rates, inflation, FX) tends to favor this sector.',
+    howToRead: 'Provides a supportive economic backdrop for company earnings.',
+    watchOut: 'Weak company execution can still underperform in a tailwind sector.',
+  },
+  {
+    key: 'macro: head',
+    title: 'Macro: Headwind',
+    tierClass: 'tag-sell',
+    meaning: 'Current Sri Lanka macro regime puts extra pressure on this sector.',
+    howToRead: 'Demand a wider margin of safety or stronger balance sheet.',
+    watchOut: 'Industry leaders can still outperform even inside headwind sectors.',
+  },
+  {
+    key: 'macro: neut',
+    title: 'Macro: Neutral',
+    tierClass: 'tag-neutral',
+    meaning: 'Sri Lanka macro conditions are neither a strong tailwind nor a clear headwind here.',
+    howToRead: 'Company fundamentals and chart timing drive most of the edge.',
+    watchOut: 'Monitor CBSL policy shifts that can flip sector regimes.',
+  },
 ];
 
 const EXPLAINER_MAP = new Map<string, TagExplainerEntry>();
@@ -691,6 +764,17 @@ function normalizeTagKey(raw: string): string {
   if (s.includes('flagged')) return 'flagged / avoid';
   if (s.includes('unusable report')) return 'unusable report excluded';
   if (s === 'vmp') return 'vmp';
+  if (s === 'tech: strong bullish') return 'strong bullish';
+  if (s === 'tech: strong bearish') return 'strong bearish';
+  if (s === 'tech: bullish') return 'tech: bullish';
+  if (s === 'tech: bearish') return 'tech: bearish';
+  if (s === 'tech: neutral') return 'tech: neutral';
+  if (s.startsWith('flow: accum')) return 'flow: accum';
+  if (s.startsWith('flow: dist')) return 'flow: dist';
+  if (s.startsWith('flow: neut')) return 'flow: neutral';
+  if (s === 'macro: tail' || s === 'macro: tailwind') return 'macro: tail';
+  if (s === 'macro: head' || s === 'macro: headwind') return 'macro: head';
+  if (s === 'macro: neut' || s === 'macro: neutral') return 'macro: neut';
   if (s.includes('sl macro')) return 'sl macro';
   if (s.includes('all stocks')) return 'all stocks';
   if (s.includes('safe buys')) return 'safe buys';

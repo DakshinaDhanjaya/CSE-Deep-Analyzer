@@ -799,7 +799,7 @@ export default function ScreenerPage() {
                 <React.Fragment key={it.symbol}>
                   <tr
                     onClick={() => setExpandedSym(isOpen ? null : it.symbol)}
-                    className={`border-b border-white/5 hover:bg-white/5 cursor-pointer ${isOpen ? 'bg-sky-500/10' : ''}`}
+                    className={`border-b hover:bg-[var(--bg-inset)] cursor-pointer transition-colors ${isOpen ? 'border-[var(--border-strong)]' : 'border-white/5'}`}
                   >
                     <td className="p-2.5">
                       <div className="flex items-center gap-1.5">
@@ -916,13 +916,22 @@ export default function ScreenerPage() {
                         <td className="px-3 py-2.5 min-w-0">
                           <div className="flex flex-wrap items-center gap-1 min-w-0">
                             {it.tech_signal ? (
-                              <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold whitespace-nowrap ${techBadgeClass(it.tech_signal)}`}>
-                                {it.tech_signal === 'Strong Bullish' ? 'Bull+' : it.tech_signal === 'Strong Bearish' ? 'Bear+' : it.tech_signal}
+                              <span
+                                data-tag-explain={`Tech: ${it.tech_signal}`}
+                                title={`Technical confluence signal: ${it.tech_signal}`}
+                                className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold cursor-pointer whitespace-nowrap ${techBadgeClass(it.tech_signal)}`}
+                              >
+                                {it.tech_signal === 'Strong Bullish'
+                                  ? 'Tech: Bull+'
+                                  : it.tech_signal === 'Strong Bearish'
+                                    ? 'Tech: Bear+'
+                                    : `Tech: ${it.tech_signal}`}
                               </span>
                             ) : <span className="text-[9px] text-[var(--text-muted)]">-</span>}
                             {it.rs_rating != null && (
                               <span
                                 data-tag-explain="RS Leaders"
+                                title={`Relative Strength rating vs ASPI: ${it.rs_rating}/99`}
                                 className={`px-1 py-0.5 rounded border text-[8px] font-bold cursor-pointer whitespace-nowrap ${it.rs_rating >= 80 ? 'tag-tech-bull' : it.rs_rating >= 50 ? 'tag-action-accumulate' : 'tag-neutral'}`}
                               >
                                 RS {it.rs_rating}
@@ -931,10 +940,11 @@ export default function ScreenerPage() {
                           </div>
                           <div className="flex flex-wrap items-center gap-1 mt-1 min-w-0">
                             <span
-                              data-tag-explain={it.smart_money_signal === 'Accumulation' ? 'Accum' : it.smart_money_signal === 'Distribution' ? 'Dist' : 'Neutral'}
+                              data-tag-explain={it.smart_money_signal === 'Accumulation' ? 'Flow: Accum' : it.smart_money_signal === 'Distribution' ? 'Flow: Dist' : 'Flow: Neutral'}
+                              title={`10-day smart-money volume flow: ${it.smart_money_signal || 'Neutral'}`}
                               className={`text-[9px] font-semibold cursor-pointer px-1 py-0 rounded whitespace-nowrap ${it.smart_money_signal === 'Accumulation' ? 'tag-tech-bull' : it.smart_money_signal === 'Distribution' ? 'tag-tech-bear' : 'tag-neutral'}`}
                             >
-                              {it.smart_money_signal === 'Accumulation' ? 'Accum' : it.smart_money_signal === 'Distribution' ? 'Dist' : 'Neutral'}
+                              {it.smart_money_signal === 'Accumulation' ? 'Flow: Accum' : it.smart_money_signal === 'Distribution' ? 'Flow: Dist' : 'Flow: Neutral'}
                             </span>
                             {it.tech_tags.slice(0, 3).map((tag) => (
                               <span key={tag} className={`px-1 py-0 text-[8px] font-bold uppercase border rounded whitespace-nowrap ${techTagCls(tag)}`}>{tag}</span>
@@ -952,7 +962,11 @@ export default function ScreenerPage() {
                         </td>
 
                         <td className="p-2.5 text-center" title={it.macro_drivers || undefined}>
-                          <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${macro.cls}`}>
+                          <span
+                            data-tag-explain={`Macro: ${macro.label}`}
+                            title={it.macro_drivers ? `SL Macro regime: ${it.macro_drivers}` : `SL Macro stance: ${it.macro_stance || 'Neutral'}`}
+                            className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold cursor-pointer whitespace-nowrap ${macro.cls}`}
+                          >
                             {macro.label}
                           </span>
                           <div className="text-[9px] text-slate-400 font-mono mt-0.5">
@@ -1026,10 +1040,11 @@ export default function ScreenerPage() {
                         </td>
                         <td className="p-2.5 font-mono">
                           <span
-                            data-tag-explain={it.smart_money_signal || 'Neutral'}
-                            className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold cursor-pointer ${it.smart_money_signal === 'Accumulation' ? 'tag-tech-bull' : it.smart_money_signal === 'Distribution' ? 'tag-tech-bear' : 'tag-neutral'}`}
+                            data-tag-explain={it.smart_money_signal === 'Accumulation' ? 'Flow: Accum' : it.smart_money_signal === 'Distribution' ? 'Flow: Dist' : 'Flow: Neutral'}
+                            title={`10-day smart-money volume flow: ${it.smart_money_signal || 'Neutral'}`}
+                            className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold cursor-pointer whitespace-nowrap ${it.smart_money_signal === 'Accumulation' ? 'tag-tech-bull' : it.smart_money_signal === 'Distribution' ? 'tag-tech-bear' : 'tag-neutral'}`}
                           >
-                            {it.smart_money_signal || 'Neutral'}
+                            {`Flow: ${it.smart_money_signal || 'Neutral'}`}
                           </span>
                           <div className="text-[9px] text-slate-400 mt-0.5">{it.accum_ratio_10d != null ? `${it.accum_ratio_10d.toFixed(2)}x` : '-'} · RVOL {it.rvol_20d != null ? `${it.rvol_20d.toFixed(1)}x` : '-'}</div>
                         </td>

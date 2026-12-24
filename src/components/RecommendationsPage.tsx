@@ -1108,10 +1108,8 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                 <Fragment key={r.symbol}>
                 <tr
                   onClick={() => setExpandedSymbol(isExpanded ? null : r.symbol)}
-                  className={`cursor-pointer transition-colors ${
-                    isExpanded
-                      ? 'bg-blue-50/70 dark:bg-slate-800/75'
-                      : 'hover:bg-blue-50 dark:hover:bg-slate-800/75'
+                  className={`cursor-pointer transition-colors hover:bg-[var(--bg-inset)] ${
+                    isExpanded ? 'border-b border-[var(--border-strong)]' : ''
                   }`}
                 >
                   {renderCompanyCell(r, isExpanded)}
@@ -1270,21 +1268,29 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-1 mt-1">
+                        <div className="flex flex-wrap items-center gap-1 mt-1">
                           <span
-                            className={`text-[10px] font-semibold ${
+                            data-tag-explain={
                               r.smart_money_signal === 'Accumulation'
-                                ? isDark ? 'text-emerald-400' : 'text-emerald-700'
+                                ? 'Flow: Accum'
                                 : r.smart_money_signal === 'Distribution'
-                                  ? isDark ? 'text-rose-400' : 'text-rose-700'
-                                  : t.muted
+                                  ? 'Flow: Dist'
+                                  : 'Flow: Neutral'
+                            }
+                            title={`10-day smart-money volume flow: ${r.smart_money_signal || 'Neutral'}`}
+                            className={`text-[10px] font-semibold cursor-pointer px-1 py-0 rounded whitespace-nowrap ${
+                              r.smart_money_signal === 'Accumulation'
+                                ? 'tag-tech-bull'
+                                : r.smart_money_signal === 'Distribution'
+                                  ? 'tag-tech-bear'
+                                  : 'tag-neutral'
                             }`}
                           >
                             {r.smart_money_signal === 'Accumulation'
-                              ? 'Accum'
+                              ? 'Flow: Accum'
                               : r.smart_money_signal === 'Distribution'
-                                ? 'Dist'
-                                : 'Neutral'}
+                                ? 'Flow: Dist'
+                                : 'Flow: Neutral'}
                           </span>
                           {tags.map((tag) => (
                             <span
@@ -1323,7 +1329,11 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
 
                       <td className={`${tdCls} text-center`} title={r.macro_drivers || 'Sri Lanka Macro Impact'}>
                         <div>
-                          <span className={`${pillCls} ${getBadgeClass(getMacroBadgeVariant(r.macro_stance), isDark)}`}>
+                          <span
+                            data-tag-explain={`Macro: ${formatMacroShort(r.macro_stance)}`}
+                            title={r.macro_drivers || `SL Macro stance: ${r.macro_stance || 'Neutral'}`}
+                            className={`${pillCls} cursor-pointer ${getBadgeClass(getMacroBadgeVariant(r.macro_stance), isDark)}`}
+                          >
                             {formatMacroShort(r.macro_stance)}
                           </span>
                         </div>
