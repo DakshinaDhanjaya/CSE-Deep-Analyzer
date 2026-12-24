@@ -722,6 +722,16 @@ export default function ScreenerPage() {
       <div className="hidden md:block glass-card overflow-hidden">
         <div className="overflow-x-auto" style={{ overflowAnchor: 'none' }}>
         <table className="w-full min-w-[1080px] lg:min-w-0 table-fixed text-[11px] tabular-nums" style={{ overflowAnchor: 'none' }}>
+          <colgroup>
+            {(view === 'overview'
+              ? ['17%', '10%', '11%', '10%', '14%', '13%', '7%', '5%', '9%', '4%']
+              : view === 'fundamentals'
+                ? ['18%', '8%', '11%', '11%', '10%', '8%', '10%', '8%', '12%', '4%']
+                : ['17%', '8%', '11%', '11%', '9%', '12%', '10%', '11%', '7%', '4%']
+            ).map((w, idx) => (
+              <col key={idx} style={{ width: w }} />
+            ))}
+          </colgroup>
           <thead>
             {view === 'overview' && (
               <tr className="text-slate-400 border-b border-white/10 text-left uppercase font-mono text-[10px]">
@@ -788,7 +798,15 @@ export default function ScreenerPage() {
               return (
                 <React.Fragment key={it.symbol}>
                   <tr
-                    onClick={() => setExpandedSym(isOpen ? null : it.symbol)}
+                    onClick={() => {
+                      const prevY = window.scrollY;
+                      setExpandedSym(isOpen ? null : it.symbol);
+                      window.requestAnimationFrame(() => {
+                        if (Math.abs(window.scrollY - prevY) > 2) {
+                          window.scrollTo({ top: prevY, behavior: 'auto' });
+                        }
+                      });
+                    }}
                     className={`border-b border-white/5 hover:bg-white/5 cursor-pointer ${isOpen ? 'bg-sky-500/10' : ''}`}
                   >
                     <td className="p-2.5">
@@ -1053,7 +1071,7 @@ export default function ScreenerPage() {
 
                   {isOpen && (
                     <tr className="bg-[var(--bg-inset)] border-t border-b border-[var(--border-subtle)]" style={{ overflowAnchor: 'none' }}>
-                      <td colSpan={20} className="px-4 py-3 space-y-2.5">
+                      <td colSpan={10} className="px-4 py-3 space-y-2.5">
                         {/* 1. Top Summary Header Row */}
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="space-y-1 min-w-0">
