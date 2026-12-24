@@ -7,6 +7,7 @@ import {
   BookOpen,
   Briefcase,
   ChevronLeft,
+  Droplets,
   GitCompare,
   Layers,
   LogOut,
@@ -284,6 +285,21 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               </div>
             )}
           </div>
+
+          <button
+            type="button"
+            onClick={() => setIsGlass((prev) => !prev)}
+            aria-pressed={isGlass}
+            aria-label={isGlass ? 'Disable Liquid Glass' : 'Enable Liquid Glass'}
+            title={`Liquid Glass: ${isGlass ? 'On' : 'Off'}`}
+            className={`hidden sm:inline-flex p-1.5 rounded-md border transition-colors shrink-0 ${
+              isGlass
+                ? 'border-[#1D4ED8]/60 dark:border-[#2962FF]/70 bg-[#2962FF]/15 text-[var(--accent-text)] ring-1 ring-[#2962FF]/30'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+            }`}
+          >
+            <Droplets className="w-4 h-4" strokeWidth={1.6} />
+          </button>
 
           <button
             type="button"
