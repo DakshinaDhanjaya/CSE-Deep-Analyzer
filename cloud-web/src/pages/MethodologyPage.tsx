@@ -41,7 +41,7 @@ export default function MethodologyPage() {
         </button>
       </div>
 
-      <section className="glass-card rounded-2xl p-4 space-y-3 text-xs text-slate-300 leading-relaxed">
+      <section className="glass-card rounded-lg p-4 space-y-3 text-xs text-slate-300 leading-relaxed">
         <h2 className="text-sm font-bold text-white">Rating Thresholds &amp; Strong Buy Institutional Gate</h2>
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 font-mono text-center">
           <div className="glass-sub rounded-xl p-2.5"><div className="text-emerald-400 font-bold">Strong Buy</div><div>≥ {cal?.cutoffs_json?.strong_buy ?? 70.5}</div></div>
@@ -58,7 +58,7 @@ export default function MethodologyPage() {
         </p>
       </section>
 
-      <section className="glass-card rounded-2xl p-4 space-y-2 text-xs text-slate-300">
+      <section className="glass-card rounded-lg p-4 space-y-2 text-xs text-slate-300">
         <h2 className="text-sm font-bold text-white flex items-center gap-2">
           <ShieldCheck size={15} className="text-emerald-400" /> 5-Gate Verification Pipeline (Local PC)
         </h2>
@@ -72,7 +72,7 @@ export default function MethodologyPage() {
         </ul>
       </section>
 
-      <section className="glass-card rounded-2xl p-4 space-y-3">
+      <section className="glass-card rounded-lg p-4 space-y-3">
         <h2 className="text-sm font-bold text-white">Financial Glossary</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
           {GLOSSARY.map(([term, desc]) => {

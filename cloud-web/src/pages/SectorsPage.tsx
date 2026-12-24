@@ -50,7 +50,7 @@ export default function SectorsPage() {
       .sort((a, b) => b.count - a.count);
   }, [items, benchmarks, macro]);
 
-  if (loading) return <div className="glass-card rounded-2xl p-8 text-center text-sm text-slate-400">Loading sectors...</div>;
+  if (loading) return <div className="glass-card rounded-lg p-8 text-center text-sm text-slate-400">Loading sectors...</div>;
 
   return (
     <div className="space-y-4">
@@ -63,7 +63,7 @@ export default function SectorsPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
         {rows.map(({ sector, count, bm, top, tilt, safeCount, avgScore, avgRs, isFin }) => (
-          <div key={sector} className="glass-card rounded-2xl p-4 space-y-3">
+          <div key={sector} className="glass-card rounded-lg p-4 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <Link to={`/recommendations?sector=${encodeURIComponent(sector)}`} className="text-sm font-bold text-white hover:text-sky-300">

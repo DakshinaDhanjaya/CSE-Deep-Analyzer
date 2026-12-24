@@ -199,7 +199,7 @@ export default function PortfolioPage() {
       </div>
 
       {!user && (
-        <div className="glass-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-sky-400/30">
+        <div className="glass-card rounded-lg p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-sky-400/30">
           <div className="space-y-1">
             <div className="text-sm font-bold text-white">Sign in with Google to sync Holdings &amp; Transactions</div>
             <p className="text-xs text-slate-300">
@@ -219,10 +219,10 @@ export default function PortfolioPage() {
       {user && holdings.length > 0 && (
         <div className="space-y-3">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="glass-card rounded-2xl p-3.5"><div className="text-[10px] font-mono text-slate-400 uppercase">Market Value</div><div className="text-xl font-mono font-bold text-white">{fmtCompactLkr(summary.mkt)}</div></div>
-            <div className="glass-card rounded-2xl p-3.5"><div className="text-[10px] font-mono text-slate-400 uppercase">Unrealized P&amp;L</div><div className={`text-xl font-mono font-bold ${summary.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{fmtCompactLkr(summary.pnl)} ({fmtNum(summary.pnlPct, 1)}%)</div></div>
-            <div className="glass-card rounded-2xl p-3.5"><div className="text-[10px] font-mono text-slate-400 uppercase">Weighted Score</div><div className="text-xl font-mono font-bold text-sky-300">{fmtNum(summary.wScore, 1)}</div></div>
-            <div className="glass-card rounded-2xl p-3.5"><div className="text-[10px] font-mono text-slate-400 uppercase">Wtd P/E / Div%</div><div className="text-lg font-mono font-bold text-white">{fmtNum(summary.wPe, 1)} / {fmtNum(summary.wDiv, 1)}%</div></div>
+            <div className="glass-card rounded-lg p-3.5"><div className="text-[10px] font-mono text-slate-400 uppercase">Market Value</div><div className="text-xl font-mono font-bold text-white">{fmtCompactLkr(summary.mkt)}</div></div>
+            <div className="glass-card rounded-lg p-3.5"><div className="text-[10px] font-mono text-slate-400 uppercase">Unrealized P&amp;L</div><div className={`text-xl font-mono font-bold ${summary.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{fmtCompactLkr(summary.pnl)} ({fmtNum(summary.pnlPct, 1)}%)</div></div>
+            <div className="glass-card rounded-lg p-3.5"><div className="text-[10px] font-mono text-slate-400 uppercase">Weighted Score</div><div className="text-xl font-mono font-bold text-sky-300">{fmtNum(summary.wScore, 1)}</div></div>
+            <div className="glass-card rounded-lg p-3.5"><div className="text-[10px] font-mono text-slate-400 uppercase">Wtd P/E / Div%</div><div className="text-lg font-mono font-bold text-white">{fmtNum(summary.wPe, 1)} / {fmtNum(summary.wDiv, 1)}%</div></div>
           </div>
           {summary.warnings.map((w, i) => (
             <div key={i} className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 flex items-center gap-2">
@@ -232,7 +232,7 @@ export default function PortfolioPage() {
         </div>
       )}
 
-      <section className="glass-card rounded-2xl p-4 space-y-3">
+      <section className="glass-card rounded-lg p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-white">Watchlist</h2>
           <div className="flex gap-1.5">
@@ -273,7 +273,7 @@ export default function PortfolioPage() {
 
       {user && (
         <>
-          <section className="glass-card rounded-2xl p-4 space-y-3">
+          <section className="glass-card rounded-lg p-4 space-y-3">
             <h2 className="text-sm font-bold text-white">Holdings</h2>
             <div className="flex flex-wrap gap-2 text-xs">
               <input type="text" value={hSym} onChange={(e) => setHSym(e.target.value)} placeholder="Ticker" className="glass-input px-2.5 py-1.5 w-28" />
@@ -312,7 +312,7 @@ export default function PortfolioPage() {
             )}
           </section>
 
-          <section className="glass-card rounded-2xl p-4 space-y-3">
+          <section className="glass-card rounded-lg p-4 space-y-3">
             <h2 className="text-sm font-bold text-white">Transaction Ledger</h2>
             <div className="flex flex-wrap gap-2 text-xs">
               <input type="text" value={txSym} onChange={(e) => setTxSym(e.target.value)} placeholder="Ticker" className="glass-input px-2.5 py-1.5 w-28" />

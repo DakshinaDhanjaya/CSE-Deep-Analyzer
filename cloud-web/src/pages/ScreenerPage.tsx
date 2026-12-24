@@ -400,7 +400,7 @@ export default function ScreenerPage() {
   };
 
   if (loading) {
-    return <div className="glass-card rounded-2xl p-8 text-center text-sm text-slate-400">Loading full institutional screener...</div>;
+    return <div className="glass-card rounded-lg p-8 text-center text-sm text-slate-400">Loading full institutional screener...</div>;
   }
 
   return (
@@ -472,7 +472,7 @@ export default function ScreenerPage() {
       </div>
 
       {/* Playbooks & Radar Tab Bar (matches local main app) */}
-      <div className="glass-card rounded-2xl flex flex-wrap items-center gap-1.5 px-3 py-2">
+      <div className="glass-card rounded-lg flex flex-wrap items-center gap-1.5 px-3 py-2">
         <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">
           Playbooks &amp; Radar:
         </span>
@@ -544,7 +544,7 @@ export default function ScreenerPage() {
       </div>
 
       {/* Filter Bar */}
-      <div className="glass-card rounded-2xl p-3.5 space-y-2.5 text-xs">
+      <div className="glass-card rounded-lg p-3.5 space-y-2.5 text-xs">
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
           <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ticker / company..." className="glass-input px-2.5 py-1.5 col-span-2" />
           <select value={rating} onChange={(e) => setRating(e.target.value)} className="glass-input px-2 py-1.5">
@@ -661,7 +661,7 @@ export default function ScreenerPage() {
       </div>
 
       {/* Desktop Rich Table + Expandable Row Drawer */}
-      <div className="hidden md:block glass-card rounded-2xl overflow-x-auto">
+      <div className="hidden md:block glass-card rounded-lg overflow-x-auto">
         <table className="w-full text-[11px] tabular-nums">
           <thead>
             {view === 'overview' && (
@@ -1090,7 +1090,7 @@ export default function ScreenerPage() {
       </div>
 
       {compareTray.length > 0 && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 glass-card rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-2xl border-sky-400/40">
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 glass-card rounded-lg px-4 py-2.5 flex items-center gap-3 shadow-2xl border-sky-400/40">
           <div className="flex flex-wrap gap-1.5">
             {compareTray.map((s) => (
               <span key={s} className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 text-xs font-mono flex items-center gap-1">

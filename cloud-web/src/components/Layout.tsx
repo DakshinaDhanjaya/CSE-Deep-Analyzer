@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fmtColomboDate } from '../lib/format';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
@@ -23,11 +22,12 @@ import {
 import type { Company, SyncMetadata } from '../types.ts';
 import { useAuth } from '../lib/auth.tsx';
 import { fetchCompanies, fetchSyncMetadata } from '../lib/data.ts';
+import { fmtColomboDate } from '../lib/format.ts';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import FloatingScrollButtons from './FloatingScrollButtons.tsx';
 
 const NAV_ITEMS = [
-  { to: '/', label: 'Home', icon: Activity },
+  { to: '/', label: 'Overview', icon: Activity },
   { to: '/recommendations', label: 'Screener', icon: SlidersHorizontal },
   { to: '/sectors', label: 'Sectors', icon: Layers },
   { to: '/compare', label: 'Compare', icon: GitCompare },
@@ -49,6 +49,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const [isDark, setIsDark] = useState<boolean>(() => {
     try {
@@ -59,9 +61,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   });
   const [isGlass, setIsGlass] = useState<boolean>(() => {
     try {
-      return window.localStorage.getItem(LIQUID_GLASS_KEY) !== 'false';
+      return window.localStorage.getItem(LIQUID_GLASS_KEY) === 'true';
     } catch {
-      return true;
+      return false;
     }
   });
 
@@ -100,6 +102,32 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       if (e.altKey && e.key === 'ArrowLeft') {
         e.preventDefault();
         handleGoBack();
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const inEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        setSearchOpen(true);
+        return;
+      }
+      if (e.key === '/' && !inEditable && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        setSearchOpen(true);
+        return;
+      }
+      if (e.key === 'Escape') {
+        setSearchOpen(false);
+        setMenuOpen(false);
+        searchInputRef.current?.blur();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -115,6 +143,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     const onDoc = (e: MouseEvent) => {
       if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
         setSearchOpen(false);
+      }
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', onDoc);
@@ -143,49 +174,44 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
   const syncedDate = syncMeta?.synced_at ? fmtColomboDate(syncMeta.synced_at) : '—';
   const priceDate = syncMeta?.latest_price_date || '—';
+  const isHome = location.pathname === '/';
 
   return (
     <div className="min-h-screen max-w-full overflow-x-clip flex flex-col">
       <header className="sticky top-0 z-40 max-w-full overflow-x-clip glass-header">
-        <div className="max-w-7xl mx-auto px-3 sm:px-5 h-14 flex items-center gap-2 sm:gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={handleGoBack}
-            aria-label="Go back (Alt+Left)"
-            title="Go back (Alt+Left)"
-            className={`relative inline-flex items-center gap-0.5 rounded-full px-2.5 sm:px-3 py-1.5 text-xs font-medium shrink-0 border transition-all duration-200 active:scale-[0.96] ${
-              isGlass
-                ? isDark
-                  ? 'bg-white/[0.08] hover:bg-white/[0.14] border-white/15 text-slate-100 backdrop-blur-xl'
-                  : 'bg-white/75 hover:bg-white/95 border-slate-300/80 text-slate-800 backdrop-blur-xl'
-                : isDark
-                  ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-100'
-                  : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800'
-            }`}
-          >
-            <ChevronLeft size={14} className="-ml-0.5" />
-            <span className="hidden sm:inline">Back</span>
-          </button>
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-4 h-12 flex items-center gap-2 sm:gap-3 min-w-0">
+          {!isHome && (
+            <button
+              type="button"
+              onClick={handleGoBack}
+              aria-label="Go back (Alt+Left)"
+              title="Go back (Alt+Left)"
+              className="inline-flex items-center gap-0.5 rounded-md px-2 py-1 text-xs font-medium shrink-0 border border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+            >
+              <ChevronLeft size={14} className="-ml-0.5" />
+              <span className="hidden sm:inline">Back</span>
+            </button>
+          )}
 
-          <Link to="/" className="flex items-center gap-2 shrink-0 font-bold tracking-tight text-sm sm:text-base text-white">
-            <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-500 to-cyan-400 flex items-center justify-center shadow-lg">
-              <BarChart3 size={15} className="text-slate-950" />
+          <Link to="/" className="flex items-center gap-2 shrink-0 font-semibold tracking-tight text-sm text-[var(--text-primary)]">
+            <span className="w-6 h-6 rounded-md bg-[#2962FF] flex items-center justify-center text-white">
+              <BarChart3 size={14} />
             </span>
-            <span className="hidden sm:inline">CSE Deep Analyzer</span>
+            <span className="hidden sm:inline whitespace-nowrap">CSE Deep Analyzer</span>
             <span className="sm:hidden">CSE</span>
           </Link>
 
-          <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 ml-1 xl:ml-2 shrink-0">
+          <nav className="hidden lg:flex items-center h-full ml-1 xl:ml-3 gap-0.5 shrink-0">
             {NAV_ITEMS.map(({ to, label }) => (
               <NavLink
                 key={to}
                 to={to}
                 end={to === '/'}
                 className={({ isActive }) =>
-                  `px-2 xl:px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+                  `h-full inline-flex items-center px-2.5 text-xs font-medium whitespace-nowrap border-b-2 transition-colors ${
                     isActive
-                      ? 'bg-blue-100 text-blue-800 border border-blue-300 dark:bg-blue-500/20 dark:text-sky-300 dark:border-sky-400/30'
-                      : 'text-slate-700 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/5 border border-transparent'
+                      ? 'border-[#1D4ED8] dark:border-[#2962FF] text-[var(--text-primary)]'
+                      : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`
                 }
               >
@@ -195,21 +221,23 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             <NavLink
               to="/methodology"
               className={({ isActive }) =>
-                `hidden xl:inline-flex shrink-0 px-2 xl:px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors items-center gap-1 ${
+                `hidden xl:inline-flex shrink-0 h-full items-center gap-1 px-2.5 text-xs font-medium whitespace-nowrap border-b-2 transition-colors ${
                   isActive
-                    ? 'bg-blue-100 text-blue-800 border border-blue-300 dark:bg-blue-500/20 dark:text-sky-300 dark:border-sky-400/30'
-                    : 'text-slate-700 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/5 border border-transparent'
+                    ? 'border-[#1D4ED8] dark:border-[#2962FF] text-[var(--text-primary)]'
+                    : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`
               }
             >
-              <BookOpen size={13} className="shrink-0" />
+              <BookOpen size={12} className="shrink-0" />
               <span>Methodology &amp; Glossary</span>
             </NavLink>
           </nav>
 
-          <div ref={searchRef} className="relative flex-1 min-w-0 max-w-[220px] xl:max-w-xs ml-auto">
-            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          {/* Command Search */}
+          <div ref={searchRef} className="relative flex-1 min-w-0 max-w-[240px] xl:max-w-[280px] ml-auto">
+            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none" />
             <input
+              ref={searchInputRef}
               type="text"
               value={searchQ}
               onFocus={() => setSearchOpen(true)}
@@ -226,11 +254,14 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   setSearchOpen(false);
                 }
               }}
-              placeholder="Search ticker or name..."
-              className="w-full glass-input pl-8 pr-3 py-1.5 text-xs"
+              placeholder="Search ticker..."
+              className="w-full glass-input pl-7 pr-12 py-1 text-xs"
             />
+            <kbd className="hidden sm:inline-flex items-center absolute right-1.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded text-[9px] font-mono text-[var(--text-muted)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] pointer-events-none">
+              Ctrl K
+            </kbd>
             {searchOpen && matches.length > 0 && (
-              <div className="fixed left-3 right-3 top-[58px] w-auto max-w-none max-h-[55vh] overflow-y-auto overscroll-contain sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-1.5 sm:w-80 md:w-96 sm:max-h-96 glass-popover rounded-xl z-50">
+              <div className="fixed left-3 right-3 top-[52px] w-auto max-w-none max-h-[55vh] overflow-y-auto overscroll-contain sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-1.5 sm:w-80 md:w-96 sm:max-h-96 glass-popover z-50">
                 {matches.map((c) => (
                   <button
                     key={c.symbol}
@@ -240,13 +271,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                       setSearchQ('');
                       setSearchOpen(false);
                     }}
-                    className="w-full px-3 py-2.5 sm:py-2 text-left hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-white/5 last:border-0"
+                    className="w-full px-3 py-2 text-left hover:bg-[var(--bg-hover)] flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] last:border-0"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-mono font-bold text-slate-900 dark:text-white truncate">{c.symbol}</div>
-                      <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate">{c.name}</div>
+                      <div className="text-xs font-mono-num font-semibold text-[var(--text-primary)] truncate">{c.symbol}</div>
+                      <div className="text-[11px] text-[var(--text-secondary)] truncate">{c.name}</div>
                     </div>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 shrink-0 max-w-[110px] truncate">
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-inset)] border border-[var(--border-subtle)] text-[var(--text-secondary)] shrink-0 max-w-[110px] truncate">
                       {c.sector}
                     </span>
                   </button>
@@ -255,82 +286,67 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsGlass((prev) => !prev)}
-              aria-pressed={isGlass}
-              title={isGlass ? 'Disable Apple Liquid Glass UI' : 'Enable Apple Liquid Glass UI'}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-semibold border transition-all duration-200 whitespace-nowrap ${
-                isGlass
-                  ? isDark
-                    ? 'bg-sky-500/20 border-sky-400/40 text-sky-200 hover:bg-sky-500/30'
-                    : 'bg-sky-500/15 border-sky-500/35 text-sky-700 hover:bg-sky-500/25'
-                  : isDark
-                    ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                    : 'bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              <Sparkles size={13} className={isGlass ? (isDark ? 'text-sky-400' : 'text-sky-600') : ''} />
-              <span className="hidden sm:inline">{isGlass ? 'Glass: On' : 'Glass'}</span>
-            </button>
+          <button
+            type="button"
+            onClick={() => setIsDark((prev) => !prev)}
+            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            className="p-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors shrink-0"
+          >
+            {isDark ? <Sun size={14} /> : <Moon size={14} />}
+          </button>
 
-            <button
-              type="button"
-              onClick={() => setIsDark((prev) => !prev)}
-              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-              title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-              className={`p-1.5 rounded-lg border transition-colors ${
-                isDark
-                  ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-                  : 'bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              {isDark ? <Sun size={15} /> : <Moon size={15} />}
-            </button>
-          </div>
-
-          <div className="hidden sm:block relative shrink-0">
+          <div ref={menuRef} className="hidden sm:block relative shrink-0">
             {user ? (
               <div>
                 <button
                   type="button"
                   onClick={() => setMenuOpen((v) => !v)}
-                  className="flex items-center gap-2 px-2 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-xs"
+                  className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs"
                 >
                   {profile?.avatar_url ? (
-                    <img src={profile.avatar_url} alt="" className="w-6 h-6 rounded-full object-cover" />
+                    <img src={profile.avatar_url} alt="" className="w-5 h-5 rounded-full object-cover" />
                   ) : (
-                    <span className="w-6 h-6 rounded-full bg-sky-500/30 text-sky-200 flex items-center justify-center font-bold text-[10px]">
+                    <span className="w-5 h-5 rounded-full bg-[#2962FF]/20 text-[var(--accent-text)] flex items-center justify-center font-semibold text-[10px]">
                       {(profile?.display_name || user.email || 'U')[0].toUpperCase()}
                     </span>
                   )}
-                  <span className="max-w-[110px] truncate text-slate-200">
+                  <span className="max-w-[90px] truncate text-[var(--text-primary)]">
                     {profile?.display_name?.split(' ')[0] || 'Account'}
                   </span>
                 </button>
                 {menuOpen && (
-                  <div className="absolute right-0 mt-2 w-56 glass-popover rounded-xl p-2 z-50 text-xs space-y-1">
-                    <div className="px-2 py-1.5 border-b border-white/10">
-                      <div className="font-semibold text-white truncate">{profile?.display_name || 'Google User'}</div>
-                      <div className="text-[11px] text-slate-400 truncate">{profile?.email || user.email}</div>
+                  <div className="absolute right-0 mt-1.5 w-56 glass-popover p-1.5 z-50 text-xs space-y-0.5">
+                    <div className="px-2 py-1.5 border-b border-[var(--border-subtle)] mb-1">
+                      <div className="font-semibold text-[var(--text-primary)] truncate">{profile?.display_name || 'Google User'}</div>
+                      <div className="text-[11px] text-[var(--text-muted)] truncate">{profile?.email || user.email}</div>
                     </div>
-                    <Link to="/portfolio" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded-lg hover:bg-white/10 text-slate-200">
+                    <Link to="/portfolio" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-primary)]">
                       Portfolio &amp; Watchlist
                     </Link>
-                    <Link to="/optimizer" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded-lg hover:bg-white/10 text-slate-200">
+                    <Link to="/optimizer" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-primary)]">
                       Saved Scenarios
                     </Link>
-                    <Link to="/compare" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded-lg hover:bg-white/10 text-slate-200">
+                    <Link to="/compare" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-primary)]">
                       Compare History
                     </Link>
+                    <button
+                      type="button"
+                      onClick={() => setIsGlass((prev) => !prev)}
+                      className="w-full text-left px-2 py-1.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] flex items-center justify-between"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <Sparkles size={12} /> Liquid Glass
+                      </span>
+                      <span className="text-[10px] font-mono-num uppercase">{isGlass ? 'On' : 'Off'}</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
                         setMenuOpen(false);
                         void signOut();
                       }}
-                      className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-rose-500/20 text-rose-300 flex items-center gap-1.5"
+                      className="w-full text-left px-2 py-1.5 rounded hover:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center gap-1.5"
                     >
                       <LogOut size={12} /> Sign Out
                     </button>
@@ -342,9 +358,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 type="button"
                 disabled={!isSupabaseConfigured}
                 onClick={() => void signInWithGoogle()}
-                className="px-3 py-1.5 rounded-full bg-white text-slate-900 hover:bg-slate-100 text-xs font-semibold whitespace-nowrap transition-colors disabled:opacity-50"
+                className="px-2.5 py-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-50"
               >
-                Continue with Google
+                Sign in
               </button>
             )}
           </div>
@@ -352,27 +368,15 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
-            className="lg:hidden p-1.5 rounded-lg hover:bg-white/10 text-slate-200"
+            className="lg:hidden p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
             aria-label="Toggle menu"
           >
-            {mobileOpen ? <X size={18} /> : <Menu size={18} />}
+            {mobileOpen ? <X size={17} /> : <Menu size={17} />}
           </button>
         </div>
 
-        <div className="border-t border-slate-200/80 bg-slate-100/70 dark:border-white/5 dark:bg-slate-950/35">
-          <div className="max-w-7xl mx-auto px-3 sm:px-5 py-1 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-600 dark:text-slate-400">
-            <span>
-              Synced: <strong className="text-slate-900 dark:text-slate-200">{syncedDate}</strong> · Prices as of:{' '}
-              <strong className="text-slate-900 dark:text-slate-200">{priceDate}</strong>
-            </span>
-            {!isSupabaseConfigured && (
-              <span className="text-amber-300">Configure VITE_SUPABASE_URL &amp; VITE_SUPABASE_ANON_KEY to load live data</span>
-            )}
-          </div>
-        </div>
-
         {mobileOpen && (
-          <div className="lg:hidden border-t border-slate-200 dark:border-white/10 glass-popover px-3 py-3 space-y-1">
+          <div className="lg:hidden border-t border-[var(--border-subtle)] glass-popover px-3 py-2.5 space-y-1">
             {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
               <NavLink
                 key={to}
@@ -380,8 +384,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 end={to === '/'}
                 onClick={() => setMobileOpen(false)}
                 className={({ isActive }) =>
-                  `flex items-center gap-2 px-3 py-2 rounded-lg text-sm ${
-                    isActive ? 'bg-blue-500/20 text-sky-300' : 'text-slate-200 hover:bg-white/5'
+                  `flex items-center gap-2 px-3 py-2 rounded-md text-sm ${
+                    isActive
+                      ? 'bg-[var(--bg-hover)] text-[var(--text-primary)] font-medium'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
                   }`
                 }
               >
@@ -391,11 +397,21 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             <NavLink
               to="/methodology"
               onClick={() => setMobileOpen(false)}
-              className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-slate-200 hover:bg-white/5"
+              className="flex items-center gap-2 px-3 py-2 rounded-md text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
             >
               <BookOpen size={15} /> Methodology &amp; Glossary
             </NavLink>
-            <div className="pt-2 border-t border-white/10">
+            <button
+              type="button"
+              onClick={() => setIsGlass((prev) => !prev)}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-md text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            >
+              <span className="inline-flex items-center gap-2">
+                <Sparkles size={15} /> Liquid Glass
+              </span>
+              <span className="text-xs font-mono-num uppercase">{isGlass ? 'On' : 'Off'}</span>
+            </button>
+            <div className="pt-2 border-t border-[var(--border-subtle)]">
               {user ? (
                 <button
                   type="button"
@@ -403,7 +419,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                     setMobileOpen(false);
                     void signOut();
                   }}
-                  className="w-full px-3 py-2 rounded-lg bg-rose-500/15 text-rose-300 text-sm text-left"
+                  className="w-full px-3 py-2 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 text-sm text-left"
                 >
                   Sign Out ({profile?.email || user.email})
                 </button>
@@ -412,7 +428,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   type="button"
                   disabled={!isSupabaseConfigured}
                   onClick={() => void signInWithGoogle()}
-                  className="w-full px-3 py-2 rounded-lg bg-white text-slate-900 font-semibold text-sm disabled:opacity-50"
+                  className="w-full px-3 py-2 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium text-sm disabled:opacity-50"
                 >
                   Continue with Google
                 </button>
@@ -422,22 +438,29 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         )}
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-5 py-5 space-y-5">
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-4 py-3 space-y-3 min-w-0">
+        {!isSupabaseConfigured && (
+          <div className="rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-800 dark:text-amber-300">
+            Configure VITE_SUPABASE_URL &amp; VITE_SUPABASE_ANON_KEY to load live data.
+          </div>
+        )}
         {children}
       </main>
 
-      <footer className="border-t border-slate-200 bg-white/80 dark:border-white/10 dark:bg-slate-950/50 mt-8">
-        <div className="max-w-7xl mx-auto px-3 sm:px-5 py-4 space-y-3">
-          <div className="rounded-xl border border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200 px-3 py-2 text-[11px] flex items-start gap-2">
-            <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+      <footer className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] mt-6">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-4 py-3 space-y-2">
+          <div className="rounded-md border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 px-3 py-1.5 text-[11px] flex items-start gap-2">
+            <AlertTriangle size={13} className="shrink-0 mt-0.5" />
             <span>
               Educational research tool only — not licensed investment advice. Data is synced periodically from local verified CSE filings and may be delayed.
             </span>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-            <span>CSE Deep Analyzer Cloud Viewer</span>
-            <Link to="/methodology" className="hover:text-sky-300 flex items-center gap-1">
-              <BookOpen size={13} /> Methodology, Glossary &amp; Disclaimer
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+            <span className="font-mono-num">
+              CSE Deep Analyzer · Synced {syncedDate} · Prices {priceDate}
+            </span>
+            <Link to="/methodology" className="hover:text-[var(--text-primary)] flex items-center gap-1">
+              <BookOpen size={12} /> Methodology, Glossary &amp; Disclaimer
             </Link>
           </div>
         </div>

@@ -158,7 +158,7 @@ export default function ComparePage() {
         )}
       </div>
 
-      <div className="glass-card rounded-2xl p-3.5 flex flex-wrap items-center gap-2">
+      <div className="glass-card rounded-lg p-3.5 flex flex-wrap items-center gap-2">
         {selectedSymbols.map((s) => (
           <span key={s} className="px-2.5 py-1 rounded-full bg-sky-500/20 border border-sky-400/30 text-sky-200 text-xs font-mono flex items-center gap-1.5">
             {s}
@@ -189,7 +189,7 @@ export default function ComparePage() {
       )}
 
       {cols.length > 0 && (
-        <div className="glass-card rounded-2xl overflow-x-auto">
+        <div className="glass-card rounded-lg overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-white/10 text-left">
@@ -237,7 +237,7 @@ export default function ComparePage() {
       )}
 
       {normChartData.length > 1 && (
-        <div className="glass-card rounded-2xl p-4 space-y-3">
+        <div className="glass-card rounded-lg p-4 space-y-3">
           <div className="text-sm font-bold text-white">Normalized Return vs ASPI (%)</div>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -256,7 +256,7 @@ export default function ComparePage() {
         </div>
       )}
 
-      <section className="glass-card rounded-2xl p-4 space-y-3">
+      <section className="glass-card rounded-lg p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-white flex items-center gap-2"><Clock size={15} className="text-sky-400" /> Saved Comparison History</h2>
           <div className="flex items-center gap-2">

@@ -197,7 +197,7 @@ export default function TradingViewChart({
   }, [interval, isDark, mode, tvSymbol]);
 
   return (
-    <section className="glass-card rounded-2xl p-4 space-y-3">
+    <section className="glass-card rounded-lg p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-sm font-bold text-white">TradingView Chart &amp; Technicals</h2>

@@ -117,10 +117,10 @@ export default function CompanyDetailPage() {
     setWatchNotice(`Saved ${decodedSym} to your watchlist.`);
   };
 
-  if (loading) return <div className="glass-card rounded-2xl p-8 text-center text-sm text-slate-400">Loading {decodedSym}...</div>;
+  if (loading) return <div className="glass-card rounded-lg p-8 text-center text-sm text-slate-400">Loading {decodedSym}...</div>;
   if (!company) {
     return (
-      <div className="glass-card rounded-2xl p-8 text-center space-y-3">
+      <div className="glass-card rounded-lg p-8 text-center space-y-3">
         <div className="text-lg font-bold text-white">Company {decodedSym} not found</div>
         <Link to="/recommendations" className="text-xs text-sky-400 hover:underline">Back to Screener</Link>
       </div>
@@ -134,7 +134,7 @@ export default function CompanyDetailPage() {
 
   return (
     <div className="space-y-4">
-      <section className="glass-card rounded-2xl p-5 space-y-4">
+      <section className="glass-card rounded-lg p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
@@ -218,7 +218,7 @@ export default function CompanyDetailPage() {
       {tab === 'overview' && (
         <div className="space-y-4">
           {/* Smart Money & Trade Execution Plan */}
-          <section className="glass-card rounded-2xl p-4 space-y-3">
+          <section className="glass-card rounded-lg p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-white">Smart Money &amp; Trade Execution Plan</h2>
@@ -248,7 +248,7 @@ export default function CompanyDetailPage() {
           </section>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <div className="lg:col-span-2 glass-card rounded-2xl p-4 space-y-4">
+            <div className="lg:col-span-2 glass-card rounded-lg p-4 space-y-4">
               <h2 className="text-sm font-bold text-white">4-Pillar Score Breakdown</h2>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {['valuation', 'quality', 'growth', 'momentum'].map((pk) => {
@@ -291,7 +291,7 @@ export default function CompanyDetailPage() {
               </div>
             </div>
 
-            <div className="glass-card rounded-2xl p-4 space-y-2.5 text-xs font-mono">
+            <div className="glass-card rounded-lg p-4 space-y-2.5 text-xs font-mono">
               <h2 className="text-sm font-sans font-bold text-white">Safety &amp; Macro Context</h2>
               <div className="flex justify-between"><span className="text-slate-400">Safety Tier</span><span className={`px-2 py-0.5 rounded border text-[10px] font-sans ${safetyBadgeClass(score?.safety_tier)}`}>{score?.safety_tier || '—'}</span></div>
               <div className="flex justify-between"><span className="text-slate-400">Confidence</span><span>{score?.confidence || '—'}</span></div>
@@ -307,7 +307,7 @@ export default function CompanyDetailPage() {
 
       {tab === 'radar' && (
         <div className="space-y-4">
-          <div className="glass-card rounded-2xl p-4 space-y-3">
+          <div className="glass-card rounded-lg p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-bold text-white">Trader Radar &amp; Signal Snapshot</h2>
@@ -363,7 +363,7 @@ export default function CompanyDetailPage() {
             )}
           </div>
 
-          <div className="glass-card rounded-2xl p-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] font-mono">
+          <div className="glass-card rounded-lg p-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] font-mono">
             <span className="text-slate-400">Entry: <strong className="text-sky-300">{score?.entry_zone_low != null && score?.entry_zone_high != null ? `${score.entry_zone_low.toFixed(2)}–${score.entry_zone_high.toFixed(2)}` : '—'}</strong></span>
             <span className="text-slate-400">Stop: <strong className="text-rose-400">{fmtNum(score?.stop_loss)}</strong></span>
             <span className="text-slate-400">Target: <strong className="text-emerald-400">{fmtNum(score?.target_price)}</strong></span>
@@ -385,7 +385,7 @@ export default function CompanyDetailPage() {
       )}
 
       {tab === 'financials' && (
-        <div className="glass-card rounded-2xl p-4 space-y-4">
+        <div className="glass-card rounded-lg p-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-1.5">
               {(['Annual', 'Quarterly'] as const).map((pf) => (
@@ -474,7 +474,7 @@ export default function CompanyDetailPage() {
 
       {tab === 'ratios' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="glass-card rounded-2xl p-4 space-y-2 text-xs font-mono">
+          <div className="glass-card rounded-lg p-4 space-y-2 text-xs font-mono">
             <h2 className="text-sm font-sans font-bold text-white mb-2">Key Ratios &amp; Missing Explanations</h2>
             {[
               ['P/E (TTM)', fmtNum(ratio?.pe_ttm, 1), ratio?.pe_reason],
@@ -498,7 +498,7 @@ export default function CompanyDetailPage() {
             ))}
           </div>
 
-          <div className="glass-card rounded-2xl p-4 space-y-3">
+          <div className="glass-card rounded-lg p-4 space-y-3">
             <h2 className="text-sm font-bold text-white">Qualitative Scans &amp; Announcements</h2>
             {scans.map((sc) => (
               <div key={sc.id} className="glass-sub rounded-xl p-3 text-xs space-y-1.5">
