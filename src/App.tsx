@@ -1,25 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Activity,
   Award,
   BookOpen,
   Briefcase,
   Building2,
+  Check,
   ChevronLeft,
   Cloud,
   Cpu,
   Database,
   Download,
+  Droplets,
   Layers,
   LayoutDashboard,
+  Monitor,
   Moon,
+  Palette,
   RefreshCw,
-  Sparkles,
+  Search,
   Sun,
   Tags,
 } from 'lucide-react';
 import BacktestPage from './components/BacktestPage.js';
 import CloudSyncModal, { type SyncStatusResponse } from './components/CloudSyncModal.js';
+import CommandPalette from './components/CommandPalette.js';
 import FloatingScrollButtons from './components/FloatingScrollButtons.js';
 import CompanyExplorer from './components/CompanyExplorer.js';
 import Dashboard from './components/Dashboard.js';
@@ -32,7 +38,7 @@ import RecommendationsPage from './components/RecommendationsPage.js';
 import ReportDownloaderPage from './components/ReportDownloaderPage.js';
 import SystemPage from './components/SystemPage.js';
 import { getThemeTokens } from './theme.js';
-import { useTheme } from './lib/theme.js';
+import { useAppearance, type ColorMode } from './lib/appearance.js';
 import { cn } from './lib/utils.js';
 
 type NavTab =
@@ -58,7 +64,6 @@ interface NavEntry {
 
 const NAV_STATE_KEY = 'cse_nav_state';
 const NAV_HISTORY_KEY = 'cse_nav_history';
-const LIQUID_GLASS_KEY = 'cse_liquid_glass';
 const VALID_TABS = new Set<NavTab>([
   'dashboard',
   'explorer',
@@ -145,7 +150,30 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState<SyncStatusResponse | null>(null);
   const [quickSyncing, setQuickSyncing] = useState(false);
   const [syncToast, setSyncToast] = useState<string | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [appearancePos, setAppearancePos] = useState<{ top: number; right: number }>({
+    top: 52,
+    right: 16,
+  });
+
   const mainScrollRef = useRef<HTMLElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const appearanceRef = useRef<HTMLDivElement>(null);
+  const appearancePopoverRef = useRef<HTMLDivElement>(null);
+
+  const {
+    uiTheme,
+    setUiTheme,
+    colorMode,
+    setColorMode,
+    resolvedColorMode,
+    toggleColorMode,
+    liquidGlass,
+    toggleLiquidGlass,
+  } = useAppearance();
+  const isDark = resolvedColorMode === 'dark';
+  const t = getThemeTokens(isDark);
 
   const fetchSyncStatus = useCallback(async () => {
     try {
@@ -200,11 +228,32 @@ export default function App() {
     const timer = window.setInterval(() => void fetchSyncStatus(), 30_000);
     const onDirty = () => void fetchSyncStatus();
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.key.toLowerCase() !== 's') return;
       const tag = (document.activeElement?.tagName || '').toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-      e.preventDefault();
-      setSyncModalOpen(true);
+      const isEditable =
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        (document.activeElement as HTMLElement | null)?.isContentEditable;
+
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 's') {
+        if (isEditable) return;
+        e.preventDefault();
+        setSyncModalOpen(true);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setAppearanceOpen(false);
+        setPaletteOpen((prev) => !prev);
+        return;
+      }
+
+      if (e.key === '/' && !isEditable && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setAppearanceOpen(false);
+        setPaletteOpen(true);
+      }
     };
     window.addEventListener('cse:sync-dirty', onDirty);
     window.addEventListener('keydown', onKeyDown);
@@ -214,25 +263,64 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [fetchSyncStatus]);
-  const [isGlassTheme, setIsGlassTheme] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(LIQUID_GLASS_KEY) !== 'false';
-    } catch {
-      return true;
-    }
-  });
-  const [theme, toggleTheme] = useTheme();
-  const isDark = theme === 'dark';
-  const t = getThemeTokens(isDark);
+
+  // Zero-rerender scroll listener on inner <main> to toggle `.header-scrolled`
+  useEffect(() => {
+    const el = mainScrollRef.current;
+    if (!el) return;
+    let rafId = 0;
+    const updateScrolled = () => {
+      rafId = 0;
+      const scrolled = el.scrollTop > 8;
+      headerRef.current?.classList.toggle('header-scrolled', scrolled);
+    };
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(updateScrolled);
+    };
+    updateScrolled();
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
+
+  // Position and dismiss portal Appearance popover
+  const updateAppearancePos = useCallback(() => {
+    const rect = appearanceRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setAppearancePos({
+      top: Math.round(rect.bottom + 8),
+      right: Math.max(12, Math.round(window.innerWidth - rect.right)),
+    });
+  }, []);
 
   useEffect(() => {
-    document.documentElement.classList.toggle('liquid-glass', isGlassTheme);
-    try {
-      window.localStorage.setItem(LIQUID_GLASS_KEY, String(isGlassTheme));
-    } catch {
-      return;
-    }
-  }, [isGlassTheme]);
+    if (!appearanceOpen) return;
+    updateAppearancePos();
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        appearanceRef.current?.contains(target) ||
+        appearancePopoverRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setAppearanceOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAppearanceOpen(false);
+    };
+    window.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', updateAppearancePos);
+    return () => {
+      window.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', updateAppearancePos);
+    };
+  }, [appearanceOpen, updateAppearancePos]);
 
   useEffect(() => {
     try {
@@ -294,12 +382,15 @@ export default function App() {
       }
       setActiveTab(next.tab);
     },
-    [activeTab, explorerTarget.symbol, explorerTarget.tab]
+    [activeTab, explorerTarget.symbol, explorerTarget.tab],
   );
 
-  const openExplorer = (symbol?: string, tab: ExplorerTab = 'overview') => {
-    navigateTo({ tab: 'explorer', symbol, explorerTab: tab });
-  };
+  const openExplorer = useCallback(
+    (symbol?: string, tab: ExplorerTab = 'overview') => {
+      navigateTo({ tab: 'explorer', symbol, explorerTab: tab });
+    },
+    [navigateTo],
+  );
 
   const goBack = useCallback(() => {
     setNavHistory((prev) => {
@@ -350,24 +441,28 @@ export default function App() {
     ? `Back to ${prevTabLabel}${prevEntry.symbol ? ` (${prevEntry.symbol})` : ''} · Alt+Left`
     : 'No previous page';
 
-  const toolbarBtnClass = isGlassTheme
-    ? isDark
-      ? 'bg-white/[0.08] hover:bg-white/[0.14] active:bg-white/[0.09] backdrop-blur-2xl backdrop-saturate-[185%] border border-white/20 hover:border-white/30 text-slate-100 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.35),0_8px_24px_-6px_rgba(0,0,0,0.55)]'
-      : 'bg-white/75 hover:bg-white/90 active:bg-white/80 backdrop-blur-2xl backdrop-saturate-[185%] border border-white/80 hover:border-slate-300 text-slate-800 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.9),0_8px_20px_-6px_rgba(15,23,42,0.16)]'
-    : isDark
-      ? 'bg-slate-800/90 hover:bg-slate-700 active:bg-slate-800 border border-slate-700 text-slate-200'
-      : 'bg-white hover:bg-slate-100 active:bg-slate-50 border border-slate-300 text-slate-700';
+  const toolbarBtnBase =
+    'inline-flex items-center justify-center h-8 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-inset)] transition-colors shrink-0';
+
+  const hasCustomAppearance = uiTheme !== 'pro' || liquidGlass;
+
+  const colorModeOptions: Array<{
+    value: ColorMode;
+    label: string;
+    icon: typeof Monitor;
+  }> = [
+    { value: 'system', label: 'System', icon: Monitor },
+    { value: 'light', label: 'Light', icon: Sun },
+    { value: 'dark', label: 'Dark', icon: Moon },
+  ];
 
   return (
-    <div className={`h-screen overflow-hidden font-sans flex flex-col ${t.pageBg}`}>
+    <div className="h-screen overflow-hidden font-sans flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <nav
-        className={`glass-header border-b backdrop-blur px-4 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 shrink-0 ${
-          isDark
-            ? 'bg-[#0B0F19]/95 border-slate-800/80 text-slate-100'
-            : 'bg-white/95 border-slate-200 text-slate-900 shadow-sm'
-        }`}
+        ref={headerRef}
+        className="glass-header px-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-0 shrink-0 z-30"
       >
-        <div className="order-1 flex items-center gap-2 shrink-0">
+        <div className="order-1 h-12 flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={goBack}
@@ -375,15 +470,12 @@ export default function App() {
             aria-label={prevTooltip}
             title={prevTooltip}
             className={cn(
-              'relative inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-medium transition-all duration-200 ease-out active:scale-[0.96]',
-              toolbarBtnClass,
-              !prevEntry && 'opacity-40 pointer-events-none'
+              toolbarBtnBase,
+              'px-2.5 gap-1 text-xs font-medium',
+              !prevEntry && 'opacity-40 cursor-not-allowed hover:bg-[var(--bg-surface)] hover:text-[var(--text-secondary)]',
             )}
           >
-            {isGlassTheme && (
-              <span className="pointer-events-none absolute inset-x-2.5 top-0 h-px bg-gradient-to-r from-transparent via-white/45 to-transparent rounded-full" />
-            )}
-            <ChevronLeft size={14} className="-ml-0.5" />
+            <ChevronLeft size={14} strokeWidth={1.8} className="-ml-0.5" />
             <span>Back</span>
           </button>
           <button
@@ -391,70 +483,80 @@ export default function App() {
             onClick={handleRefresh}
             aria-label="Refresh current view (Alt+R)"
             title="Refresh current view (Alt+R)"
-            className={cn(
-              'group relative inline-flex items-center justify-center rounded-full p-2 transition-all duration-200 ease-out active:scale-[0.95]',
-              toolbarBtnClass
-            )}
+            className={cn(toolbarBtnBase, 'group w-8')}
           >
-            {isGlassTheme && (
-              <span className="pointer-events-none absolute inset-x-2 top-0 h-px bg-gradient-to-r from-transparent via-white/45 to-transparent rounded-full" />
-            )}
             <RefreshCw
               size={13}
+              strokeWidth={1.75}
               className={cn(
                 'transition-transform duration-300',
-                isRefreshing ? 'animate-spin' : 'group-hover:rotate-45'
+                isRefreshing ? 'animate-spin' : 'group-hover:rotate-45',
               )}
             />
           </button>
-          <div className="p-1.5 rounded-lg bg-blue-600 text-white ml-0.5">
-            <LayoutDashboard size={16} />
+          <div className="brand-icon w-7 h-7 flex items-center justify-center ml-0.5 shrink-0">
+            <LayoutDashboard size={15} strokeWidth={1.8} />
           </div>
-          <h1 className="text-sm font-bold tracking-tight uppercase whitespace-nowrap">
+          <h1 className="text-[13px] font-semibold tracking-tight whitespace-nowrap text-[var(--text-primary)]">
             CSE Deep Analyzer
           </h1>
         </div>
 
-        <div className="order-2 2xl:order-3 ml-auto shrink-0 flex items-center gap-2">
+        <div className="order-2 2xl:order-3 h-12 ml-auto shrink-0 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setAppearanceOpen(false);
+              setPaletteOpen(true);
+            }}
+            title="Search tickers, tabs, or commands (Ctrl+K or /)"
+            className={cn(toolbarBtnBase, 'px-2.5 gap-2 text-xs font-medium')}
+          >
+            <Search size={13} strokeWidth={1.75} />
+            <span className="hidden sm:inline text-[var(--text-muted)]">Search...</span>
+            <kbd className="hidden md:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono rounded-[var(--radius-chip)] border border-[var(--border-default)] bg-[var(--bg-inset)] text-[var(--text-muted)]">
+              Ctrl K
+            </kbd>
+          </button>
+
           {syncStatus && syncStatus.total_pending > 0 && (
             <button
               type="button"
               onClick={handleHeaderQuickSync}
               disabled={quickSyncing || !syncStatus.configured}
               title="1-click sync all pending verified rows to Supabase"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[var(--radius-control)] text-[11px] font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors disabled:opacity-50 shrink-0"
             >
               <RefreshCw size={11} className={quickSyncing ? 'animate-spin' : ''} />
               <span className="whitespace-nowrap">{quickSyncing ? 'Syncing...' : 'Quick Sync'}</span>
             </button>
           )}
+
           <button
             type="button"
             onClick={() => setSyncModalOpen(true)}
             title="Open Cloud Sync (Ctrl+Shift+S)"
             className={cn(
-              'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-semibold border transition-all duration-200',
+              'inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[var(--radius-control)] text-[11px] font-medium border transition-colors shrink-0',
               syncStatus && syncStatus.total_failed > 0
-                ? 'bg-rose-500/15 border-rose-500/40 text-rose-400 hover:bg-rose-500/25'
+                ? 'bg-rose-500/12 border-rose-500/35 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20'
                 : syncStatus && syncStatus.total_pending > 0
-                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-400 hover:bg-amber-500/25'
-                  : isDark
-                    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25'
-                    : 'bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100'
+                  ? 'bg-amber-500/12 border-amber-500/35 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20'
+                  : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/18',
             )}
           >
             <span
               className={cn(
-                'w-1.5 h-1.5 rounded-full',
+                'w-1.5 h-1.5 rounded-full shrink-0',
                 syncStatus && syncStatus.total_failed > 0
-                  ? 'bg-rose-400 animate-pulse'
+                  ? 'bg-rose-500 animate-pulse'
                   : syncStatus && syncStatus.total_pending > 0
-                    ? 'bg-amber-400 animate-pulse'
-                    : 'bg-emerald-400'
+                    ? 'bg-amber-500 animate-pulse'
+                    : 'bg-emerald-500',
               )}
             />
-            <Cloud size={12} />
-            <span className="whitespace-nowrap">
+            <Cloud size={12} strokeWidth={1.75} />
+            <span className="whitespace-nowrap tabular-nums">
               {syncStatus && syncStatus.total_failed > 0
                 ? `Sync Failed (${syncStatus.total_failed})`
                 : syncStatus && syncStatus.total_pending > 0
@@ -462,63 +564,211 @@ export default function App() {
                   : 'Cloud Synced'}
             </span>
           </button>
+
+          <div ref={appearanceRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (!appearanceOpen) updateAppearancePos();
+                setAppearanceOpen((prev) => !prev);
+              }}
+              aria-expanded={appearanceOpen}
+              aria-label="Appearance settings"
+              title="Appearance: Theme style, color mode & Liquid Glass"
+              className={cn(
+                toolbarBtnBase,
+                'w-8 relative',
+                appearanceOpen && 'bg-[var(--bg-inset)] text-[var(--text-primary)] border-[var(--border-strong)]',
+              )}
+            >
+              <Palette size={14} strokeWidth={1.7} />
+              {hasCustomAppearance && (
+                <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
+              )}
+            </button>
+          </div>
+
           <button
             type="button"
-            onClick={() => setIsGlassTheme((prev) => !prev)}
-            aria-pressed={isGlassTheme}
-            title={isGlassTheme ? 'Disable Apple Liquid Glass UI' : 'Enable Apple Liquid Glass UI'}
-            className={cn(
-              'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-semibold transition-all duration-200',
-              isGlassTheme
-                ? isDark
-                  ? 'bg-sky-500/20 border border-sky-400/40 text-sky-200 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.28)] hover:bg-sky-500/30'
-                  : 'bg-sky-500/15 border border-sky-500/35 text-sky-700 hover:bg-sky-500/25'
-                : isDark
-                  ? 'bg-slate-800 border border-slate-700 text-slate-400 hover:bg-slate-700 hover:text-slate-200'
-                  : 'bg-slate-100 border border-slate-200 text-slate-600 hover:bg-slate-200'
-            )}
-          >
-            <Sparkles size={13} className={isGlassTheme ? 'text-sky-400' : ''} />
-            <span>{isGlassTheme ? 'Glass: On' : 'Glass'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={toggleTheme}
+            onClick={toggleColorMode}
             aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-            className={`p-1.5 rounded-lg border transition-colors ${
-              isDark
-                ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-                : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
-            }`}
+            title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            className={cn(toolbarBtnBase, 'w-8')}
           >
-            {isDark ? <Sun size={15} /> : <Moon size={15} />}
+            {isDark ? <Sun size={14} strokeWidth={1.7} /> : <Moon size={14} strokeWidth={1.7} />}
           </button>
         </div>
 
-        <div className="order-3 2xl:order-2 w-full 2xl:w-auto 2xl:flex-1 flex flex-wrap 2xl:flex-nowrap items-center 2xl:justify-center gap-1 min-w-0 text-xs font-semibold uppercase tracking-wide">
+        <div className="order-3 2xl:order-2 w-full 2xl:w-auto 2xl:flex-1 flex flex-wrap 2xl:flex-nowrap items-center 2xl:justify-center gap-0.5 min-w-0">
           {navItems.map((item) => {
             const Icon = item.icon;
+            const isActive = activeTab === item.id;
             return (
               <button
                 key={item.id}
-                onClick={() => navigateTo({ tab: item.id, symbol: item.id === 'explorer' ? explorerTarget.symbol : undefined, explorerTab: item.id === 'explorer' ? explorerTarget.tab : undefined })}
+                type="button"
+                onClick={() =>
+                  navigateTo({
+                    tab: item.id,
+                    symbol: item.id === 'explorer' ? explorerTarget.symbol : undefined,
+                    explorerTab: item.id === 'explorer' ? explorerTarget.tab : undefined,
+                  })
+                }
                 className={cn(
-                  'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-colors shrink-0 whitespace-nowrap',
-                  activeTab === item.id
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : isDark
-                      ? 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  'relative h-10 2xl:h-12 flex items-center gap-1.5 px-2.5 text-[12px] font-medium transition-colors shrink-0 whitespace-nowrap',
+                  isActive
+                    ? 'text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
                 )}
               >
-                <Icon size={13} />
+                <Icon
+                  size={13}
+                  strokeWidth={1.7}
+                  className={cn(isActive ? 'text-[var(--accent)]' : 'opacity-75')}
+                />
                 <span>{item.label}</span>
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'pointer-events-none absolute inset-x-2 bottom-0 h-[2px] rounded-t-full transition-opacity duration-150',
+                    isActive ? 'bg-[var(--accent)] opacity-100' : 'opacity-0',
+                  )}
+                />
               </button>
             );
           })}
         </div>
       </nav>
+
+      {appearanceOpen &&
+        createPortal(
+          <div
+            ref={appearancePopoverRef}
+            style={{ top: appearancePos.top, right: appearancePos.right }}
+            className="glass-popover fixed z-50 w-[290px] p-3.5 space-y-3.5"
+          >
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Theme Style
+                </span>
+                <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                  {uiTheme === 'pro' ? 'Studio' : 'Classic'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setUiTheme('pro')}
+                  className={cn(
+                    'text-left p-2.5 rounded-[var(--radius-tile)] border transition-colors',
+                    uiTheme === 'pro'
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                      : 'border-[var(--border-default)] bg-[var(--bg-surface)] hover:bg-[var(--bg-inset)]',
+                  )}
+                >
+                  <div className="flex items-center justify-between mb-1.5">
+                    <div className="flex items-center gap-1">
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#007AFF] dark:bg-[#0A84FF]" />
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#F2F2F7] dark:bg-[#14161B] border border-black/15 dark:border-white/15" />
+                    </div>
+                    {uiTheme === 'pro' && <Check size={12} className="text-[var(--accent)]" />}
+                  </div>
+                  <div className="text-xs font-semibold text-[var(--text-primary)]">Studio</div>
+                  <div className="text-[10px] text-[var(--text-muted)]">Squircle · Default</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUiTheme('classic')}
+                  className={cn(
+                    'text-left p-2.5 rounded-[var(--radius-tile)] border transition-colors',
+                    uiTheme === 'classic'
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                      : 'border-[var(--border-default)] bg-[var(--bg-surface)] hover:bg-[var(--bg-inset)]',
+                  )}
+                >
+                  <div className="flex items-center justify-between mb-1.5">
+                    <div className="flex items-center gap-1">
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#2563EB] dark:bg-[#3B82F6]" />
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#F8FAFC] dark:bg-[#0F172A] border border-black/15 dark:border-white/15" />
+                    </div>
+                    {uiTheme === 'classic' && <Check size={12} className="text-[var(--accent)]" />}
+                  </div>
+                  <div className="text-xs font-semibold text-[var(--text-primary)]">Classic</div>
+                  <div className="text-[10px] text-[var(--text-muted)]">Original palette</div>
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Color Mode
+              </span>
+              <div className="segmented-track grid grid-cols-3 gap-0.5">
+                {colorModeOptions.map((opt) => {
+                  const Icon = opt.icon;
+                  const active = colorMode === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setColorMode(opt.value)}
+                      className={cn(
+                        'flex items-center justify-center gap-1 py-1.5 px-2 text-[11px] font-medium transition-colors',
+                        active
+                          ? 'segmented-thumb-active text-[var(--text-primary)]'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                      )}
+                    >
+                      <Icon size={12} />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-1 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Droplets
+                  size={14}
+                  className={cn(liquidGlass ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]')}
+                />
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-[var(--text-primary)]">Liquid Glass</div>
+                  <div className="text-[10px] text-[var(--text-muted)]">Opt-in translucent surfaces</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={liquidGlass}
+                onClick={toggleLiquidGlass}
+                className={cn(
+                  'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors',
+                  liquidGlass
+                    ? 'bg-[var(--accent)] border-transparent'
+                    : 'bg-[var(--bg-inset)] border-[var(--border-default)]',
+                )}
+              >
+                <span
+                  className={cn(
+                    'pointer-events-none inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform',
+                    liquidGlass ? 'translate-x-[18px]' : 'translate-x-[3px]',
+                  )}
+                />
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onNavigateTab={(tab) => navigateTo({ tab })}
+        onSelectSymbol={(sym) => openExplorer(sym, 'overview')}
+      />
 
       <CloudSyncModal
         open={syncModalOpen}
@@ -528,12 +778,12 @@ export default function App() {
       />
 
       {syncToast && (
-        <div className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg border border-slate-700 bg-slate-900/95 text-slate-100 text-xs font-semibold shadow-xl">
+        <div className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] text-xs font-semibold shadow-xl">
           {syncToast}
         </div>
       )}
 
-      <main ref={mainScrollRef} className={`flex-1 overflow-y-auto min-w-0 app-scroll ${t.pageBg}`}>
+      <main ref={mainScrollRef} className="flex-1 overflow-y-auto min-w-0 app-scroll bg-[var(--bg-canvas)]">
         <div className="max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-4 space-y-5 min-h-full flex flex-col">
           <div className="flex-1 space-y-5 min-w-0">
             {activeTab === 'dashboard' && (

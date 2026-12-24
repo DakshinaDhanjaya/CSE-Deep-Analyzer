@@ -34,17 +34,17 @@ export function getThemeTokens(isDark: boolean): ThemeTokens {
       ? 'glass-page-bg bg-[#0B0F19] text-slate-100'
       : 'glass-page-bg bg-slate-50 text-slate-900',
     card: isDark
-      ? 'glass-surface bg-slate-900/80 border border-slate-700/70 rounded-xl'
-      : 'glass-surface bg-white border border-slate-200 rounded-xl shadow-sm',
+      ? 'glass-surface text-slate-100'
+      : 'glass-surface text-slate-900',
     subCard: isDark
-      ? 'glass-subsurface bg-slate-950/60 border border-slate-800/80 rounded-lg'
-      : 'glass-subsurface bg-slate-50 border border-slate-200/80 rounded-lg',
+      ? 'glass-subsurface text-slate-100'
+      : 'glass-subsurface text-slate-900',
     cardHeader: isDark
-      ? 'glass-subsurface bg-slate-950/60 border-b border-slate-800/80'
-      : 'glass-subsurface bg-slate-50/90 border-b border-slate-200',
+      ? 'glass-subsurface border-b border-[var(--border-subtle)]'
+      : 'glass-subsurface border-b border-[var(--border-subtle)]',
     input: isDark
-      ? 'glass-input bg-slate-950/80 border border-slate-700 text-slate-100 placeholder-slate-500 rounded-lg focus:border-blue-500 focus:outline-none'
-      : 'glass-input bg-white border border-slate-300 text-slate-900 placeholder-slate-400 rounded-lg focus:border-blue-500 focus:outline-none',
+      ? 'glass-input text-slate-100 placeholder-slate-500 focus:outline-none'
+      : 'glass-input text-slate-900 placeholder-slate-400 focus:outline-none',
     microLabel: isDark
       ? 'text-[11px] font-semibold uppercase tracking-wider text-slate-400'
       : 'text-[11px] font-semibold uppercase tracking-wider text-slate-500',
@@ -54,7 +54,7 @@ export function getThemeTokens(isDark: boolean): ThemeTokens {
     textSecondary: isDark ? 'text-slate-300' : 'text-slate-600',
     textHeading: isDark ? 'text-slate-200' : 'text-slate-800',
     textMuted: isDark ? 'text-slate-400' : 'text-slate-500',
-    primaryBtn: 'bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg transition-colors',
+    primaryBtn: 'btn-primary font-semibold',
     aiBtn: 'bg-purple-600 hover:bg-purple-500 text-white font-semibold rounded-lg transition-colors',
     secondaryBtn: isDark
       ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg transition-colors'

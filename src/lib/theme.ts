@@ -43,6 +43,11 @@ export function useTheme(): [ThemeMode, () => void] {
   const toggle = () => {
     const next: ThemeMode = theme === 'dark' ? 'light' : 'dark';
     applyTheme(next);
+    try {
+      localStorage.setItem('cse-color-mode', next);
+    } catch {
+      // ignore
+    }
     setTheme(next);
   };
 

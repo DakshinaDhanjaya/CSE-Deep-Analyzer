@@ -26,32 +26,40 @@ export default function FloatingScrollButtons({ scrollContainerRef }: FloatingSc
       };
     };
 
+    let rafId = 0;
     const update = () => {
+      rafId = 0;
       const { scrollTop, scrollHeight, clientHeight } = getMetrics();
       const canScroll = scrollHeight > clientHeight + 80;
-      setShowUp(canScroll && scrollTop > 300);
-      setShowDown(canScroll && scrollTop + clientHeight < scrollHeight - 160);
+      const nextUp = canScroll && scrollTop > 300;
+      const nextDown = canScroll && scrollTop + clientHeight < scrollHeight - 160;
+      setShowUp((prev) => (prev === nextUp ? prev : nextUp));
+      setShowDown((prev) => (prev === nextDown ? prev : nextDown));
+    };
+    const onScrollOrResize = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(update);
     };
 
     update();
     const target: EventTarget = scrollContainerRef?.current ?? window;
-    target.addEventListener('scroll', update, { passive: true });
-    window.addEventListener('resize', update, { passive: true });
+    target.addEventListener('scroll', onScrollOrResize, { passive: true });
+    window.addEventListener('resize', onScrollOrResize, { passive: true });
 
     let ro: ResizeObserver | null = null;
     const el = scrollContainerRef?.current;
     if (el && typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(update);
+      ro = new ResizeObserver(onScrollOrResize);
       ro.observe(el);
       if (el.firstElementChild) ro.observe(el.firstElementChild);
     }
 
-    const interval = window.setInterval(update, 1000);
+    const interval = window.setInterval(update, 1500);
     return () => {
-      target.removeEventListener('scroll', update);
-      window.removeEventListener('resize', update);
+      target.removeEventListener('scroll', onScrollOrResize);
+      window.removeEventListener('resize', onScrollOrResize);
       ro?.disconnect();
       window.clearInterval(interval);
+      if (rafId) window.cancelAnimationFrame(rafId);
     };
   }, [scrollContainerRef]);
 
@@ -73,10 +81,10 @@ export default function FloatingScrollButtons({ scrollContainerRef }: FloatingSc
   };
 
   const btnCls =
-    'pointer-events-auto glass-fab w-9 h-9 rounded-full flex items-center justify-center transition-all duration-150 active:scale-95';
+    'pointer-events-auto glass-fab w-9 h-9 flex items-center justify-center transition-colors duration-150';
 
   return (
-    <div className="fixed bottom-5 right-5 z-40 flex flex-col gap-2 pointer-events-none">
+    <div className="fixed bottom-5 right-5 z-30 flex flex-col gap-2 pointer-events-none">
       {showUp && (
         <button
           type="button"
