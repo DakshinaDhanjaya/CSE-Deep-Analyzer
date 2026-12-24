@@ -9,7 +9,7 @@ import {
   fetchScreenerData,
   fetchSyncMetadata,
 } from '../lib/data.ts';
-import { fmtColomboDate, fmtNum, fmtSigned, qualRiskBadgeClass, ratingBadgeClass } from '../lib/format.ts';
+import { fmtColomboDate, fmtNum, fmtSigned, parseQualitativeItems, qualRiskBadgeClass, ratingBadgeClass } from '../lib/format.ts';
 
 const RATING_ORDER = ['Strong Buy', 'Buy', 'Hold', 'Sell', 'Strong Sell', 'Insufficient data'] as const;
 const RATING_BAR_COLORS: Record<string, string> = {
@@ -274,14 +274,16 @@ export default function HomePage() {
               <p className="text-[11px] text-[var(--text-secondary)] leading-snug line-clamp-2">
                 {macro.summary}
               </p>
-              {(macro.catalysts_json || []).length > 0 && (
+              {parseQualitativeItems(macro.catalysts_json).length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
-                  {macro.catalysts_json.slice(0, 4).map((c, i) => (
+                  {parseQualitativeItems(macro.catalysts_json).slice(0, 4).map((c, i) => (
                     <span
                       key={i}
+                      title={c.quote}
                       className="px-2 py-0.5 rounded-[var(--radius-chip)] border text-[10px] bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-500/10 dark:border-emerald-500/25 dark:text-emerald-300"
                     >
-                      {c}
+                      {c.summary}
+                      {c.page != null ? ` (p. ${c.page})` : ''}
                     </span>
                   ))}
                 </div>

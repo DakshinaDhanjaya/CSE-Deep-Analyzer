@@ -189,6 +189,70 @@ export function getEmaAlignmentLabel(
   return 'Mixed';
 }
 
+export interface QualitativeItem {
+  summary: string;
+  quote?: string;
+  page?: number | string;
+}
+
+export function parseQualitativeItems(raw: unknown): QualitativeItem[] {
+  if (!raw) return [];
+  let arr: unknown[] = [];
+  if (Array.isArray(raw)) {
+    arr = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        arr = Array.isArray(parsed) ? parsed : [parsed];
+      } catch {
+        return [{ summary: trimmed }];
+      }
+    } else {
+      return [{ summary: trimmed }];
+    }
+  } else if (typeof raw === 'object') {
+    arr = [raw];
+  } else {
+    return [{ summary: String(raw) }];
+  }
+
+  const out: QualitativeItem[] = [];
+  for (const entry of arr) {
+    if (entry === null || entry === undefined) continue;
+    if (typeof entry === 'string') {
+      const s = entry.trim();
+      if (!s) continue;
+      if (s.startsWith('{') || s.startsWith('[')) {
+        out.push(...parseQualitativeItems(s));
+      } else {
+        out.push({ summary: s });
+      }
+    } else if (typeof entry === 'object') {
+      const obj = entry as Record<string, unknown>;
+      const rawSummary = obj.summary ?? obj.title ?? obj.label ?? obj.text ?? obj.description ?? obj.quote ?? '';
+      const rawQuote = obj.quote && obj.quote !== rawSummary ? String(obj.quote).trim() : undefined;
+      const summary = String(rawSummary).trim() || rawQuote || '';
+      if (!summary) continue;
+      const pageVal = obj.page ?? obj.page_number;
+      const page = pageVal !== null && pageVal !== undefined && String(pageVal).trim() !== '' ? (pageVal as number | string) : undefined;
+      out.push({ summary, quote: rawQuote, page });
+    } else {
+      out.push({ summary: String(entry) });
+    }
+  }
+  return out;
+}
+
+export function humanizeSnakeCase(raw: string | null | undefined): string {
+  if (!raw) return '';
+  const cleaned = String(raw).trim().replace(/_/g, ' ').replace(/\s+/g, ' ');
+  if (!cleaned) return '';
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
 export function downloadCsv(filename: string, rows: Record<string, unknown>[]) {
   if (!rows.length) return;
   const cols = Object.keys(rows[0]);

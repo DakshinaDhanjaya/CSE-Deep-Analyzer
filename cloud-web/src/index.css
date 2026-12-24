@@ -230,7 +230,6 @@ html.dark .mobile-dock {
 }
 
 .glass-popover {
-  position: relative;
   background-color: var(--bg-overlay);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-panel);

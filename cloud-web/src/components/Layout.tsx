@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
@@ -75,7 +76,41 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuPopoverRef = useRef<HTMLDivElement>(null);
   const appearanceRef = useRef<HTMLDivElement>(null);
+  const appearancePopoverRef = useRef<HTMLDivElement>(null);
+  const [appearancePos, setAppearancePos] = useState<{ top: number; right: number } | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
+
+  const toggleAppearance = () => {
+    setMenuOpen(false);
+    setAppearanceOpen((prev) => {
+      const next = !prev;
+      if (next && appearanceRef.current) {
+        const rect = appearanceRef.current.getBoundingClientRect();
+        setAppearancePos({
+          top: rect.bottom + 8,
+          right: Math.max(12, window.innerWidth - rect.right),
+        });
+      }
+      return next;
+    });
+  };
+
+  const toggleMenu = () => {
+    setAppearanceOpen(false);
+    setMenuOpen((prev) => {
+      const next = !prev;
+      if (next && menuRef.current) {
+        const rect = menuRef.current.getBoundingClientRect();
+        setMenuPos({
+          top: rect.bottom + 8,
+          right: Math.max(12, window.innerWidth - rect.right),
+        });
+      }
+      return next;
+    });
+  };
 
   const isDark = resolvedColorMode === 'dark';
   const hasCustomAppearance = uiTheme !== 'pro' || liquidGlass;
@@ -148,15 +183,34 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const onDoc = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+      const node = e.target as Node;
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(node) &&
+        !(menuPopoverRef.current && menuPopoverRef.current.contains(node))
+      ) {
         setMenuOpen(false);
       }
-      if (appearanceRef.current && !appearanceRef.current.contains(e.target as Node)) {
+      if (
+        appearanceRef.current &&
+        !appearanceRef.current.contains(node) &&
+        !(appearancePopoverRef.current && appearancePopoverRef.current.contains(node))
+      ) {
         setAppearanceOpen(false);
       }
     };
+    const onScrollOrResize = () => {
+      setAppearanceOpen(false);
+      setMenuOpen(false);
+    };
     document.addEventListener('mousedown', onDoc);
-    return () => document.removeEventListener('mousedown', onDoc);
+    window.addEventListener('scroll', onScrollOrResize, { passive: true });
+    window.addEventListener('resize', onScrollOrResize);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      window.removeEventListener('scroll', onScrollOrResize);
+      window.removeEventListener('resize', onScrollOrResize);
+    };
   }, []);
 
   const syncedDate = syncMeta?.synced_at ? fmtColomboDate(syncMeta.synced_at) : '—';
@@ -216,6 +270,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             ))}
             <NavLink
               to="/methodology"
+              title="Methodology & Glossary"
               className={({ isActive }) =>
                 `hidden xl:inline-flex shrink-0 h-full items-center px-2.5 text-xs font-medium whitespace-nowrap border-b-2 transition-colors ${
                   isActive
@@ -224,7 +279,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 }`
               }
             >
-              Methodology &amp; Glossary
+              Methodology
             </NavLink>
           </nav>
 
@@ -232,7 +287,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
-            className="h-8 flex-1 min-w-0 max-w-[220px] xl:max-w-[260px] ml-auto glass-input px-2.5 text-xs inline-flex items-center justify-between gap-2 text-[var(--text-muted)] hover:text-[var(--text-secondary)] cursor-pointer"
+            className="h-8 flex-1 min-w-0 sm:min-w-[152px] xl:min-w-[184px] sm:shrink-0 max-w-[220px] xl:max-w-[260px] ml-auto glass-input px-2.5 text-xs inline-flex items-center justify-between gap-2 text-[var(--text-muted)] hover:text-[var(--text-secondary)] cursor-pointer"
             aria-label="Open Spotlight Search (Ctrl+K)"
           >
             <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
@@ -248,7 +303,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           <div ref={appearanceRef} className="hidden sm:block relative shrink-0">
             <button
               type="button"
-              onClick={() => setAppearanceOpen((v) => !v)}
+              onClick={toggleAppearance}
               aria-expanded={appearanceOpen}
               aria-haspopup="menu"
               aria-label="Appearance settings"
@@ -265,106 +320,113 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               )}
             </button>
 
-            {appearanceOpen && (
-              <div className="fixed sm:absolute right-3 sm:right-0 top-[52px] sm:top-full sm:mt-1.5 w-72 glass-popover p-3 z-50 space-y-3 text-xs">
-                {/* Section 1: Theme Style */}
-                <div className="space-y-1.5">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Theme Style
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setUiTheme('pro')}
-                      className={`p-2 rounded-[var(--radius-tile)] border text-left transition-colors space-y-1.5 ${
-                        uiTheme === 'pro'
-                          ? 'border-[var(--accent)] bg-[var(--accent)]/8'
-                          : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)]'
-                      }`}
-                    >
-                      <div className="h-4 rounded-[var(--radius-chip)] overflow-hidden flex border border-black/10 dark:border-white/10">
-                        <span className="flex-1 bg-[#F2F2F7] dark:bg-[#06070A]" />
-                        <span className="flex-1 bg-[#FFFFFF] dark:bg-[#14161B]" />
-                        <span className="w-3 bg-[#007AFF] dark:bg-[#0A84FF]" />
-                      </div>
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-semibold text-[11px] text-[var(--text-primary)]">Apple Pro</span>
-                        {uiTheme === 'pro' && <Check size={12} className="text-[var(--accent-text)] shrink-0" />}
-                      </div>
-                      <div className="text-[9.5px] leading-tight text-[var(--text-muted)]">Squircle &amp; clean hierarchy</div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setUiTheme('classic')}
-                      className={`p-2 rounded-[var(--radius-tile)] border text-left transition-colors space-y-1.5 ${
-                        uiTheme === 'classic'
-                          ? 'border-[var(--accent)] bg-[var(--accent)]/8'
-                          : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)]'
-                      }`}
-                    >
-                      <div className="h-4 rounded-[var(--radius-chip)] overflow-hidden flex border border-black/10 dark:border-white/10">
-                        <span className="flex-1 bg-[#f8fafc] dark:bg-[#0b0f19]" />
-                        <span className="flex-1 bg-[#ffffff] dark:bg-[#0f172a]" />
-                        <span className="w-3 bg-[#2563eb] dark:bg-[#3b82f6]" />
-                      </div>
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-semibold text-[11px] text-[var(--text-primary)]">Classic</span>
-                        {uiTheme === 'classic' && <Check size={12} className="text-[var(--accent-text)] shrink-0" />}
-                      </div>
-                      <div className="text-[9.5px] leading-tight text-[var(--text-muted)]">Original CSE palette</div>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Section 2: Color Mode */}
-                <div className="space-y-1.5">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Color Mode
-                  </div>
-                  <div className="segmented-track w-full grid grid-cols-3 text-[11px]">
-                    {COLOR_MODE_OPTIONS.map(({ id, label, icon: Icon }) => (
+            {appearanceOpen &&
+              appearancePos &&
+              createPortal(
+                <div
+                  ref={appearancePopoverRef}
+                  style={{ position: 'fixed', top: appearancePos.top, right: appearancePos.right }}
+                  className="w-72 glass-popover p-3 z-50 space-y-3 text-xs"
+                >
+                  {/* Section 1: Theme Style */}
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Theme Style
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
                       <button
-                        key={id}
                         type="button"
-                        onClick={() => setColorMode(id)}
-                        className={`py-1.5 px-2 segmented-thumb inline-flex items-center justify-center gap-1 ${
-                          colorMode === id
-                            ? 'segmented-thumb-active'
-                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        onClick={() => setUiTheme('pro')}
+                        className={`p-2 rounded-[var(--radius-tile)] border text-left transition-colors space-y-1.5 ${
+                          uiTheme === 'pro'
+                            ? 'border-[var(--accent)] bg-[var(--accent)]/8'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)]'
                         }`}
                       >
-                        <Icon size={12} />
-                        <span>{label}</span>
+                        <div className="h-4 rounded-[var(--radius-chip)] overflow-hidden flex border border-black/10 dark:border-white/10">
+                          <span className="flex-1 bg-[#F2F2F7] dark:bg-[#06070A]" />
+                          <span className="flex-1 bg-[#FFFFFF] dark:bg-[#14161B]" />
+                          <span className="w-3 bg-[#007AFF] dark:bg-[#0A84FF]" />
+                        </div>
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-semibold text-[11px] text-[var(--text-primary)]">Apple Pro</span>
+                          {uiTheme === 'pro' && <Check size={12} className="text-[var(--accent-text)] shrink-0" />}
+                        </div>
+                        <div className="text-[9.5px] leading-tight text-[var(--text-muted)]">Squircle &amp; clean hierarchy</div>
                       </button>
-                    ))}
-                  </div>
-                </div>
 
-                {/* Section 3: Liquid Glass */}
-                <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3">
-                  <div>
-                    <div className="font-medium text-[var(--text-primary)]">Liquid Glass</div>
-                    <div className="text-[10px] text-[var(--text-muted)]">Translucent frosted surfaces</div>
+                      <button
+                        type="button"
+                        onClick={() => setUiTheme('classic')}
+                        className={`p-2 rounded-[var(--radius-tile)] border text-left transition-colors space-y-1.5 ${
+                          uiTheme === 'classic'
+                            ? 'border-[var(--accent)] bg-[var(--accent)]/8'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)]'
+                        }`}
+                      >
+                        <div className="h-4 rounded-[var(--radius-chip)] overflow-hidden flex border border-black/10 dark:border-white/10">
+                          <span className="flex-1 bg-[#f8fafc] dark:bg-[#0b0f19]" />
+                          <span className="flex-1 bg-[#ffffff] dark:bg-[#0f172a]" />
+                          <span className="w-3 bg-[#2563eb] dark:bg-[#3b82f6]" />
+                        </div>
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-semibold text-[11px] text-[var(--text-primary)]">Classic</span>
+                          {uiTheme === 'classic' && <Check size={12} className="text-[var(--accent-text)] shrink-0" />}
+                        </div>
+                        <div className="text-[9.5px] leading-tight text-[var(--text-muted)]">Original CSE palette</div>
+                      </button>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={liquidGlass}
-                    onClick={toggleLiquidGlass}
-                    className={`relative w-9 h-5 rounded-full transition-colors shrink-0 ${
-                      liquidGlass ? 'bg-[var(--accent)]' : 'bg-slate-300 dark:bg-slate-700'
-                    }`}
-                  >
-                    <span
-                      className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
-                        liquidGlass ? 'translate-x-4' : 'translate-x-0'
+
+                  {/* Section 2: Color Mode */}
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Color Mode
+                    </div>
+                    <div className="segmented-track w-full grid grid-cols-3 text-[11px]">
+                      {COLOR_MODE_OPTIONS.map(({ id, label, icon: Icon }) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setColorMode(id)}
+                          className={`py-1.5 px-2 segmented-thumb inline-flex items-center justify-center gap-1 ${
+                            colorMode === id
+                              ? 'segmented-thumb-active'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <Icon size={12} />
+                          <span>{label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Section 3: Liquid Glass */}
+                  <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3">
+                    <div>
+                      <div className="font-medium text-[var(--text-primary)]">Liquid Glass</div>
+                      <div className="text-[10px] text-[var(--text-muted)]">Translucent frosted surfaces</div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={liquidGlass}
+                      onClick={toggleLiquidGlass}
+                      className={`relative w-9 h-5 rounded-full transition-colors shrink-0 ${
+                        liquidGlass ? 'bg-[var(--accent)]' : 'bg-slate-300 dark:bg-slate-700'
                       }`}
-                    />
-                  </button>
-                </div>
-              </div>
-            )}
+                    >
+                      <span
+                        className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                          liquidGlass ? 'translate-x-4' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>,
+                document.body,
+              )}
           </div>
 
           <button
@@ -382,7 +444,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               <div>
                 <button
                   type="button"
-                  onClick={() => setMenuOpen((v) => !v)}
+                  onClick={toggleMenu}
                   className="h-8 inline-flex items-center gap-1.5 px-2 rounded-[var(--radius-control)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-xs"
                 >
                   {profile?.avatar_url ? (
@@ -396,33 +458,40 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                     {profile?.display_name?.split(' ')[0] || 'Account'}
                   </span>
                 </button>
-                {menuOpen && (
-                  <div className="absolute right-0 mt-1.5 w-56 glass-popover p-1.5 z-50 text-xs space-y-0.5">
-                    <div className="px-2 py-1.5 border-b border-[var(--border-subtle)] mb-1">
-                      <div className="font-semibold text-[var(--text-primary)] truncate">{profile?.display_name || 'Google User'}</div>
-                      <div className="text-[11px] text-[var(--text-muted)] truncate">{profile?.email || user.email}</div>
-                    </div>
-                    <Link to="/portfolio" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded-[var(--radius-chip)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]">
-                      Portfolio &amp; Watchlist
-                    </Link>
-                    <Link to="/optimizer" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded-[var(--radius-chip)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]">
-                      Saved Scenarios
-                    </Link>
-                    <Link to="/compare" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded-[var(--radius-chip)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]">
-                      Compare History
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        void signOut();
-                      }}
-                      className="w-full text-left px-2 py-1.5 rounded-[var(--radius-chip)] hover:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center gap-1.5"
+                {menuOpen &&
+                  menuPos &&
+                  createPortal(
+                    <div
+                      ref={menuPopoverRef}
+                      style={{ position: 'fixed', top: menuPos.top, right: menuPos.right }}
+                      className="w-56 glass-popover p-1.5 z-50 text-xs space-y-0.5"
                     >
-                      <LogOut size={12} /> Sign Out
-                    </button>
-                  </div>
-                )}
+                      <div className="px-2 py-1.5 border-b border-[var(--border-subtle)] mb-1">
+                        <div className="font-semibold text-[var(--text-primary)] truncate">{profile?.display_name || 'Google User'}</div>
+                        <div className="text-[11px] text-[var(--text-muted)] truncate">{profile?.email || user.email}</div>
+                      </div>
+                      <Link to="/portfolio" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded-[var(--radius-chip)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]">
+                        Portfolio &amp; Watchlist
+                      </Link>
+                      <Link to="/optimizer" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded-[var(--radius-chip)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]">
+                        Saved Scenarios
+                      </Link>
+                      <Link to="/compare" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded-[var(--radius-chip)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]">
+                        Compare History
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          void signOut();
+                        }}
+                        className="w-full text-left px-2 py-1.5 rounded-[var(--radius-chip)] hover:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center gap-1.5"
+                      >
+                        <LogOut size={12} /> Sign Out
+                      </button>
+                    </div>,
+                    document.body,
+                  )}
               </div>
             ) : (
               <button

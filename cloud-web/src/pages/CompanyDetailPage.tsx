@@ -25,7 +25,9 @@ import {
   fmtUnitValue,
   getShareClass,
   getSiblingSymbol,
+  humanizeSnakeCase,
   isFinancialSector,
+  parseQualitativeItems,
   qualRiskBadgeClass,
   ratingBadgeClass,
   safetyBadgeClass,
@@ -487,37 +489,83 @@ export default function CompanyDetailPage() {
               ['Dividend Yield %', fmtNum(ratio?.div_yield, 1), ratio?.div_yield_reason],
               ['Beta', fmtNum(ratio?.beta ?? merged?.beta, 2), null],
               ['52W High / Low', `${fmtNum(ratio?.week_52_high ?? merged?.week_52_high)} / ${fmtNum(ratio?.week_52_low ?? merged?.week_52_low)}`, null],
-            ].map(([k, v, reason]) => (
-              <div key={k as string} className="flex justify-between items-start py-1.5 border-b border-white/5 gap-3">
-                <span className="text-slate-400">{k as string}</span>
-                <div className="text-right">
-                  <div className="text-white">{v as string}</div>
-                  {reason && <div className="text-[10px] font-sans text-amber-300/80">{reason as string}</div>}
+            ].map(([k, v, reason]) => {
+              const displayVal = v === null || v === undefined || String(v).trim() === '' ? '—' : String(v);
+              const isMuted = displayVal === '—';
+              return (
+                <div key={k as string} className="flex justify-between items-start py-1.5 border-b border-[var(--border-subtle)] last:border-b-0 gap-3">
+                  <span className="text-[var(--text-secondary)]">{k as string}</span>
+                  <div className="text-right">
+                    <div className={isMuted ? 'text-[var(--text-muted)]' : 'text-[var(--text-primary)] font-mono-num'}>{displayVal}</div>
+                    {reason && (
+                      <div className="text-[10px] font-sans text-amber-700 dark:text-amber-300/90">
+                        {humanizeSnakeCase(reason as string)}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="glass-card p-4 space-y-3">
-            <h2 className="text-sm font-bold text-white">Qualitative Scans &amp; Announcements</h2>
-            {scans.map((sc) => (
-              <div key={sc.id} className="glass-sub p-3 text-xs space-y-1.5">
-                <div className="flex justify-between items-center text-[10px] font-mono">
-                  <span className={`px-2 py-0.5 rounded-full border uppercase font-semibold ${qualRiskBadgeClass(sc.overall_risk_level)}`}>{sc.overall_risk_level}</span>
-                  <span className="text-slate-400">{sc.scanned_at.slice(0, 10)}</span>
+            <h2 className="text-sm font-bold text-[var(--text-primary)]">Qualitative Scans &amp; Announcements</h2>
+            {scans.map((sc) => {
+              const redFlags = parseQualitativeItems(sc.red_flags_json);
+              const catalysts = parseQualitativeItems(sc.catalysts_json);
+              return (
+                <div key={sc.id} className="glass-sub p-3 text-xs space-y-2">
+                  <div className="flex justify-between items-center text-[10px] font-mono-num">
+                    <span className={`px-2 py-0.5 rounded-[var(--radius-chip)] border uppercase font-semibold ${qualRiskBadgeClass(sc.overall_risk_level)}`}>{sc.overall_risk_level}</span>
+                    <span className="text-[var(--text-muted)]">{sc.scanned_at.slice(0, 10)}</span>
+                  </div>
+                  <p className="text-[var(--text-primary)] leading-relaxed">{sc.summary_short || 'Scan completed.'}</p>
+                  {sc.total_one_off_net_lkr != null && (
+                    <div className="text-[10px] font-mono-num text-amber-700 dark:text-amber-200">Net one-off items: {fmtCompactLkr(sc.total_one_off_net_lkr)}</div>
+                  )}
+                  {redFlags.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-400">Red Flags</div>
+                      <ul className="space-y-1 pl-3 list-disc marker:text-rose-500/70">
+                        {redFlags.map((item, idx) => (
+                          <li key={idx} className="text-[11px] text-[var(--text-secondary)] leading-snug" title={item.quote}>
+                            <span className="text-[var(--text-primary)]">{item.summary}</span>
+                            {item.page != null && (
+                              <span className="ml-1.5 px-1 py-0.2 rounded-[var(--radius-chip)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[9px] font-mono-num text-[var(--text-muted)]">
+                                p. {item.page}
+                              </span>
+                            )}
+                            {item.quote && (
+                              <div className="text-[10px] text-[var(--text-muted)] italic line-clamp-2 mt-0.5">&ldquo;{item.quote}&rdquo;</div>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {catalysts.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Catalysts</div>
+                      <ul className="space-y-1 pl-3 list-disc marker:text-emerald-500/70">
+                        {catalysts.map((item, idx) => (
+                          <li key={idx} className="text-[11px] text-[var(--text-secondary)] leading-snug" title={item.quote}>
+                            <span className="text-[var(--text-primary)]">{item.summary}</span>
+                            {item.page != null && (
+                              <span className="ml-1.5 px-1 py-0.2 rounded-[var(--radius-chip)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[9px] font-mono-num text-[var(--text-muted)]">
+                                p. {item.page}
+                              </span>
+                            )}
+                            {item.quote && (
+                              <div className="text-[10px] text-[var(--text-muted)] italic line-clamp-2 mt-0.5">&ldquo;{item.quote}&rdquo;</div>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
-                <p className="text-slate-200 leading-relaxed">{sc.summary_short || 'Scan completed.'}</p>
-                {sc.total_one_off_net_lkr != null && (
-                  <div className="text-[10px] font-mono text-amber-200">Net one-off items: {fmtCompactLkr(sc.total_one_off_net_lkr)}</div>
-                )}
-                {(sc.red_flags_json || []).length > 0 && (
-                  <div className="text-[10px] text-rose-300">Red Flags: {sc.red_flags_json.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('; ')}</div>
-                )}
-                {(sc.catalysts_json || []).length > 0 && (
-                  <div className="text-[10px] text-emerald-300">Catalysts: {sc.catalysts_json.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('; ')}</div>
-                )}
-              </div>
-            ))}
+              );
+            })}
             {announcements.slice(0, 6).map((a) => (
               <div key={a.id} className="glass-sub p-2.5 text-xs">
                 <div className="text-[10px] font-mono text-slate-400">{a.published_at?.slice(0, 10)} · {a.category}</div>
