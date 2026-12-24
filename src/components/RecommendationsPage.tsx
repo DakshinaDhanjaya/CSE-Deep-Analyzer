@@ -1529,8 +1529,8 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                   )}
                 </tr>
                 {isExpanded && (
-                  <tr className={isDark ? 'bg-slate-950/70' : 'bg-slate-50'}>
-                    <td colSpan={colSpanCount} className={`px-4 py-3 border-t border-b ${t.border}`}>
+                  <tr className="bg-[var(--bg-inset)]" style={{ overflowAnchor: 'none' }}>
+                    <td colSpan={colSpanCount} className="px-4 py-3 border-t border-b border-[var(--border-subtle)]">
                       <div className="flex flex-wrap items-start justify-between gap-3 mb-2.5">
                         <div className="space-y-1">
                           <div className="flex flex-wrap items-center gap-2 text-xs">

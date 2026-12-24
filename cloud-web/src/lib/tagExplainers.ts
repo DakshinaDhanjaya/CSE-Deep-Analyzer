@@ -606,6 +606,70 @@ const RAW_EXPLAINERS: TagExplainerEntry[] = [
     howToRead: 'Elevated downside risk—prioritize capital protection.',
     watchOut: 'Short-term bounces in strong downtrends frequently fail.',
   },
+  {
+    key: 'sl macro',
+    title: 'SL Macro: Neutral / Mixed',
+    tierClass: 'tag-neutral',
+    meaning: 'Overall Sri Lanka macro regime combining CBSL policy rates, inflation, FX, and liquidity.',
+    howToRead: 'A Neutral / Mixed reading means macro is neither strongly boosting nor crushing equities.',
+    watchOut: 'Re-check macro shifts around CBSL policy meetings or sovereign/FX news.',
+  },
+  {
+    key: 'all stocks',
+    title: 'All Stocks',
+    tierClass: 'tag-neutral',
+    meaning: 'Displays every tracked ordinary equity without preset filtering.',
+    howToRead: 'Use as a starting point before applying safety, value, or stage filters.',
+    watchOut: 'Includes illiquid and flagged counters—review Confidence and Safety before acting.',
+  },
+  {
+    key: 'safe buys',
+    title: 'Safe Buys',
+    tierClass: 'tag-safe',
+    meaning: 'Preset combining Buy / Strong Buy ratings with Safe or conservative financial risk tiers.',
+    howToRead: 'Highlights higher-quality ideas with stronger balance-sheet protection.',
+    watchOut: 'Still check valuation margin and chart stage before sizing a position.',
+  },
+  {
+    key: 'undervalued safe',
+    title: 'Undervalued Safe',
+    tierClass: 'tag-buy',
+    meaning: 'Preset targeting Safe-tier companies trading at a discount to estimated intrinsic value.',
+    howToRead: 'Blends downside protection with potential upside to fair value.',
+    watchOut: 'Discounted stocks can remain cheap longer if catalysts are delayed.',
+  },
+  {
+    key: 'high quality moats',
+    title: 'High Quality Moats',
+    tierClass: 'tag-playbook',
+    meaning: 'Preset surfacing durable businesses with strong ROE, margins, and consistent profitability.',
+    howToRead: 'Designed for long-term compounding watchlists.',
+    watchOut: 'Quality alone does not protect against overpaying at peak multiples.',
+  },
+  {
+    key: 'banks & finance',
+    title: 'Banks & Finance',
+    tierClass: 'tag-neutral',
+    meaning: 'Filters to banks, diversified financials, and finance/leasing counters.',
+    howToRead: 'Financials are scored using banking metrics (ROE, P/B, NIM, impairment) rather than D/E.',
+    watchOut: 'Compare banks against sector peers, not manufacturing companies.',
+  },
+  {
+    key: 'red flagged traps',
+    title: 'Red Flagged Traps',
+    tierClass: 'tag-risk-high',
+    meaning: 'Preset isolating companies with serious fundamental, governance, or accounting red flags.',
+    howToRead: 'Use strictly to inspect risks and avoid value traps.',
+    watchOut: 'Low P/E or P/B ratios inside this bucket often mask structural distress.',
+  },
+  {
+    key: 'net r:r',
+    title: 'Net R:R (Risk : Reward)',
+    tierClass: 'tag-tech-bull',
+    meaning: 'Estimated upside vs downside ratio after deducting ~2.24% CSE round-trip brokerage fees.',
+    howToRead: 'Above 1:2.0 suggests favorable trade payoff; below 1:1.2 offers weak edge.',
+    watchOut: 'R:R depends on target and stop levels—always verify real chart support/resistance.',
+  },
 ];
 
 const EXPLAINER_MAP = new Map<string, TagExplainerEntry>();
@@ -673,6 +737,14 @@ function normalizeTagKey(raw: string): string {
   if (s.includes('flagged')) return 'flagged / avoid';
   if (s.includes('unusable report')) return 'unusable report excluded';
   if (s === 'vmp') return 'vmp';
+  if (s.includes('sl macro')) return 'sl macro';
+  if (s.includes('all stocks')) return 'all stocks';
+  if (s.includes('safe buys')) return 'safe buys';
+  if (s.includes('undervalued safe')) return 'undervalued safe';
+  if (s.includes('high quality moats') || s.includes('moats')) return 'high quality moats';
+  if (s.includes('banks & finance') || s.includes('banks and finance')) return 'banks & finance';
+  if (s.includes('red flagged')) return 'red flagged traps';
+  if (s.includes('net r:r') || s.includes('net rr')) return 'net r:r';
   if (s.includes('macro')) return 'macro';
   if (s.includes('strong bullish')) return 'strong bullish';
   if (s.includes('strong bearish')) return 'strong bearish';

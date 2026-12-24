@@ -691,7 +691,7 @@ export default function ScreenerPage() {
       {/* Desktop Rich Table + Expandable Row Drawer */}
       <div className="hidden md:block glass-card overflow-hidden">
         <div className="overflow-x-auto">
-        <table className="w-full text-[11px] tabular-nums">
+        <table className="w-full min-w-[1040px] lg:min-w-0 table-fixed text-[11px] tabular-nums">
           <thead>
             {view === 'overview' && (
               <tr className="text-slate-400 border-b border-white/10 text-left uppercase font-mono text-[10px]">
@@ -1008,16 +1008,16 @@ export default function ScreenerPage() {
                   </tr>
 
                   {isOpen && (
-                    <tr className="bg-slate-50 dark:bg-slate-950/60 border-b border-sky-200 dark:border-sky-500/20">
+                    <tr className="bg-[var(--bg-inset)] border-b border-[var(--border-subtle)]" style={{ overflowAnchor: 'none' }}>
                       <td colSpan={20} className="p-4">
                         <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
                           <div className="glass-sub p-3 space-y-2">
-                            <div className="font-bold text-white uppercase text-[10px] tracking-wider">Score Drivers, Flags &amp; Playbooks</div>
-                            {it.rating_note && <div className="text-[11px] text-amber-200 bg-amber-500/10 rounded p-2">{it.rating_note}</div>}
+                            <div className="font-bold text-[var(--text-primary)] uppercase text-[10px] tracking-wider">Score Drivers, Flags &amp; Playbooks</div>
+                            {it.rating_note && <div className="text-[11px] text-amber-800 dark:text-amber-200 bg-amber-500/10 rounded-[var(--radius-chip)] p-2">{it.rating_note}</div>}
                             {it.playbooks.length > 0 && (
                               <div className="flex flex-wrap gap-1">
                                 {it.playbooks.map((pb) => (
-                                  <span key={pb} className="px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/30 text-sky-200 text-[10px] font-semibold">{pb}</span>
+                                  <span key={pb} data-tag-explain={pb} className="px-2 py-0.5 text-[10px] font-semibold cursor-pointer tag-playbook">{pb}</span>
                                 ))}
                               </div>
                             )}
