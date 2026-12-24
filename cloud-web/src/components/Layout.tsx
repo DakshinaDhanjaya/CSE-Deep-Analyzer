@@ -6,6 +6,7 @@ import {
   BarChart3,
   BookOpen,
   Briefcase,
+  ChevronLeft,
   Droplets,
   GitCompare,
   Layers,
@@ -89,13 +90,20 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     }
   }, [isGlass]);
 
+  const isHome = location.pathname === '/';
+  const historyIdx =
+    typeof window !== 'undefined' && typeof window.history.state?.idx === 'number'
+      ? window.history.state.idx
+      : 0;
+  const canGoBack = historyIdx > 0 || !isHome;
+
   const handleGoBack = useCallback(() => {
-    if (window.history.length > 1) {
+    if (historyIdx > 0) {
       navigate(-1);
-    } else if (location.pathname !== '/') {
+    } else if (!isHome) {
       navigate('/');
     }
-  }, [navigate, location.pathname]);
+  }, [navigate, historyIdx, isHome]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -179,6 +187,23 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen max-w-full overflow-x-clip flex flex-col">
       <header className="sticky top-0 z-40 max-w-full overflow-x-clip glass-header">
         <div className="max-w-[1440px] mx-auto px-3 sm:px-4 h-12 flex items-center gap-2 sm:gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={handleGoBack}
+            disabled={!canGoBack}
+            aria-disabled={!canGoBack}
+            aria-label="Go back (Alt+Left)"
+            title={canGoBack ? 'Go back (Alt+Left)' : 'Back'}
+            className={`inline-flex items-center justify-center shrink-0 w-8 h-8 sm:w-auto sm:px-2.5 sm:gap-1 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] text-xs font-medium text-[var(--text-secondary)] transition-colors ${
+              canGoBack
+                ? 'hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer'
+                : 'opacity-35 cursor-default'
+            }`}
+          >
+            <ChevronLeft size={14} className="shrink-0" />
+            <span className="hidden sm:inline whitespace-nowrap">Back</span>
+          </button>
+
           <Link to="/" className="flex items-center gap-2 shrink-0 font-semibold tracking-tight text-sm text-[var(--text-primary)]">
             <span className="w-6 h-6 rounded-md bg-[#2962FF] flex items-center justify-center text-white">
               <BarChart3 size={14} />
