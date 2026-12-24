@@ -66,7 +66,7 @@ export default function CommandPalette({ open, onClose, companies }: CommandPale
     const appearanceCommands: PaletteItem[] = [
       {
         id: 'theme-pro',
-        label: 'Theme: Apple Pro',
+        label: 'Theme: Studio',
         sublabel: 'Squircle & institutional hierarchy',
         badge: uiTheme === 'pro' ? 'Active' : undefined,
         group: 'Appearance',

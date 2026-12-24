@@ -307,7 +307,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               aria-expanded={appearanceOpen}
               aria-haspopup="menu"
               aria-label="Appearance settings"
-              title={`Appearance: ${uiTheme === 'pro' ? 'Apple Pro' : 'Classic'}${liquidGlass ? ' · Glass On' : ''}`}
+              title={`Appearance: ${uiTheme === 'pro' ? 'Studio' : 'Classic'}${liquidGlass ? ' · Glass On' : ''}`}
               className={`relative w-8 h-8 inline-flex items-center justify-center rounded-[var(--radius-control)] border transition-colors ${
                 appearanceOpen
                   ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--accent-text)]'
@@ -349,7 +349,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                           <span className="w-3 bg-[#007AFF] dark:bg-[#0A84FF]" />
                         </div>
                         <div className="flex items-center justify-between gap-1">
-                          <span className="font-semibold text-[11px] text-[var(--text-primary)]">Apple Pro</span>
+                          <span className="font-semibold text-[11px] text-[var(--text-primary)]">Studio</span>
                           {uiTheme === 'pro' && <Check size={12} className="text-[var(--accent-text)] shrink-0" />}
                         </div>
                         <div className="text-[9.5px] leading-tight text-[var(--text-muted)]">Squircle &amp; clean hierarchy</div>
@@ -555,7 +555,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                     onClick={() => setUiTheme('pro')}
                     className={`px-2.5 py-1 segmented-thumb ${uiTheme === 'pro' ? 'segmented-thumb-active' : 'text-[var(--text-secondary)]'}`}
                   >
-                    Apple Pro
+                    Studio
                   </button>
                   <button
                     type="button"
