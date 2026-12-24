@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ScreenerItem } from '../types.ts';
+import { TagInfoButton } from '../components/TagExplainer.tsx';
 import { fetchScreenerData } from '../lib/data.ts';
 import {
   actionBadgeClass,
@@ -536,14 +537,16 @@ export default function ScreenerPage() {
           ['sl20', 'S&P SL20'],
           ['avoid', 'Flagged / Avoid'],
         ].map(([k, lbl]) => (
-          <button
-            key={k}
-            type="button"
-            onClick={() => applyPreset(k)}
-            className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-white/5 hover:bg-sky-500/20 border border-white/10 text-slate-200 whitespace-nowrap"
-          >
-            {lbl}
-          </button>
+          <div key={k} className="inline-flex items-center gap-0.5 rounded-full bg-white/5 hover:bg-sky-500/20 border border-white/10 pr-1">
+            <button
+              type="button"
+              onClick={() => applyPreset(k)}
+              className="pl-2.5 pr-1 py-1 text-[10px] font-semibold text-slate-200 whitespace-nowrap"
+            >
+              {lbl}
+            </button>
+            <TagInfoButton tag={lbl} title={`What does ${lbl} mean?`} />
+          </div>
         ))}
       </div>
 
@@ -551,21 +554,30 @@ export default function ScreenerPage() {
       <div className="glass-card p-3.5 space-y-2.5 text-xs">
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
           <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ticker / company..." className="glass-input px-2.5 py-1.5 col-span-2" />
-          <select value={rating} onChange={(e) => setRating(e.target.value)} className="glass-input px-2 py-1.5">
-            {['All', 'Strong Buy', 'Buy', 'Hold', 'Sell', 'Strong Sell', 'Insufficient data'].map((r) => (
-              <option key={r} value={r}>{r === 'All' ? 'All Ratings' : r}</option>
-            ))}
-          </select>
-          <select value={actionStatus} onChange={(e) => setActionStatus(e.target.value)} className="glass-input px-2 py-1.5">
-            {['All', 'BUY NOW (Aligned)', 'ACCUMULATE (Value Dip)', 'WAIT FOR BREAKOUT', 'TRADER MOMENTUM', 'WATCHLIST', 'AVOID / EXIT'].map((a) => (
-              <option key={a} value={a}>{a === 'All' ? 'All Actions' : a}</option>
-            ))}
-          </select>
-          <select value={safety} onChange={(e) => setSafety(e.target.value)} className="glass-input px-2 py-1.5">
-            {['All', 'Safe', 'Moderate', 'Caution', 'High Risk'].map((s) => (
-              <option key={s} value={s}>{s === 'All' ? 'All Safety' : s}</option>
-            ))}
-          </select>
+          <div className="flex items-center gap-1 min-w-0">
+            <select value={rating} onChange={(e) => setRating(e.target.value)} className="glass-input px-2 py-1.5 w-full min-w-0">
+              {['All', 'Strong Buy', 'Buy', 'Hold', 'Sell', 'Strong Sell', 'Insufficient data'].map((r) => (
+                <option key={r} value={r}>{r === 'All' ? 'All Ratings' : r}</option>
+              ))}
+            </select>
+            {rating !== 'All' && rating !== 'Insufficient data' && <TagInfoButton tag={rating} />}
+          </div>
+          <div className="flex items-center gap-1 min-w-0">
+            <select value={actionStatus} onChange={(e) => setActionStatus(e.target.value)} className="glass-input px-2 py-1.5 w-full min-w-0">
+              {['All', 'BUY NOW (Aligned)', 'ACCUMULATE (Value Dip)', 'WAIT FOR BREAKOUT', 'TRADER MOMENTUM', 'WATCHLIST', 'AVOID / EXIT'].map((a) => (
+                <option key={a} value={a}>{a === 'All' ? 'All Actions' : a}</option>
+              ))}
+            </select>
+            {actionStatus !== 'All' && <TagInfoButton tag={actionStatus} />}
+          </div>
+          <div className="flex items-center gap-1 min-w-0">
+            <select value={safety} onChange={(e) => setSafety(e.target.value)} className="glass-input px-2 py-1.5 w-full min-w-0">
+              {['All', 'Safe', 'Moderate', 'Caution', 'High Risk'].map((s) => (
+                <option key={s} value={s}>{s === 'All' ? 'All Safety' : s}</option>
+              ))}
+            </select>
+            {safety !== 'All' && <TagInfoButton tag={safety} />}
+          </div>
           <select value={sector} onChange={(e) => setSector(e.target.value)} className="glass-input px-2 py-1.5">
             <option value="All">All Sectors</option>
             {sectors.map((s) => <option key={s} value={s}>{s}</option>)}
@@ -604,11 +616,14 @@ export default function ScreenerPage() {
         {showAdvanced && (
           <div className="pt-2.5 border-t border-white/10 space-y-2.5">
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
-              <select value={stage} onChange={(e) => setStage(e.target.value)} className="glass-input px-2 py-1.5">
-                {['All', 'Stage 1 (Basing)', 'Stage 2 (Uptrend)', 'Stage 3 (Topping)', 'Stage 4 (Downtrend)'].map((x) => (
-                  <option key={x} value={x}>{x === 'All' ? 'All Stages' : x}</option>
-                ))}
-              </select>
+              <div className="flex items-center gap-1 min-w-0">
+                <select value={stage} onChange={(e) => setStage(e.target.value)} className="glass-input px-2 py-1.5 w-full min-w-0">
+                  {['All', 'Stage 1 (Basing)', 'Stage 2 (Uptrend)', 'Stage 3 (Topping)', 'Stage 4 (Downtrend)'].map((x) => (
+                    <option key={x} value={x}>{x === 'All' ? 'All Stages' : x}</option>
+                  ))}
+                </select>
+                {stage !== 'All' && <TagInfoButton tag={stage} />}
+              </div>
               <select value={techSig} onChange={(e) => setTechSig(e.target.value)} className="glass-input px-2 py-1.5">
                 {['All', 'Strong Bullish', 'Bullish', 'Neutral', 'Bearish', 'Strong Bearish'].map((x) => (
                   <option key={x} value={x}>{x === 'All' ? 'All Tech Sigs' : x}</option>

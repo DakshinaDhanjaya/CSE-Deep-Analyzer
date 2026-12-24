@@ -1,0 +1,495 @@
+export interface TagExplainerEntry {
+  key: string;
+  title: string;
+  tierClass: string;
+  meaning: string;
+  howToRead: string;
+  watchOut: string;
+}
+
+const RAW_EXPLAINERS: TagExplainerEntry[] = [
+  {
+    key: 'strong buy',
+    title: 'Strong Buy',
+    tierClass: 'tag-strong-buy',
+    meaning: 'Highest-conviction rating where business quality, valuation, and safety score strongly together.',
+    howToRead: 'Top candidate for deeper research or core portfolio allocation when timing aligns.',
+    watchOut: 'High score does not remove market risk—always check the latest filing date and liquidity.',
+  },
+  {
+    key: 'buy',
+    title: 'Buy',
+    tierClass: 'tag-buy',
+    meaning: 'Positive overall fundamentals and reasonable valuation relative to peers.',
+    howToRead: 'Constructive long-term setup, especially when paired with Safe tier and Stage 2.',
+    watchOut: 'Wait for a calm entry if the stock is extended or facing a short-term pullback.',
+  },
+  {
+    key: 'hold',
+    title: 'Hold',
+    tierClass: 'tag-hold',
+    meaning: 'Mixed signals—fairly priced or balanced between strengths and risks.',
+    howToRead: 'Existing holders can monitor; new buyers usually wait for better value or momentum.',
+    watchOut: 'Recheck after the next quarterly report to see if margins or earnings improve.',
+  },
+  {
+    key: 'sell',
+    title: 'Sell',
+    tierClass: 'tag-sell',
+    meaning: 'Weakening fundamentals, stretched valuation, or deteriorating trend.',
+    howToRead: 'Signals elevated downside risk compared to higher-ranked alternatives.',
+    watchOut: 'A turnaround can take quarters; avoid averaging down without fresh evidence.',
+  },
+  {
+    key: 'strong sell',
+    title: 'Strong Sell',
+    tierClass: 'tag-strong-sell',
+    meaning: 'Lowest-conviction tier combining poor fundamentals, weak trend, or major risk flags.',
+    howToRead: 'Strong warning to avoid new entries and review any existing exposure immediately.',
+    watchOut: 'Sharp short-term bounces can still happen in illiquid stocks—do not mistake bounces for recovery.',
+  },
+  {
+    key: 'buy now',
+    title: 'BUY NOW (Aligned)',
+    tierClass: 'tag-action-buy-now',
+    meaning: 'Both fundamentals and chart timing are aligned in a constructive uptrend.',
+    howToRead: 'Higher-probability setup where value and momentum agree.',
+    watchOut: 'Size positions by liquidity and stop-loss discipline; breakouts can still fail.',
+  },
+  {
+    key: 'accumulate',
+    title: 'ACCUMULATE',
+    tierClass: 'tag-action-accumulate',
+    meaning: 'Stronger business trading on a dip or near potential value support.',
+    howToRead: 'Consider scaling in gradually rather than chasing a single price.',
+    watchOut: 'Confirm the dip is temporary and not caused by deteriorating earnings.',
+  },
+  {
+    key: 'wait',
+    title: 'WAIT (Breakout)',
+    tierClass: 'tag-action-wait',
+    meaning: 'Interesting stock, but price has not yet confirmed a clean breakout.',
+    howToRead: 'Keep on your watchlist and wait for volume-backed strength.',
+    watchOut: 'Entering too early can tie up capital in sideways chop.',
+  },
+  {
+    key: 'watch',
+    title: 'WATCH',
+    tierClass: 'tag-action-wait',
+    meaning: 'Neutral timing—no urgent buy or sell trigger right now.',
+    howToRead: 'Monitor periodically for a rating, volume, or stage change.',
+    watchOut: 'Do not force a trade when no clear edge is present.',
+  },
+  {
+    key: 'momentum',
+    title: 'TRADER MOMENTUM',
+    tierClass: 'tag-action-momentum',
+    meaning: 'Price and volume momentum are strong, even if long-term value is tighter.',
+    howToRead: 'Suited for active trend followers with clear exit levels.',
+    watchOut: 'Momentum reverses quickly in thin CSE order books.',
+  },
+  {
+    key: 'trim',
+    title: 'TRIM',
+    tierClass: 'tag-action-avoid',
+    meaning: 'Risk-reward is getting less favorable after a run-up or weakening signal.',
+    howToRead: 'Consider taking partial profits or reducing position size.',
+    watchOut: 'Strong trends can overshoot, so trim incrementally rather than emotionally.',
+  },
+  {
+    key: 'avoid',
+    title: 'AVOID / EXIT',
+    tierClass: 'tag-action-avoid',
+    meaning: 'Either fundamentals, risk flags, or trend structure are unfavorable.',
+    howToRead: 'Step aside until the chart and financials clearly repair.',
+    watchOut: 'Cheap multiples alone can be a value trap when earnings are falling.',
+  },
+  {
+    key: 'exit',
+    title: 'EXIT',
+    tierClass: 'tag-action-avoid',
+    meaning: 'Trend or risk breakdown favors protecting capital.',
+    howToRead: 'Prioritize downside protection over hoping for a quick rebound.',
+    watchOut: 'Review execution spread on low-volume counters.',
+  },
+  {
+    key: 'safe',
+    title: 'Safe Tier',
+    tierClass: 'tag-safe',
+    meaning: 'Healthy balance sheet, manageable debt, and fewer accounting or liquidity red flags.',
+    howToRead: 'Lower financial-distress risk compared to leveraged or fragile peers.',
+    watchOut: 'Safe balance sheets can still face share-price drops during market selloffs.',
+  },
+  {
+    key: 'low risk',
+    title: 'Low Risk',
+    tierClass: 'tag-safe',
+    meaning: 'Conservative financial profile with stable solvency metrics.',
+    howToRead: 'Suitable base for steadier, lower-volatility holdings.',
+    watchOut: 'Check valuation so you do not overpay for stability.',
+  },
+  {
+    key: 'mod',
+    title: 'Moderate Safety',
+    tierClass: 'tag-mod',
+    meaning: 'Acceptable financial health with one or more watch items like moderate debt or cyclicality.',
+    howToRead: 'Normal risk level—pair with diversification and position limits.',
+    watchOut: 'Rising interest rates hit leveraged Moderate stocks faster.',
+  },
+  {
+    key: 'moderate',
+    title: 'Moderate Safety',
+    tierClass: 'tag-mod',
+    meaning: 'Acceptable financial health with one or more watch items like moderate debt or cyclicality.',
+    howToRead: 'Normal risk level—pair with diversification and position limits.',
+    watchOut: 'Rising interest rates hit leveraged Moderate stocks faster.',
+  },
+  {
+    key: 'caution',
+    title: 'Caution',
+    tierClass: 'tag-mod',
+    meaning: 'Noticeable risks in debt, cash flow, margins, or filing freshness.',
+    howToRead: 'Dig into the Balance Sheet and Qualitative Flags before sizing up.',
+    watchOut: 'Thin margins leave less buffer if revenue dips.',
+  },
+  {
+    key: 'high risk',
+    title: 'High Risk',
+    tierClass: 'tag-risk-high',
+    meaning: 'Serious balance-sheet stress, high leverage, persistent losses, or major flags.',
+    howToRead: 'Treat as speculative only; avoid as a core investment.',
+    watchOut: 'Dilution, rights issues, or sharp drawdowns are common in distressed names.',
+  },
+  {
+    key: 'risk',
+    title: 'High Risk',
+    tierClass: 'tag-risk-high',
+    meaning: 'Serious balance-sheet stress, high leverage, persistent losses, or major flags.',
+    howToRead: 'Treat as speculative only; avoid as a core investment.',
+    watchOut: 'Dilution, rights issues, or sharp drawdowns are common in distressed names.',
+  },
+  {
+    key: 'distressed',
+    title: 'Distressed',
+    tierClass: 'tag-risk-high',
+    meaning: 'Severe financial weakness where solvency or equity erosion is a real concern.',
+    howToRead: 'Capital preservation comes first.',
+    watchOut: 'Low share price does not mean the stock is cheap.',
+  },
+  {
+    key: 'clean',
+    title: 'CLEAN (Qualitative)',
+    tierClass: 'tag-safe',
+    meaning: 'No major adverse governance, audit, or operational flags found in the scanned report.',
+    howToRead: 'Supports higher trust in the headline financial numbers.',
+    watchOut: 'Always verify the latest announcement after the report date.',
+  },
+  {
+    key: 'red flag',
+    title: 'RED FLAG',
+    tierClass: 'tag-risk-high',
+    meaning: 'Material concern spotted in filings (e.g., audit qualification, going concern, or major dispute).',
+    howToRead: 'Read the quoted evidence inside the company detail page immediately.',
+    watchOut: 'Do not rely on automated ratios alone when a red flag is active.',
+  },
+  {
+    key: 'stage 1',
+    title: 'Stage 1 — Basing',
+    tierClass: 'tag-stage-1',
+    meaning: 'Sideways consolidation after a prior decline while selling pressure fades.',
+    howToRead: 'Early accumulation zone; typically precedes a breakout into Stage 2 or a breakdown.',
+    watchOut: 'Stocks can stay flat in Stage 1 for months—patience is key.',
+  },
+  {
+    key: 'stage 2',
+    title: 'Stage 2 — Uptrend',
+    tierClass: 'tag-stage-2',
+    meaning: 'Price is advancing above a rising long-term moving average with improving demand.',
+    howToRead: 'The healthiest trend phase for both investors and momentum traders.',
+    watchOut: 'Avoid chasing vertical spikes far above the 50-day or 200-day average.',
+  },
+  {
+    key: 'stage 3',
+    title: 'Stage 3 — Topping',
+    tierClass: 'tag-stage-3',
+    meaning: 'Uptrend is losing steam and moving sideways with heavier volatility.',
+    howToRead: 'Smart money often distributes shares here—tighten stops or trim winners.',
+    watchOut: 'Breakouts from Stage 3 fail more often than fresh Stage 2 bases.',
+  },
+  {
+    key: 'stage 4',
+    title: 'Stage 4 — Downtrend',
+    tierClass: 'tag-stage-4',
+    meaning: 'Price is falling below a declining long-term average.',
+    howToRead: 'High risk of continued declines; generally best avoided for new buys.',
+    watchOut: 'Oversold rallies inside Stage 4 often fade below overhead resistance.',
+  },
+  {
+    key: 'h',
+    title: 'High Confidence (H)',
+    tierClass: 'tag-conf-h',
+    meaning: 'Strong filing completeness, fresh financial data, and reliable price history.',
+    howToRead: 'Scores and ratios have the highest data coverage behind them.',
+    watchOut: 'High data confidence measures data quality, not guaranteed returns.',
+  },
+  {
+    key: 'm',
+    title: 'Medium Confidence (M)',
+    tierClass: 'tag-conf-m',
+    meaning: 'Most core metrics are present, with minor gaps or older quarters.',
+    howToRead: 'Useful for screening, but double-check any missing ratio cells.',
+    watchOut: 'Check the latest interim report date before making a final decision.',
+  },
+  {
+    key: 'l',
+    title: 'Low Confidence (L)',
+    tierClass: 'tag-conf-l',
+    meaning: 'Limited filings, missing core ratios, or thin trading history.',
+    howToRead: 'Treat automated scores cautiously and verify directly with CSE filings.',
+    watchOut: 'A single missing quarter can heavily skew TTM ratios.',
+  },
+  {
+    key: 'ai-verified',
+    title: 'AI-Verified (5-Gate)',
+    tierClass: 'tag-verified-ai',
+    meaning: 'PDF numbers passed automated accounting identities and AI cross-checking.',
+    howToRead: 'High extraction reliability for balance sheet and income totals.',
+    watchOut: 'Restatements or notes in later filings can still revise historical lines.',
+  },
+  {
+    key: 'derived bs',
+    title: 'Derived Balance Sheet',
+    tierClass: 'tag-derived',
+    meaning: 'One balance sheet total was calculated from the accounting identity (Assets = Liabilities + Equity).',
+    howToRead: 'Used only when the PDF omitted or OCR-dropped a single subtotal line.',
+    watchOut: 'Verify against the official filing PDF if the ratio looks unusual.',
+  },
+  {
+    key: 'fallback',
+    title: 'Fallback Data',
+    tierClass: 'tag-derived',
+    meaning: 'Primary source was missing, so a secondary validated source filled the gap.',
+    howToRead: 'Keeps the table usable without leaving silent blanks.',
+    watchOut: 'Cross-check timing differences between primary and fallback dates.',
+  },
+  {
+    key: 'sl20',
+    title: 'S&P SL20',
+    tierClass: 'tag-prestige',
+    meaning: 'Member of the Colombo Stock Exchange’s 20 largest and most liquid blue-chip stocks.',
+    howToRead: 'Typically offers tighter spreads, deeper volume, and stronger institutional interest.',
+    watchOut: 'Blue chips move steadily—always compare valuation against growth.',
+  },
+  {
+    key: 'buffett',
+    title: 'Buffett Moat',
+    tierClass: 'tag-playbook',
+    meaning: 'Matches quality-compounder traits: high ROE, manageable debt, and durable margins.',
+    howToRead: 'Long-term holding style focused on business strength.',
+    watchOut: 'Even great businesses disappoint if bought at extreme valuations.',
+  },
+  {
+    key: 'garp',
+    title: 'Lynch GARP',
+    tierClass: 'tag-playbook',
+    meaning: 'Growth At a Reasonable Price—earnings growth paired with a sensible P/E multiple.',
+    howToRead: 'Balances upside growth with valuation discipline.',
+    watchOut: 'One-off earnings spikes can make trailing P/E look artificially cheap.',
+  },
+  {
+    key: 'minervini',
+    title: 'Minervini Leader',
+    tierClass: 'tag-playbook',
+    meaning: 'Stage 2 market leader with strong relative strength and tight price structure.',
+    howToRead: 'Momentum-growth playbook built for trend continuation.',
+    watchOut: 'Leaders require tight risk management if the breakout loses volume.',
+  },
+  {
+    key: 'dividend',
+    title: 'Dividend Fortress',
+    tierClass: 'tag-playbook',
+    meaning: 'Attractive dividend yield backed by sustainable profits and lower balance-sheet risk.',
+    howToRead: 'Income-oriented screen for steady cash returns.',
+    watchOut: 'Always check whether dividends come from recurring earnings, not one-time sales.',
+  },
+  {
+    key: 'turnaround',
+    title: 'Turnaround',
+    tierClass: 'tag-playbook',
+    meaning: 'Previously beaten-down stock showing early signs of earnings or price stabilization.',
+    howToRead: 'Higher potential upside paired with higher execution risk.',
+    watchOut: 'Wait for two consecutive improving quarters before taking big positions.',
+  },
+  {
+    key: 'gc',
+    title: 'Golden Cross (GC)',
+    tierClass: 'tag-tech-bull',
+    meaning: 'Short-term moving average crossed above the long-term moving average (bullish trend shift).',
+    howToRead: 'Often marks the start of sustained upward momentum.',
+    watchOut: 'Lags fast moves and can whipsaw in sideways markets.',
+  },
+  {
+    key: 'dc',
+    title: 'Death Cross (DC)',
+    tierClass: 'tag-tech-bear',
+    meaning: 'Short-term moving average crossed below the long-term moving average (bearish shift).',
+    howToRead: 'Signals weakening momentum and elevated downside pressure.',
+    watchOut: 'Confirm with volume and overall market stage before acting.',
+  },
+  {
+    key: 'bb_break',
+    title: 'Bollinger Breakout',
+    tierClass: 'tag-tech-bull',
+    meaning: 'Price pushed outside its recent volatility band, showing a burst of momentum.',
+    howToRead: 'Bullish when accompanied by high relative volume.',
+    watchOut: 'Low-volume breakouts often snap back inside the band.',
+  },
+  {
+    key: 'vcp',
+    title: 'VCP (Volatility Contraction)',
+    tierClass: 'tag-tech-bull',
+    meaning: 'Price swings are tightening in a narrow range as selling pressure dries up.',
+    howToRead: 'Classic launchpad setup before a directional breakout.',
+    watchOut: 'Wait for the actual breakout above resistance on rising volume.',
+  },
+  {
+    key: 'accum',
+    title: 'Smart Money Accumulation',
+    tierClass: 'tag-tech-bull',
+    meaning: 'Up-days are showing stronger volume than down-days, suggesting steady buying.',
+    howToRead: 'Institutional or informed buyers may be building positions quietly.',
+    watchOut: 'A single block trade in a thin stock can skew volume ratios.',
+  },
+  {
+    key: 'dist',
+    title: 'Distribution',
+    tierClass: 'tag-tech-bear',
+    meaning: 'Down-days are seeing heavier volume than up-days, suggesting active selling.',
+    howToRead: 'Supply is outweighing demand near current prices.',
+    watchOut: 'Watch support levels closely for potential breakdowns.',
+  },
+  {
+    key: 'rsi os',
+    title: 'RSI Oversold',
+    tierClass: 'tag-tech-bull',
+    meaning: 'RSI dipped below 35, meaning selling pressure has been intense recently.',
+    howToRead: 'Potential bounce zone when fundamentals remain healthy.',
+    watchOut: 'Oversold stocks can stay oversold in strong Stage 4 downtrends.',
+  },
+  {
+    key: 'rsi ob',
+    title: 'RSI Overbought',
+    tierClass: 'tag-tech-bear',
+    meaning: 'RSI pushed above 70 after rapid recent gains.',
+    howToRead: 'Short-term pullback or sideways pause becomes more likely.',
+    watchOut: 'Strong uptrends can stay overbought longer than expected.',
+  },
+  {
+    key: 'vol spike',
+    title: 'Volume Spike',
+    tierClass: 'tag-tech-bull',
+    meaning: 'Today’s trading volume is unusually high compared to its 20-day average.',
+    howToRead: 'Indicates sudden interest, news, or institutional activity.',
+    watchOut: 'Check whether the high volume happened on a green or red candle.',
+  },
+  {
+    key: 'rs leaders',
+    title: 'RS Leaders',
+    tierClass: 'tag-tech-bull',
+    meaning: 'Relative Strength >= 70: outperforming most other stocks on the CSE.',
+    howToRead: 'Focuses your attention on stocks the market is already rewarding.',
+    watchOut: 'Even market leaders pull back sharply during broad market corrections.',
+  },
+  {
+    key: 'tail',
+    title: 'Macro Tailwind',
+    tierClass: 'tag-safe',
+    meaning: 'Current interest-rate and macro regime tends to support this sector.',
+    howToRead: 'Adds a helpful economic tailwind behind company-level execution.',
+    watchOut: 'Company-specific debt or governance issues can still override macro tailwinds.',
+  },
+  {
+    key: 'head',
+    title: 'Macro Headwind',
+    tierClass: 'tag-sell',
+    meaning: 'Current macro conditions create extra pressure for this sector.',
+    howToRead: 'Demands a larger margin of safety before buying.',
+    watchOut: 'Top-tier leaders can still outperform even inside headwind sectors.',
+  },
+  {
+    key: 'neut',
+    title: 'Macro Neutral',
+    tierClass: 'tag-neutral',
+    meaning: 'Macro conditions are neither a strong tailwind nor a severe headwind.',
+    howToRead: 'Company fundamentals and chart timing drive most of the edge here.',
+    watchOut: 'Watch central-bank policy shifts that can flip sector regimes quickly.',
+  },
+];
+
+const EXPLAINER_MAP = new Map<string, TagExplainerEntry>();
+for (const entry of RAW_EXPLAINERS) {
+  EXPLAINER_MAP.set(entry.key.toLowerCase(), entry);
+}
+
+function normalizeTagKey(raw: string): string {
+  const s = raw.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (s.includes('strong buy')) return 'strong buy';
+  if (s.includes('strong sell')) return 'strong sell';
+  if (s === 'buy') return 'buy';
+  if (s === 'hold') return 'hold';
+  if (s === 'sell') return 'sell';
+  if (s.includes('buy now')) return 'buy now';
+  if (s.includes('accumulate') || s === 'accum') return 'accumulate';
+  if (s.includes('wait')) return 'wait';
+  if (s.includes('watch')) return 'watch';
+  if (s.includes('momentum')) return 'momentum';
+  if (s.includes('avoid') || s.includes('exit')) return 'avoid';
+  if (s.includes('trim')) return 'trim';
+  if (s.includes('stage 1')) return 'stage 1';
+  if (s.includes('stage 2')) return 'stage 2';
+  if (s.includes('stage 3')) return 'stage 3';
+  if (s.includes('stage 4')) return 'stage 4';
+  if (s.includes('sl20')) return 'sl20';
+  if (s.includes('buffett')) return 'buffett';
+  if (s.includes('garp')) return 'garp';
+  if (s.includes('minervini')) return 'minervini';
+  if (s.includes('dividend') || s === 'div') return 'dividend';
+  if (s.includes('turnaround')) return 'turnaround';
+  if (s.includes('golden cross') || s === 'gc') return 'gc';
+  if (s.includes('death cross') || s === 'dc') return 'dc';
+  if (s.includes('bb_break') || s.includes('bollinger')) return 'bb_break';
+  if (s.includes('vcp')) return 'vcp';
+  if (s.includes('smart money accum')) return 'accum';
+  if (s.includes('dist')) return 'dist';
+  if (s.includes('rsi os') || s === 'os' || s.includes('oversold')) return 'rsi os';
+  if (s.includes('rsi ob') || s === 'ob' || s.includes('overbought')) return 'rsi ob';
+  if (s.includes('vol spike') || s.includes('volume spike')) return 'vol spike';
+  if (s.includes('rs leader')) return 'rs leaders';
+  if (s.includes('ai-verified')) return 'ai-verified';
+  if (s.includes('derived bs')) return 'derived bs';
+  if (s.includes('fallback')) return 'fallback';
+  if (s.includes('high risk')) return 'high risk';
+  if (s.includes('low risk')) return 'low risk';
+  if (s.includes('red flag')) return 'red flag';
+  if (s.includes('tailwind') || s === 'tail') return 'tail';
+  if (s.includes('headwind') || s === 'head') return 'head';
+  if (s.includes('neutral') || s === 'neut') return 'neut';
+  return s;
+}
+
+export function getTagExplainer(rawTag: string): TagExplainerEntry {
+  const cleaned = (rawTag || '').trim() || 'Tag';
+  const key = normalizeTagKey(cleaned);
+  const found = EXPLAINER_MAP.get(key);
+  if (found) return found;
+
+  const pretty = cleaned.replace(/_/g, ' ').replace(/\s+/g, ' ');
+  return {
+    key,
+    title: pretty,
+    tierClass: 'tag-neutral',
+    meaning: `Analytical label "${pretty}" highlighting a screening or company attribute.`,
+    howToRead: 'Use it alongside Rating, Safety Tier, and the latest financial report date.',
+    watchOut: 'Never base a buy or sell decision on a single tag alone.',
+  };
+}

@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout.tsx';
+import { TagExplainerProvider } from './components/TagExplainer.tsx';
 import { AppearanceProvider } from './lib/appearance.tsx';
 import { AuthProvider } from './lib/auth.tsx';
 import CompanyDetailPage from './pages/CompanyDetailPage.tsx';
@@ -16,6 +17,7 @@ export default function App() {
     <BrowserRouter>
       <AppearanceProvider>
         <AuthProvider>
+          <TagExplainerProvider methodologyHref="/methodology">
           <Layout>
             <Routes>
               <Route path="/" element={<HomePage />} />
@@ -29,6 +31,7 @@ export default function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Layout>
+          </TagExplainerProvider>
         </AuthProvider>
       </AppearanceProvider>
     </BrowserRouter>

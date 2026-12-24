@@ -27,6 +27,7 @@ import BacktestPage from './components/BacktestPage.js';
 import CloudSyncModal, { type SyncStatusResponse } from './components/CloudSyncModal.js';
 import CommandPalette from './components/CommandPalette.js';
 import FloatingScrollButtons from './components/FloatingScrollButtons.js';
+import { TagExplainerProvider } from './components/TagExplainer.js';
 import CompanyExplorer from './components/CompanyExplorer.js';
 import Dashboard from './components/Dashboard.js';
 import DataCoveragePage from './components/DataCoveragePage.js';
@@ -457,6 +458,7 @@ export default function App() {
   ];
 
   return (
+    <TagExplainerProvider onOpenMethodology={() => navigateTo({ tab: 'methodology' })}>
     <div className="h-screen overflow-hidden font-sans flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <nav
         ref={headerRef}
@@ -837,5 +839,6 @@ export default function App() {
 
       <FloatingScrollButtons scrollContainerRef={mainScrollRef} />
     </div>
+    </TagExplainerProvider>
   );
 }
