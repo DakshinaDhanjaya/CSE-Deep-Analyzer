@@ -26,8 +26,20 @@ import {
   qualRiskBadgeClass,
   ratingBadgeClass,
   safetyBadgeClass,
+  stageBadgeClass,
   techBadgeClass,
 } from '../lib/format.ts';
+
+const SECTOR_MODEL_LABELS: Record<string, string> = {
+  bank: 'CSE Bank (CBSL)',
+  finance_lfc: 'CSE Finance / Leasing',
+  insurance: 'CSE Insurance (IRCSL)',
+  bank_finance: 'CSE Bank / Finance',
+  telecom_utilities: 'CSE Telecom / Utilities',
+  real_estate_hotels: 'CSE Real Estate / Hotels',
+  plantations_fb: 'CSE Plantations / F&B',
+  capital_goods_general: 'CSE Diversified / Industrial',
+};
 
 type ViewMode = 'overview' | 'fundamentals' | 'trader';
 type PlaybookFilter =
@@ -800,7 +812,7 @@ export default function ScreenerPage() {
 
                         <td className="p-2.5 min-w-0" title={it.rating_note || undefined}>
                           <div className="flex flex-wrap items-center gap-1 min-w-0">
-                            <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${ratingBadgeClass(it.rating)}`}>
+                            <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold whitespace-nowrap ${ratingBadgeClass(it.rating)}`}>
                               {it.rating}
                             </span>
                             {isGenuineCap && (
@@ -1023,110 +1035,204 @@ export default function ScreenerPage() {
 
                   {isOpen && (
                     <tr className="bg-[var(--bg-inset)] border-t border-b border-[var(--border-subtle)]" style={{ overflowAnchor: 'none' }}>
-                      <td colSpan={20} className="px-4 py-3 space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
-                          <div className="flex flex-wrap items-center gap-1.5 text-xs min-w-0">
-                            <span className="font-bold text-[var(--text-primary)]">{it.name} ({it.symbol})</span>
-                            <span className={`px-1.5 py-0.5 text-[9px] font-semibold uppercase ${ratingBadgeClass(it.rating)}`}>
-                              {it.rating}
-                            </span>
-                            {it.safety_tier && (
-                              <span className={`px-1.5 py-0.5 text-[9px] font-semibold uppercase ${safetyBadgeClass(it.safety_tier)}`}>
-                                {it.safety_tier}
+                      <td colSpan={20} className="px-4 py-3 space-y-2.5">
+                        {/* 1. Top Summary Header Row */}
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                              <span className="font-bold text-[var(--text-primary)]">{it.name} ({it.symbol})</span>
+                              <span data-tag-explain={SECTOR_MODEL_LABELS[it.drivers_json?.sector_model || ''] || 'CSE Equity'} className="px-1.5 py-0.5 text-[9px] font-semibold uppercase cursor-pointer tag-tech-bull whitespace-nowrap">
+                                {SECTOR_MODEL_LABELS[it.drivers_json?.sector_model || ''] || 'CSE Equity'}
                               </span>
+                              <span className={`px-1.5 py-0.5 text-[9px] font-semibold uppercase whitespace-nowrap ${ratingBadgeClass(it.rating)}`}>
+                                {it.rating}
+                              </span>
+                              {it.safety_tier && (
+                                <span data-tag-explain={it.safety_tier} className={`px-1.5 py-0.5 text-[9px] font-semibold uppercase cursor-pointer whitespace-nowrap ${safetyBadgeClass(it.safety_tier)}`}>
+                                  Safety: {it.safety_tier}
+                                </span>
+                              )}
+                              {it.report_period_used && (
+                                <span className="px-1.5 py-0.5 text-[9px] font-medium uppercase tag-neutral whitespace-nowrap">
+                                  {it.report_period_used}
+                                </span>
+                              )}
+                              {it.drivers_json?.extraction_method && (
+                                <span className="px-1.5 py-0.5 text-[9px] font-medium uppercase tag-neutral whitespace-nowrap">
+                                  {it.drivers_json.extraction_method}
+                                </span>
+                              )}
+                            </div>
+                            {it.drivers_json?.sector_benchmark_note && (
+                              <div className="text-[11px] text-[var(--text-muted)]">{it.drivers_json.sector_benchmark_note}</div>
                             )}
-                            {it.action_status && (
-                              <span className={`px-1.5 py-0.5 text-[9px] font-semibold uppercase ${timing.cls}`}>
-                                {it.action_status}
-                              </span>
-                            )}
-                            {it.market_stage && (
-                              <span data-tag-explain={it.market_stage} className="px-1.5 py-0.5 text-[9px] font-semibold uppercase cursor-pointer tag-neutral">
-                                {it.market_stage}
-                              </span>
+                            {(it.drivers_json?.cross_check_warning || it.drivers_json?.stale_filing_warning) && (
+                              <div className="flex flex-wrap gap-1.5 text-[10px]">
+                                {it.drivers_json?.cross_check_warning && (
+                                  <span data-tag-explain="Caution" className="px-1.5 py-0.5 text-[9px] font-medium tag-mod cursor-pointer">
+                                    {it.drivers_json.cross_check_warning}
+                                  </span>
+                                )}
+                                {it.drivers_json?.stale_filing_warning && (
+                                  <span data-tag-explain="Caution" className="px-1.5 py-0.5 text-[9px] font-medium tag-mod cursor-pointer">
+                                    {it.drivers_json.stale_filing_warning}
+                                  </span>
+                                )}
+                              </div>
                             )}
                           </div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Link to={`/company/${encodeURIComponent(it.symbol)}`} className="px-2.5 py-1 btn-primary font-semibold text-[11px] inline-flex items-center gap-1">
-                              <ExternalLink size={11} /> Full Report
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <Link to={`/company/${encodeURIComponent(it.symbol)}?tab=technical`} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-[10px] font-semibold uppercase whitespace-nowrap">
+                              <span>Tech Chart</span>
+                              <ExternalLink size={10} />
                             </Link>
-                            <button type="button" onClick={() => toggleCompare(it.symbol)} className="px-2.5 py-1 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-[11px] inline-flex items-center gap-1">
-                              <GitCompare size={11} /> Compare
+                            <Link to={`/company/${encodeURIComponent(it.symbol)}`} className="inline-flex items-center gap-1 px-2.5 py-1.5 btn-primary text-[10px] font-semibold uppercase whitespace-nowrap">
+                              <span>View Full Signal &amp; Charts</span>
+                              <ExternalLink size={10} />
+                            </Link>
+                            <button type="button" onClick={() => toggleCompare(it.symbol)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-[10px] font-semibold uppercase whitespace-nowrap">
+                              <GitCompare size={10} /> Compare
                             </button>
-                            <Link to={`/optimizer?symbols=${encodeURIComponent(it.symbol)}`} className="px-2.5 py-1 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-[11px] inline-flex items-center gap-1">
-                              <PieChart size={11} /> Optimizer
+                            <Link to={`/optimizer?symbols=${encodeURIComponent(it.symbol)}`} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-[10px] font-semibold uppercase whitespace-nowrap">
+                              <PieChart size={10} /> Optimizer
                             </Link>
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
-                          <div className="glass-sub p-3 space-y-2 min-w-0">
-                            <div className="font-bold text-[var(--text-primary)] uppercase text-[10px] tracking-wider">Score Drivers, Flags &amp; Playbooks</div>
-                            {it.rating_note && <div className="text-[11px] text-amber-800 dark:text-amber-200 bg-amber-500/10 rounded-[var(--radius-chip)] p-2">{it.rating_note}</div>}
-                            {it.playbooks.length > 0 && (
-                              <div className="flex flex-wrap gap-1">
-                                {it.playbooks.map((pb) => (
-                                  <span key={pb} data-tag-explain={pb} className="px-2 py-0.5 text-[10px] font-semibold cursor-pointer tag-playbook">{pb}</span>
-                                ))}
-                              </div>
-                            )}
-                            {it.flags_json.length > 0 && (
-                              <div className="flex flex-wrap gap-1">
-                                {it.flags_json.map((fl) => (
-                                  <span key={fl} data-tag-explain={fl} className="px-1.5 py-0.5 text-[9px] font-medium cursor-pointer tag-sell">{fl}</span>
-                                ))}
-                              </div>
-                            )}
-                            <div className="space-y-1 text-[11px]">
-                              {(it.drivers_json?.positive_drivers || []).slice(0, 3).map((d, i) => (
-                                <div key={`p-${i}`} className="text-emerald-700 dark:text-emerald-300">+ {d.label}: <span className="text-[var(--text-secondary)]">{d.detail}</span></div>
-                              ))}
-                              {(it.drivers_json?.negative_drivers || []).slice(0, 3).map((d, i) => (
-                                <div key={`n-${i}`} className="text-rose-700 dark:text-rose-300">- {d.label}: <span className="text-[var(--text-secondary)]">{d.detail}</span></div>
-                              ))}
-                            </div>
-                            {it.macro_drivers && <div className="text-[10px] text-[var(--text-muted)] pt-1 border-t border-[var(--border-subtle)]">Macro: {it.macro_drivers}</div>}
-                          </div>
-
-                          <div className="glass-sub p-3 space-y-2 font-mono text-[11px] min-w-0">
-                            <div className="font-sans font-bold text-[var(--text-primary)] uppercase text-[10px] tracking-wider">Technical &amp; Trade Snapshot</div>
-                            {it.action_reason && <div className="font-sans text-[var(--text-secondary)]">{it.action_reason}</div>}
-                            <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[var(--text-primary)]">
-                              <div><span className="text-[var(--text-muted)]">EMA 9/21:</span> {fmtNum(it.tech?.ema_9, 1)} / {fmtNum(it.tech?.ema_21, 1)}</div>
-                              <div><span className="text-[var(--text-muted)]">EMA 50/200:</span> {fmtNum(it.tech?.ema_50, 1)} / {fmtNum(it.tech?.ema_200, 1)}</div>
-                              <div><span className="text-[var(--text-muted)]">RSI / ATR:</span> {fmtNum(it.tech?.rsi_14, 1)} / {fmtNum(it.tech?.atr_14, 2)}</div>
-                              <div><span className="text-[var(--text-muted)]">MACD Hist:</span> {fmtNum(it.tech?.macd_hist, 2)}</div>
-                              <div><span className="text-[var(--text-muted)]">BB L/U:</span> {fmtNum(it.tech?.bb_lower, 1)} / {fmtNum(it.tech?.bb_upper, 1)}</div>
-                              <div><span className="text-[var(--text-muted)]">52W Dist / VCP:</span> {fmtNum(it.pct_from_52w_high, 1)}% / {fmtNum(it.vcp_tightness, 2)}</div>
-                              <div><span className="text-[var(--text-muted)]">Upside / Risk:</span> <span className="text-emerald-700 dark:text-emerald-400">{fmtSigned(it.net_upside_pct, 1, '%')}</span> / <span className="text-rose-700 dark:text-rose-400">{fmtNum(it.net_risk_pct, 1)}%</span></div>
-                              <div><span className="text-[var(--text-muted)]">Avg TOV:</span> {fmtCompactLkr(it.avg_daily_turnover)}</div>
-                              <div><span className="text-[var(--text-muted)]">Parent P/B:</span> {fmtNum(it.parent_pb ?? it.pb, 2)}x</div>
-                              <div><span className="text-[var(--text-muted)]">Cash Conv:</span> {it.cash_conversion != null ? `${it.cash_conversion.toFixed(2)}x` : '-'}</div>
-                              {!fin && (
-                                <>
-                                  <div><span className="text-[var(--text-muted)]">ROIC / ROCE:</span> {fmtNum(it.roic, 1)}% / {fmtNum(it.roce, 1)}%</div>
-                                  <div><span className="text-[var(--text-muted)]">EV/EBIT(DA):</span> {fmtNum(it.ev_ebit, 1)}x / {fmtNum(it.ev_ebitda, 1)}x</div>
-                                  <div><span className="text-[var(--text-muted)]">FCF Yield / IntCov:</span> {fmtNum(it.fcf_yield, 1)}% / {fmtNum(it.interest_coverage, 1)}x</div>
-                                  <div><span className="text-[var(--text-muted)]">Z'' / F-Score:</span> {fmtNum(it.altman_z2, 2)} / {it.piotroski_f != null ? `${it.piotroski_f}/9` : '-'}</div>
-                                </>
+                        {/* 2. Inset CSE Trader Execution Card */}
+                        <div className="glass-sub p-3 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                                CSE Trader Execution Card
+                              </span>
+                              {it.action_status && (
+                                <span data-tag-explain={it.action_status} className={`px-1.5 py-0.5 text-[9px] font-semibold uppercase cursor-pointer whitespace-nowrap ${timing.cls}`}>
+                                  {it.action_status}
+                                </span>
+                              )}
+                              {it.market_stage && (
+                                <span data-tag-explain={it.market_stage} className={`px-1.5 py-0.5 text-[9px] font-semibold uppercase cursor-pointer whitespace-nowrap ${stageBadgeClass(it.market_stage)}`}>
+                                  {it.market_stage}
+                                </span>
                               )}
                             </div>
-                          </div>
-
-                          <div className="glass-sub p-3 space-y-2 flex flex-col justify-between min-w-0">
-                            <div className="space-y-1.5">
-                              <div className="font-bold text-[var(--text-primary)] uppercase text-[10px] tracking-wider">Qualitative Scan</div>
-                              {it.qual ? (
-                                <>
-                                  <span data-tag-explain={it.qual.overall_risk_level} className={`inline-flex px-2 py-0.5 text-[10px] uppercase font-semibold cursor-pointer ${qualRiskBadgeClass(it.qual.overall_risk_level)}`}>
-                                    {it.qual.overall_risk_level}
+                            <div className="flex flex-wrap items-center gap-1">
+                              {it.playbooks.length > 0 ? (
+                                it.playbooks.map((pb) => (
+                                  <span key={pb} data-tag-explain={pb} className="px-2 py-0.5 text-[9px] font-semibold uppercase cursor-pointer tag-playbook whitespace-nowrap">
+                                    {pb}
                                   </span>
-                                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed line-clamp-4">{it.qual.summary_short}</p>
-                                </>
+                                ))
                               ) : (
-                                <p className="text-[11px] text-[var(--text-muted)]">No qualitative report scan synced yet.</p>
+                                <span className="text-[10px] text-[var(--text-muted)]">No playbook match</span>
                               )}
                             </div>
+                          </div>
+                          {it.action_reason && (
+                            <div className="text-[11px] text-[var(--text-secondary)]">{it.action_reason}</div>
+                          )}
+                          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[11px] font-mono tabular-nums">
+                            <div>
+                              <div className="text-[9px] font-sans font-semibold uppercase tracking-wider text-[var(--text-muted)]">Entry Zone</div>
+                              <div className="font-bold text-[var(--text-primary)]">
+                                {it.entry_zone_low != null && it.entry_zone_high != null
+                                  ? `${it.entry_zone_low.toFixed(2)} - ${it.entry_zone_high.toFixed(2)}`
+                                  : '—'}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[9px] font-sans font-semibold uppercase tracking-wider text-[var(--text-muted)]">Stop-Loss (ATR/Swing)</div>
+                              <div className="font-bold text-rose-700 dark:text-rose-400">
+                                {it.stop_loss != null ? `Rs. ${it.stop_loss.toFixed(2)}` : '—'}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[9px] font-sans font-semibold uppercase tracking-wider text-[var(--text-muted)]">Target Price</div>
+                              <div className="font-bold text-emerald-700 dark:text-emerald-400">
+                                {it.target_price != null ? `Rs. ${it.target_price.toFixed(2)}` : '—'}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[9px] font-sans font-semibold uppercase tracking-wider text-[var(--text-muted)]">Net R:R (2.24% fees)</div>
+                              <div className="font-bold text-[var(--text-primary)]">
+                                {it.net_rr_ratio != null && it.net_rr_ratio > 0 ? `1 : ${it.net_rr_ratio.toFixed(2)}` : '—'}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[9px] font-sans font-semibold uppercase tracking-wider text-[var(--text-muted)]">RS vs ASPI (63D)</div>
+                              <div className="font-bold text-[var(--text-primary)]">
+                                {it.rs_rating != null ? `RS ${it.rs_rating}` : '—'}
+                                {it.rs_vs_aspi_63d_pct != null
+                                  ? ` (${it.rs_vs_aspi_63d_pct >= 0 ? '+' : ''}${it.rs_vs_aspi_63d_pct.toFixed(1)}%)`
+                                  : ''}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[9px] font-sans font-semibold uppercase tracking-wider text-[var(--text-muted)]">10D Accum Ratio</div>
+                              <div className="font-bold text-[var(--text-primary)]">
+                                {it.accum_ratio_10d != null ? `${it.accum_ratio_10d.toFixed(2)}x` : '—'}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[9px] font-sans font-semibold uppercase tracking-wider text-[var(--text-muted)]">52W High Prox</div>
+                              <div className="font-bold text-[var(--text-primary)]">
+                                {it.pct_from_52w_high != null ? `${it.pct_from_52w_high.toFixed(1)}%` : '—'}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* 3. Green & Red Flags Row */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-bold uppercase mr-1 text-emerald-700 dark:text-emerald-400">Green Flags:</span>
+                            {(it.drivers_json?.green_flags ?? []).length > 0 ? (
+                              (it.drivers_json?.green_flags ?? []).map((gf) => (
+                                <span key={gf} data-tag-explain={gf} className="px-1.5 py-0.5 text-[9px] font-medium cursor-pointer tag-safe">+ {gf}</span>
+                              ))
+                            ) : (
+                              <span className="text-[10px] text-[var(--text-muted)]">None</span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-bold uppercase mr-1 text-rose-700 dark:text-rose-400">Red Flags:</span>
+                            {(it.drivers_json?.red_flags ?? []).length > 0 ? (
+                              (it.drivers_json?.red_flags ?? []).map((rf) => (
+                                <span key={rf} data-tag-explain={rf} className="px-1.5 py-0.5 text-[9px] font-medium cursor-pointer tag-sell">! {rf}</span>
+                              ))
+                            ) : (
+                              <span className="text-[10px] text-[var(--text-muted)]">None</span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* 4. Bottom Compact Metrics Strip + Qualitative Scan */}
+                        <div className="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-12 gap-2 text-[10px] pt-2 border-t border-[var(--border-subtle)] font-mono tabular-nums">
+                          <div><span className="block font-sans text-[var(--text-muted)]">Parent P/B</span><strong className="text-[var(--text-primary)]">{(it.parent_pb ?? it.pb) != null ? `${(it.parent_pb ?? it.pb)!.toFixed(2)}x` : '—'}</strong></div>
+                          <div><span className="block font-sans text-[var(--text-muted)]">ROE</span><strong className="text-[var(--text-primary)]">{it.roe != null ? `${it.roe.toFixed(1)}%` : '—'}</strong></div>
+                          <div><span className="block font-sans text-[var(--text-muted)]">Div %</span><strong className="text-[var(--text-primary)]">{it.div_yield != null ? `${it.div_yield.toFixed(2)}%` : '—'}</strong></div>
+                          <div><span className="block font-sans text-[var(--text-muted)]">Cash Conv</span><strong className="text-[var(--text-primary)]">{it.cash_conversion != null ? `${it.cash_conversion.toFixed(2)}x` : '—'}</strong></div>
+                          {!fin && (
+                            <>
+                              <div><span className="block font-sans text-[var(--text-muted)]">ROIC</span><strong className="text-[var(--text-primary)]">{it.roic != null ? `${it.roic.toFixed(1)}%` : '—'}</strong></div>
+                              <div><span className="block font-sans text-[var(--text-muted)]">ROCE</span><strong className="text-[var(--text-primary)]">{it.roce != null ? `${it.roce.toFixed(1)}%` : '—'}</strong></div>
+                              <div><span className="block font-sans text-[var(--text-muted)]">EV/EBIT</span><strong className="text-[var(--text-primary)]">{it.ev_ebit != null ? `${it.ev_ebit.toFixed(1)}x` : '—'}</strong></div>
+                              <div><span className="block font-sans text-[var(--text-muted)]">EV/EBITDA</span><strong className="text-[var(--text-primary)]">{it.ev_ebitda != null ? `${it.ev_ebitda.toFixed(1)}x` : '—'}</strong></div>
+                              <div><span className="block font-sans text-[var(--text-muted)]">FCF Yield</span><strong className="text-[var(--text-primary)]">{it.fcf_yield != null ? `${it.fcf_yield.toFixed(1)}%` : '—'}</strong></div>
+                              <div><span className="block font-sans text-[var(--text-muted)]">Int Cov</span><strong className="text-[var(--text-primary)]">{it.interest_coverage != null ? `${it.interest_coverage.toFixed(1)}x` : '—'}</strong></div>
+                              <div><span className="block font-sans text-[var(--text-muted)]">Z&apos;&apos; / F-Score</span><strong className="text-[var(--text-primary)]">{it.altman_z2 != null ? it.altman_z2.toFixed(2) : '—'} / {it.piotroski_f != null ? `${it.piotroski_f}/9` : '—'}</strong></div>
+                            </>
+                          )}
+                          <div>
+                            <span className="block font-sans text-[var(--text-muted)]">Qual Scan</span>
+                            {it.qual ? (
+                              <span data-tag-explain={it.qual.overall_risk_level} className={`inline-flex px-1.5 py-0 text-[9px] font-sans font-semibold uppercase cursor-pointer ${qualRiskBadgeClass(it.qual.overall_risk_level)}`}>
+                                {it.qual.overall_risk_level}
+                              </span>
+                            ) : (
+                              <span className="text-[var(--text-muted)]">—</span>
+                            )}
                           </div>
                         </div>
                       </td>
