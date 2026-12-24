@@ -4,6 +4,7 @@ import type { ScreenerRow } from '../types.js';
 import DisclaimerBanner from './DisclaimerBanner.js';
 import CompanySearchInput from './CompanySearchInput.js';
 import { getBadgeClass, useThemeTokens } from '../theme.js';
+import { actionTagClass, stageTagClass } from '../lib/utils.js';
 import {
   getMacroBadgeVariant,
   getRatingBadgeVariant,
@@ -1650,30 +1651,20 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                               CSE Trader Execution Card
                             </span>
                             {r.action_status && (
-                              <StatusBadge
-                                variant={
-                                  r.action_status === 'BUY NOW (Aligned)'
-                                    ? 'emerald'
-                                    : r.action_status === 'ACCUMULATE (Value Dip)'
-                                      ? 'blue'
-                                      : r.action_status === 'WAIT FOR BREAKOUT'
-                                        ? 'amber'
-                                        : r.action_status === 'TRADER MOMENTUM'
-                                          ? 'purple'
-                                          : r.action_status === 'AVOID / EXIT'
-                                            ? 'rose'
-                                            : 'slate'
-                                }
-                              >
+                              <StatusBadge semanticClass={actionTagClass(r.action_status)}>
                                 {r.action_status}
                               </StatusBadge>
                             )}
-                            {r.market_stage && <StatusBadge variant="slate">{r.market_stage}</StatusBadge>}
+                            {r.market_stage && (
+                              <StatusBadge semanticClass={stageTagClass(r.market_stage)}>
+                                {r.market_stage}
+                              </StatusBadge>
+                            )}
                           </div>
                           <div className="flex flex-wrap items-center gap-1">
                             {(r.playbooks ?? []).length > 0 ? (
                               (r.playbooks ?? []).map((pb) => (
-                                <StatusBadge key={pb} variant="blue">
+                                <StatusBadge key={pb} semanticClass="tag-playbook">
                                   {pb}
                                 </StatusBadge>
                               ))

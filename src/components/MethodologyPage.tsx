@@ -492,7 +492,7 @@ export default function MethodologyPage() {
       </div>
 
       {/* Cloud Web & Sync Architecture */}
-      <section className={`glass-surface rounded-xl border p-4 space-y-3 ${isDark ? 'border-slate-700/70' : 'border-slate-200'}`}>
+      <section className="glass-surface p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Cloud size={18} className="text-sky-500" />
@@ -509,19 +509,15 @@ export default function MethodologyPage() {
             href="https://cse-deep-analyzer.vercel.app"
             target="_blank"
             rel="noopener noreferrer"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
-              isDark
-                ? 'border-sky-500/40 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20'
-                : 'border-sky-300 bg-sky-50 text-sky-700 hover:bg-sky-100'
-            }`}
+            className="accent-soft-btn inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold transition"
           >
             Open Cloud Web <ExternalLink size={12} />
           </a>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-          <div className="glass-subsurface rounded-lg p-3 space-y-1">
-            <div className={`text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-sky-300' : 'text-sky-700'}`}>
+          <div className="glass-subsurface p-3 space-y-1">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-text)]">
               Role Split
             </div>
             <p className={`leading-relaxed ${t.muted}`}>
@@ -530,7 +526,7 @@ export default function MethodologyPage() {
             </p>
           </div>
 
-          <div className="glass-subsurface rounded-lg p-3 space-y-1">
+          <div className="glass-subsurface p-3 space-y-1">
             <div className={`text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 ${isDark ? 'text-emerald-300' : 'text-emerald-700'}`}>
               <ShieldCheck size={12} /> Verified-Only Sync Gate
             </div>
@@ -541,7 +537,7 @@ export default function MethodologyPage() {
             </p>
           </div>
 
-          <div className="glass-subsurface rounded-lg p-3 space-y-1">
+          <div className="glass-subsurface p-3 space-y-1">
             <div className={`text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
               Data Parity &amp; Caveats
             </div>
@@ -552,8 +548,8 @@ export default function MethodologyPage() {
             </p>
           </div>
 
-          <div className="glass-subsurface rounded-lg p-3 space-y-1">
-            <div className={`text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+          <div className="glass-subsurface p-3 space-y-1">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
               Hosted URL &amp; Theme Support
             </div>
             <p className={`leading-relaxed ${t.muted}`}>

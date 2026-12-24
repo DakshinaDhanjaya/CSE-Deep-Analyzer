@@ -95,82 +95,108 @@ export function fmtColomboDateTime(raw: string | null | undefined): string {
 export function ratingBadgeClass(rating: string | null | undefined): string {
   switch (rating) {
     case 'Strong Buy':
-      return 'badge-strong-buy bg-emerald-500/12 text-emerald-800 border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30';
+      return 'tag-strong-buy';
     case 'Buy':
-      return 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/25';
+      return 'tag-buy';
     case 'Hold':
-      return 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/25';
+      return 'tag-hold';
     case 'Sell':
-      return 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/25';
+      return 'tag-sell';
     case 'Strong Sell':
-      return 'badge-strong-sell bg-rose-500/12 text-rose-800 border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30';
+      return 'tag-strong-sell';
     default:
-      return 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-700/25 dark:text-slate-300 dark:border-slate-600/40';
+      return 'tag-neutral';
   }
 }
 
 export function actionBadgeClass(status: string | null | undefined): string {
   switch (status) {
     case 'BUY NOW (Aligned)':
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-400/40';
+      return 'tag-action-buy-now';
     case 'ACCUMULATE (Value Dip)':
-      return 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/20 dark:text-sky-300 dark:border-sky-400/40';
+      return 'tag-action-accumulate';
     case 'WAIT FOR BREAKOUT':
-      return 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-400/40';
+      return 'tag-action-wait';
     case 'TRADER MOMENTUM':
-      return 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-500/20 dark:text-purple-300 dark:border-purple-400/40';
+      return 'tag-action-momentum';
     case 'AVOID / EXIT':
-      return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-400/40';
+      return 'tag-action-avoid';
     default:
-      return 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-700/40 dark:text-slate-300 dark:border-slate-600/40';
+      return 'tag-neutral';
   }
 }
 
 export function safetyBadgeClass(tier: string | null | undefined): string {
   switch (tier) {
+    case 'Safe':
+    case 'Low Risk':
+      return 'tag-safe';
+    case 'Moderate':
+    case 'Mod':
     case 'Caution':
-      return 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/25';
+      return 'tag-mod';
     case 'High Risk':
-      return 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/25';
+    case 'Distressed':
+      return 'tag-risk-high';
     default:
-      return 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-zinc-900/60 dark:text-zinc-400 dark:border-zinc-800';
+      return 'tag-neutral';
   }
 }
 
 export function techBadgeClass(sig: string | null | undefined): string {
-  if (!sig) return 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-700/30 dark:text-slate-400 dark:border-slate-600/40';
-  if (sig.includes('Strong Bullish')) return 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-500/25 dark:text-emerald-200 dark:border-emerald-400/40';
-  if (sig.includes('Bullish')) return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30';
-  if (sig.includes('Strong Bearish')) return 'bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-500/25 dark:text-rose-200 dark:border-rose-400/40';
-  if (sig.includes('Bearish')) return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30';
-  return 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-700/40 dark:text-slate-300 dark:border-slate-600/40';
+  if (!sig) return 'tag-neutral';
+  const low = sig.toLowerCase();
+  if (low.includes('bull') || low === 'gc' || low === 'bb_break' || low === 'vcp' || low === 'accum' || low === 'os') {
+    return 'tag-tech-bull';
+  }
+  if (low.includes('bear') || low === 'dc' || low === 'dist' || low === 'ob') {
+    return 'tag-tech-bear';
+  }
+  return 'tag-neutral';
+}
+
+export function stageBadgeClass(stage: string | number | null | undefined): string {
+  const s = String(stage ?? '').trim();
+  if (s.includes('2')) return 'tag-stage-2';
+  if (s.includes('1')) return 'tag-stage-1';
+  if (s.includes('3')) return 'tag-stage-3';
+  if (s.includes('4')) return 'tag-stage-4';
+  return 'tag-neutral';
+}
+
+export function confidenceBadgeClass(conf: string | null | undefined): string {
+  const s = (conf || '').toUpperCase();
+  if (s === 'H' || s === 'HIGH') return 'tag-conf-h';
+  if (s === 'M' || s === 'MEDIUM') return 'tag-conf-m';
+  if (s === 'L' || s === 'LOW') return 'tag-conf-l';
+  return 'tag-neutral';
 }
 
 export function qualRiskBadgeClass(level: string | null | undefined): string {
   switch ((level || '').toLowerCase()) {
     case 'clean':
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30';
+      return 'tag-safe';
     case 'watch':
     case 'medium':
-      return 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-400/40';
+      return 'tag-mod';
     case 'high':
     case 'red_flag':
-      return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-400/40';
+      return 'tag-risk-high';
     default:
-      return 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-700/30 dark:text-slate-400 dark:border-slate-600/40';
+      return 'tag-neutral';
   }
 }
 
 export function verificationBadgeInfo(method: string): { label: string; cls: string } {
   switch (method) {
     case 'manual':
-      return { label: 'Manual Verified', cls: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/35' };
+      return { label: 'Manual Verified', cls: 'tag-verified-manual' };
     case 'ai_verified':
-      return { label: 'AI-Verified (5-Gate)', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35' };
+      return { label: 'AI-Verified (5-Gate)', cls: 'tag-verified-ai' };
     case 'pdfplumber':
-      return { label: 'PDFPlumber Verified', cls: 'bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-500/15 dark:text-cyan-300 dark:border-cyan-500/35' };
+      return { label: 'PDFPlumber Verified', cls: 'tag-tech-bull' };
     default:
-      return { label: 'Rule Verified', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/35' };
+      return { label: 'Rule Verified', cls: 'tag-playbook' };
   }
 }
 

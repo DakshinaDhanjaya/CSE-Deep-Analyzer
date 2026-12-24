@@ -235,7 +235,7 @@ export default function DataQualityAuditPanel({ onInspectSymbol }: DataQualityAu
   return (
     <div className="space-y-4">
       {/* Header Controls & KPI Strip */}
-      <div className="glass-surface rounded-xl p-4 space-y-4">
+      <div className="glass-surface p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <ShieldCheck className="w-5 h-5 text-emerald-500" />
@@ -255,11 +255,7 @@ export default function DataQualityAuditPanel({ onInspectSymbol }: DataQualityAu
               type="button"
               onClick={runAudit}
               disabled={loading}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer disabled:opacity-60 ${
-                t.isDark
-                  ? 'border-blue-500/40 bg-blue-500/15 text-blue-300 hover:bg-blue-500/25'
-                  : 'border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100'
-              }`}
+              className="accent-soft-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition cursor-pointer disabled:opacity-60"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               {loading ? 'Running…' : 'Run Fresh Audit'}
@@ -290,7 +286,7 @@ export default function DataQualityAuditPanel({ onInspectSymbol }: DataQualityAu
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {/* Clean Accuracy */}
-              <div className="glass-subsurface rounded-lg p-3 space-y-1.5">
+              <div className="glass-subsurface p-3 space-y-1.5">
                 <div className={`text-[10px] font-bold uppercase tracking-wider ${t.textMuted}`}>
                   Clean Accuracy
                 </div>
@@ -311,7 +307,7 @@ export default function DataQualityAuditPanel({ onInspectSymbol }: DataQualityAu
               </div>
 
               {/* Critical Issues */}
-              <div className="glass-subsurface rounded-lg p-3 space-y-1">
+              <div className="glass-subsurface p-3 space-y-1">
                 <div className={`text-[10px] font-bold uppercase tracking-wider ${t.textMuted}`}>
                   Critical Issues
                 </div>
@@ -323,7 +319,7 @@ export default function DataQualityAuditPanel({ onInspectSymbol }: DataQualityAu
               </div>
 
               {/* High Issues */}
-              <div className="glass-subsurface rounded-lg p-3 space-y-1">
+              <div className="glass-subsurface p-3 space-y-1">
                 <div className={`text-[10px] font-bold uppercase tracking-wider ${t.textMuted}`}>
                   High Issues
                 </div>
@@ -335,7 +331,7 @@ export default function DataQualityAuditPanel({ onInspectSymbol }: DataQualityAu
               </div>
 
               {/* TradingView Alignment */}
-              <div className="glass-subsurface rounded-lg p-3 space-y-1">
+              <div className="glass-subsurface p-3 space-y-1">
                 <div className={`text-[10px] font-bold uppercase tracking-wider ${t.textMuted}`}>
                   TradingView Alignment (±20%)
                 </div>
@@ -385,7 +381,7 @@ export default function DataQualityAuditPanel({ onInspectSymbol }: DataQualityAu
 
       {/* TradingView Extreme Outliers Mini-Table */}
       {data && (
-        <div className="glass-surface rounded-xl overflow-hidden">
+        <div className="glass-surface overflow-hidden">
           <button
             type="button"
             onClick={() => setTvOpen((o) => !o)}
@@ -470,7 +466,7 @@ export default function DataQualityAuditPanel({ onInspectSymbol }: DataQualityAu
       )}
 
       {/* Flagged Reports Table */}
-      <div className="glass-surface rounded-xl overflow-hidden">
+      <div className="glass-surface overflow-hidden">
         <div className={`p-3 border-b flex flex-wrap items-center justify-between gap-2 ${t.isDark ? 'border-slate-800/80' : 'border-slate-200'}`}>
           <div className="flex flex-wrap items-center gap-2">
             {/* Severity Pills */}

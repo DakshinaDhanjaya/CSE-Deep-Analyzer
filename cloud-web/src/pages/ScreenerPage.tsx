@@ -76,13 +76,13 @@ function getSortValue(it: ScreenerItem, key: SortKey): number | null {
 }
 
 function formatTimingShort(st?: string | null): { label: string; cls: string } {
-  if (!st) return { label: '-', cls: 'bg-slate-500/15 text-slate-400 border-slate-500/20' };
-  if (st === 'BUY NOW (Aligned)') return { label: 'BUY NOW', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' };
-  if (st === 'ACCUMULATE (Value Dip)') return { label: 'ACCUMULATE', cls: 'bg-sky-500/20 text-sky-300 border-sky-500/30' };
-  if (st === 'WAIT FOR BREAKOUT') return { label: 'WAIT', cls: 'bg-amber-500/20 text-amber-300 border-amber-500/30' };
-  if (st === 'TRADER MOMENTUM') return { label: 'MOMENTUM', cls: 'bg-purple-500/20 text-purple-300 border-purple-500/30' };
-  if (st === 'AVOID / EXIT') return { label: 'AVOID', cls: 'bg-rose-500/20 text-rose-300 border-rose-500/30' };
-  return { label: 'WATCH', cls: 'bg-slate-500/15 text-slate-300 border-slate-500/25' };
+  if (!st) return { label: '-', cls: 'tag-neutral' };
+  if (st === 'BUY NOW (Aligned)') return { label: 'BUY NOW', cls: 'tag-action-buy-now' };
+  if (st === 'ACCUMULATE (Value Dip)') return { label: 'ACCUMULATE', cls: 'tag-action-accumulate' };
+  if (st === 'WAIT FOR BREAKOUT') return { label: 'WAIT', cls: 'tag-action-wait' };
+  if (st === 'TRADER MOMENTUM') return { label: 'MOMENTUM', cls: 'tag-action-momentum' };
+  if (st === 'AVOID / EXIT') return { label: 'AVOID', cls: 'tag-action-avoid' };
+  return { label: 'WATCH', cls: 'tag-action-wait' };
 }
 
 function formatSafetyShort(grade?: string | null): string {
@@ -102,16 +102,16 @@ function formatPlaybookShort(pb: string): string {
 }
 
 function formatMacroShort(stance?: string | null): { label: string; cls: string } {
-  if (!stance) return { label: 'Neut', cls: 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-zinc-900/60 dark:text-zinc-400 dark:border-zinc-800' };
-  if (stance.includes('Tailwind')) return { label: 'Tail', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30' };
-  if (stance.includes('Headwind')) return { label: 'Head', cls: 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30' };
-  return { label: 'Neut', cls: 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-zinc-900/60 dark:text-zinc-400 dark:border-zinc-800' };
+  if (!stance) return { label: 'Neut', cls: 'tag-neutral' };
+  if (stance.includes('Tailwind')) return { label: 'Tail', cls: 'tag-safe' };
+  if (stance.includes('Headwind')) return { label: 'Head', cls: 'tag-sell' };
+  return { label: 'Neut', cls: 'tag-neutral' };
 }
 
 function techTagCls(tag: string): string {
-  if (tag === 'GC' || tag === 'OS' || tag === 'BB_BREAK') return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
-  if (tag === 'OB') return 'bg-rose-500/15 text-rose-300 border-rose-500/30';
-  return 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+  if (tag === 'GC' || tag === 'OS' || tag === 'BB_BREAK' || tag === 'VCP' || tag === 'Accum') return 'tag-tech-bull';
+  if (tag === 'OB' || tag === 'DC' || tag === 'Dist') return 'tag-tech-bear';
+  return 'tag-hold';
 }
 
 export default function ScreenerPage() {

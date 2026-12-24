@@ -91,24 +91,44 @@ export function KpiCard({
 
 export function StatusBadge({
   variant = 'slate',
+  semanticClass,
   children,
   title,
   className = '',
 }: {
   key?: string | number;
   variant?: BadgeVariant;
+  semanticClass?: string;
   children: ReactNode;
   title?: string;
   className?: string;
 }) {
   const t = useThemeTokens();
+  const label = typeof children === 'string' ? children.trim() : '';
+  const autoTag =
+    semanticClass ??
+    (label === 'Strong Buy'
+      ? 'tag-strong-buy'
+      : label === 'Strong Sell' || label === 'Avoid'
+        ? 'tag-strong-sell'
+        : label === 'Buy'
+          ? 'tag-buy'
+          : label === 'Hold'
+            ? 'tag-hold'
+            : label === 'Sell'
+              ? 'tag-sell'
+              : label === 'Safe' || label === 'Low Risk' || label === 'CLEAN'
+                ? 'tag-safe'
+                : label === 'High Risk' || label === 'Distressed' || label === 'RED FLAG'
+                  ? 'tag-risk-high'
+                  : label === 'Moderate' || label === 'Mod' || label === 'Caution'
+                    ? 'tag-mod'
+                    : getBadgeClass(variant, t.isDark));
+
   return (
     <span
       title={title}
-      className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide border rounded-md ${getBadgeClass(
-        variant,
-        t.isDark
-      )} ${className}`}
+      className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10px] uppercase tracking-wide ${autoTag} ${className}`}
     >
       {children}
     </span>

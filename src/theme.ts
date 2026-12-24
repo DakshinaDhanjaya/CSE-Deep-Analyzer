@@ -30,76 +30,49 @@ export interface ThemeTokens {
 export function getThemeTokens(isDark: boolean): ThemeTokens {
   return {
     isDark,
-    pageBg: isDark
-      ? 'glass-page-bg bg-[#0B0F19] text-slate-100'
-      : 'glass-page-bg bg-slate-50 text-slate-900',
-    card: isDark
-      ? 'glass-surface text-slate-100'
-      : 'glass-surface text-slate-900',
-    subCard: isDark
-      ? 'glass-subsurface text-slate-100'
-      : 'glass-subsurface text-slate-900',
-    cardHeader: isDark
-      ? 'glass-subsurface border-b border-[var(--border-subtle)]'
-      : 'glass-subsurface border-b border-[var(--border-subtle)]',
-    input: isDark
-      ? 'glass-input text-slate-100 placeholder-slate-500 focus:outline-none'
-      : 'glass-input text-slate-900 placeholder-slate-400 focus:outline-none',
-    microLabel: isDark
-      ? 'text-[11px] font-semibold uppercase tracking-wider text-slate-400'
-      : 'text-[11px] font-semibold uppercase tracking-wider text-slate-500',
-    muted: isDark ? 'text-slate-400' : 'text-slate-500',
-    heading: isDark ? 'text-slate-100' : 'text-slate-900',
-    textPrimary: isDark ? 'text-slate-100' : 'text-slate-900',
-    textSecondary: isDark ? 'text-slate-300' : 'text-slate-600',
-    textHeading: isDark ? 'text-slate-200' : 'text-slate-800',
-    textMuted: isDark ? 'text-slate-400' : 'text-slate-500',
+    pageBg: 'glass-page-bg bg-[var(--bg-canvas)] text-[var(--text-primary)]',
+    card: 'glass-surface text-[var(--text-primary)]',
+    subCard: 'glass-subsurface text-[var(--text-primary)]',
+    cardHeader: 'glass-subsurface border-b border-[var(--border-subtle)]',
+    input: 'glass-input text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none',
+    microLabel: 'text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]',
+    muted: 'text-[var(--text-muted)]',
+    heading: 'text-[var(--text-primary)]',
+    textPrimary: 'text-[var(--text-primary)]',
+    textSecondary: 'text-[var(--text-secondary)]',
+    textHeading: 'text-[var(--text-primary)]',
+    textMuted: 'text-[var(--text-muted)]',
     primaryBtn: 'btn-primary font-semibold',
-    aiBtn: 'bg-purple-600 hover:bg-purple-500 text-white font-semibold rounded-lg transition-colors',
-    secondaryBtn: isDark
-      ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg transition-colors'
-      : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg transition-colors',
-    tabActive: 'bg-blue-600 text-white font-semibold rounded-lg transition-colors',
-    tabInactive: isDark
-      ? 'bg-slate-900/80 text-slate-300 border border-slate-700/70 hover:bg-slate-800 rounded-lg transition-colors'
-      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors',
-    tableHeader: isDark
-      ? 'bg-slate-950/80 text-slate-400 border-b border-slate-800/80'
-      : 'bg-slate-50 text-slate-500 border-b border-slate-200',
-    tableRowHover: isDark ? 'glass-row-hover hover:bg-slate-800/50' : 'glass-row-hover hover:bg-blue-50/50',
-    divider: isDark ? 'divide-slate-800/80' : 'divide-slate-200',
-    border: isDark ? 'border-slate-800/80' : 'border-slate-200',
+    aiBtn: 'bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-[var(--radius-control)] transition-colors',
+    secondaryBtn:
+      'bg-[var(--bg-surface)] hover:bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-default)] rounded-[var(--radius-control)] transition-colors',
+    tabActive: 'btn-primary font-semibold',
+    tabInactive:
+      'bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-default)] hover:bg-[var(--bg-inset)] hover:text-[var(--text-primary)] rounded-[var(--radius-control)] transition-colors',
+    tableHeader:
+      'bg-[var(--bg-inset)] text-[var(--text-muted)] border-b border-[var(--border-subtle)]',
+    tableRowHover: 'glass-row-hover hover:bg-[var(--bg-inset)]',
+    divider: 'divide-[var(--border-subtle)]',
+    border: 'border-[var(--border-subtle)]',
   };
 }
 
-export function getBadgeClass(variant: BadgeVariant, isDark: boolean): string {
+export function getBadgeClass(variant: BadgeVariant, _isDark: boolean): string {
   switch (variant) {
     case 'emerald':
-      return isDark
-        ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-        : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+      return 'tag-buy';
     case 'amber':
-      return isDark
-        ? 'bg-amber-500/15 text-amber-400 border-amber-500/30'
-        : 'bg-amber-50 text-amber-700 border-amber-200';
+      return 'tag-hold';
     case 'red':
     case 'rose':
-      return isDark
-        ? 'bg-rose-500/15 text-rose-400 border-rose-500/30'
-        : 'bg-rose-50 text-rose-700 border-rose-200';
+      return 'tag-sell';
     case 'blue':
-      return isDark
-        ? 'bg-blue-500/15 text-blue-400 border-blue-500/30'
-        : 'bg-blue-50 text-blue-700 border-blue-200';
+      return 'tag-tech-bull';
     case 'purple':
-      return isDark
-        ? 'bg-purple-500/15 text-purple-300 border-purple-500/30'
-        : 'bg-purple-50 text-purple-700 border-purple-200';
+      return 'tag-playbook';
     case 'slate':
     default:
-      return isDark
-        ? 'bg-slate-800 text-slate-300 border-slate-700'
-        : 'bg-slate-100 text-slate-700 border-slate-200';
+      return 'tag-neutral';
   }
 }
 

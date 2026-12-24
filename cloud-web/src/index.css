@@ -745,3 +745,428 @@ html.dark[data-ui-theme="classic"] .badge-strong-sell {
   background-color: var(--accent-hover);
 }
 
+
+/* ==========================================================================
+   PSYCHOLOGY-DRIVEN SEMANTIC TAG SYSTEM (WCAG AA >= 4.5:1)
+   Tier 1 (Solid Filled, 600) = High Conviction / Urgent
+   Tier 2 (Soft Tinted + 1px Border, 500) = Moderate / Supportive
+   Tier 3 (Subtle Muted Outline, 500) = Neutral / Context
+   ========================================================================== */
+
+:where(
+  .tag-strong-buy,
+  .tag-buy,
+  .tag-hold,
+  .tag-sell,
+  .tag-strong-sell,
+  .tag-action-buy-now,
+  .tag-action-accumulate,
+  .tag-action-wait,
+  .tag-action-avoid,
+  .tag-action-momentum,
+  .tag-safe,
+  .tag-mod,
+  .tag-risk-high,
+  .tag-stage-1,
+  .tag-stage-2,
+  .tag-stage-3,
+  .tag-stage-4,
+  .tag-conf-h,
+  .tag-conf-m,
+  .tag-conf-l,
+  .tag-prestige,
+  .tag-verified-ai,
+  .tag-verified-manual,
+  .tag-derived,
+  .tag-playbook,
+  .tag-tech-bull,
+  .tag-tech-bear,
+  .tag-neutral
+) {
+  border-radius: var(--radius-chip);
+  corner-shape: squircle;
+  border-width: 1px;
+  border-style: solid;
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-ui-theme="classic"] :where(
+  .tag-strong-buy,
+  .tag-buy,
+  .tag-hold,
+  .tag-sell,
+  .tag-strong-sell,
+  .tag-action-buy-now,
+  .tag-action-accumulate,
+  .tag-action-wait,
+  .tag-action-avoid,
+  .tag-action-momentum,
+  .tag-safe,
+  .tag-mod,
+  .tag-risk-high,
+  .tag-stage-1,
+  .tag-stage-2,
+  .tag-stage-3,
+  .tag-stage-4,
+  .tag-conf-h,
+  .tag-conf-m,
+  .tag-conf-l,
+  .tag-prestige,
+  .tag-verified-ai,
+  .tag-verified-manual,
+  .tag-derived,
+  .tag-playbook,
+  .tag-tech-bull,
+  .tag-tech-bear,
+  .tag-neutral
+) {
+  corner-shape: round;
+}
+
+/* --- 1. Rating Hierarchy --- */
+.tag-strong-buy {
+  background-color: #047857;
+  border-color: #065f46;
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(4, 120, 87, 0.24);
+}
+html.dark .tag-strong-buy {
+  background-color: #10b981;
+  border-color: #34d399;
+  color: #022c22;
+  box-shadow: 0 1px 3px rgba(16, 185, 129, 0.28);
+}
+
+.tag-buy {
+  background-color: rgba(15, 118, 110, 0.1);
+  border-color: rgba(15, 118, 110, 0.34);
+  color: #0f766e;
+  font-weight: 500;
+}
+html.dark .tag-buy {
+  background-color: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.34);
+  color: #34d399;
+}
+
+.tag-hold {
+  background-color: rgba(217, 119, 6, 0.1);
+  border-color: rgba(217, 119, 6, 0.34);
+  color: #92400e;
+  font-weight: 500;
+}
+html.dark .tag-hold {
+  background-color: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.34);
+  color: #fbbf24;
+}
+
+.tag-sell {
+  background-color: rgba(190, 18, 60, 0.09);
+  border-color: rgba(190, 18, 60, 0.32);
+  color: #be123c;
+  font-weight: 500;
+}
+html.dark .tag-sell {
+  background-color: rgba(244, 63, 94, 0.14);
+  border-color: rgba(251, 113, 133, 0.34);
+  color: #fb7185;
+}
+
+.tag-strong-sell {
+  background-color: #dc2626;
+  border-color: #b91c1c;
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(220, 38, 38, 0.24);
+}
+html.dark .tag-strong-sell {
+  background-color: #dc2626;
+  border-color: #f87171;
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgba(220, 38, 38, 0.32);
+}
+
+/* --- 2. Action / Entry Signal Hierarchy --- */
+.tag-action-buy-now {
+  background-color: #0369a1;
+  border-color: #075985;
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(3, 105, 161, 0.24);
+}
+html.dark .tag-action-buy-now {
+  background-color: #0ea5e9;
+  border-color: #38bdf8;
+  color: #082f49;
+  box-shadow: 0 1px 3px rgba(14, 165, 233, 0.28);
+}
+
+.tag-action-accumulate {
+  background-color: rgba(79, 70, 229, 0.1);
+  border-color: rgba(79, 70, 229, 0.32);
+  color: #4338ca;
+  font-weight: 500;
+}
+html.dark .tag-action-accumulate {
+  background-color: rgba(99, 102, 241, 0.16);
+  border-color: rgba(129, 140, 248, 0.36);
+  color: #a5b4fc;
+}
+
+.tag-action-wait {
+  background-color: rgba(100, 116, 139, 0.08);
+  border-color: rgba(100, 116, 139, 0.3);
+  color: #475569;
+  font-weight: 500;
+}
+html.dark .tag-action-wait {
+  background-color: rgba(148, 163, 184, 0.1);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #cbd5e1;
+}
+
+.tag-action-avoid {
+  background-color: rgba(190, 18, 60, 0.09);
+  border-color: rgba(190, 18, 60, 0.32);
+  color: #9f1239;
+  font-weight: 500;
+}
+html.dark .tag-action-avoid {
+  background-color: rgba(244, 63, 94, 0.15);
+  border-color: rgba(251, 113, 133, 0.36);
+  color: #fda4af;
+}
+
+.tag-action-momentum {
+  background-color: rgba(126, 34, 206, 0.09);
+  border-color: rgba(126, 34, 206, 0.3);
+  color: #6b21a8;
+  font-weight: 500;
+}
+html.dark .tag-action-momentum {
+  background-color: rgba(168, 85, 247, 0.16);
+  border-color: rgba(192, 132, 252, 0.35);
+  color: #d8b4fe;
+}
+
+/* --- 3. Safety / Risk Tier Hierarchy --- */
+.tag-safe {
+  background-color: rgba(13, 148, 136, 0.09);
+  border-color: rgba(13, 148, 136, 0.3);
+  color: #0f766e;
+  font-weight: 500;
+}
+html.dark .tag-safe {
+  background-color: rgba(20, 184, 166, 0.14);
+  border-color: rgba(45, 212, 191, 0.32);
+  color: #5eead4;
+}
+
+.tag-mod {
+  background-color: rgba(217, 119, 6, 0.1);
+  border-color: rgba(217, 119, 6, 0.32);
+  color: #92400e;
+  font-weight: 500;
+}
+html.dark .tag-mod {
+  background-color: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.32);
+  color: #fcd34d;
+}
+
+.tag-risk-high {
+  background-color: #c2410c;
+  border-color: #9a3412;
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(194, 65, 12, 0.24);
+}
+html.dark .tag-risk-high {
+  background-color: #c2410c;
+  border-color: #fb923c;
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgba(234, 88, 12, 0.28);
+}
+
+/* --- 4. Structural & Analytical Tags --- */
+.tag-stage-1 {
+  background-color: rgba(124, 58, 237, 0.09);
+  border-color: rgba(124, 58, 237, 0.3);
+  color: #5b21b6;
+  font-weight: 500;
+}
+html.dark .tag-stage-1 {
+  background-color: rgba(139, 92, 246, 0.15);
+  border-color: rgba(167, 139, 250, 0.34);
+  color: #c4b5fd;
+}
+
+.tag-stage-2 {
+  background-color: rgba(8, 145, 178, 0.1);
+  border-color: rgba(8, 145, 178, 0.32);
+  color: #0e7490;
+  font-weight: 500;
+}
+html.dark .tag-stage-2 {
+  background-color: rgba(6, 182, 212, 0.14);
+  border-color: rgba(34, 211, 238, 0.34);
+  color: #67e8f9;
+}
+
+.tag-stage-3 {
+  background-color: rgba(217, 119, 6, 0.1);
+  border-color: rgba(217, 119, 6, 0.3);
+  color: #92400e;
+  font-weight: 500;
+}
+html.dark .tag-stage-3 {
+  background-color: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.3);
+  color: #fcd34d;
+}
+
+.tag-stage-4 {
+  background-color: rgba(190, 18, 60, 0.09);
+  border-color: rgba(190, 18, 60, 0.3);
+  color: #be123c;
+  font-weight: 500;
+}
+html.dark .tag-stage-4 {
+  background-color: rgba(244, 63, 94, 0.14);
+  border-color: rgba(251, 113, 133, 0.3);
+  color: #fda4af;
+}
+
+.tag-conf-h {
+  background-color: rgba(5, 150, 105, 0.1);
+  border-color: rgba(5, 150, 105, 0.32);
+  color: #047857;
+  font-weight: 500;
+}
+html.dark .tag-conf-h {
+  background-color: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.32);
+  color: #6ee7b7;
+}
+
+.tag-conf-m {
+  background-color: rgba(217, 119, 6, 0.1);
+  border-color: rgba(217, 119, 6, 0.32);
+  color: #92400e;
+  font-weight: 500;
+}
+html.dark .tag-conf-m {
+  background-color: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.32);
+  color: #fcd34d;
+}
+
+.tag-conf-l {
+  background-color: rgba(100, 116, 139, 0.1);
+  border-color: rgba(100, 116, 139, 0.3);
+  color: #475569;
+  font-weight: 500;
+}
+html.dark .tag-conf-l {
+  background-color: rgba(148, 163, 184, 0.12);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #cbd5e1;
+}
+
+.tag-prestige {
+  background-color: rgba(180, 83, 9, 0.1);
+  border-color: rgba(180, 83, 9, 0.38);
+  color: #92400e;
+  font-weight: 600;
+}
+html.dark .tag-prestige {
+  background-color: rgba(245, 158, 11, 0.15);
+  border-color: rgba(251, 191, 36, 0.42);
+  color: #fde68a;
+}
+
+.tag-verified-ai {
+  background-color: rgba(13, 148, 136, 0.1);
+  border-color: rgba(13, 148, 136, 0.34);
+  color: #0f766e;
+  font-weight: 500;
+}
+html.dark .tag-verified-ai {
+  background-color: rgba(20, 184, 166, 0.15);
+  border-color: rgba(45, 212, 191, 0.36);
+  color: #5eead4;
+}
+
+.tag-verified-manual {
+  background-color: rgba(2, 132, 199, 0.1);
+  border-color: rgba(2, 132, 199, 0.34);
+  color: #0369a1;
+  font-weight: 500;
+}
+html.dark .tag-verified-manual {
+  background-color: rgba(56, 189, 248, 0.15);
+  border-color: rgba(56, 189, 248, 0.36);
+  color: #7dd3fc;
+}
+
+.tag-derived {
+  background-color: rgba(161, 98, 7, 0.08);
+  border-color: rgba(161, 98, 7, 0.28);
+  color: #854d0e;
+  font-weight: 500;
+}
+html.dark .tag-derived {
+  background-color: rgba(234, 179, 8, 0.12);
+  border-color: rgba(250, 204, 21, 0.28);
+  color: #fde047;
+}
+
+.tag-playbook {
+  background-color: rgba(79, 70, 229, 0.09);
+  border-color: rgba(79, 70, 229, 0.3);
+  color: #4338ca;
+  font-weight: 500;
+}
+html.dark .tag-playbook {
+  background-color: rgba(99, 102, 241, 0.15);
+  border-color: rgba(129, 140, 248, 0.34);
+  color: #c7d2fe;
+}
+
+.tag-tech-bull {
+  background-color: rgba(2, 132, 199, 0.09);
+  border-color: rgba(2, 132, 199, 0.32);
+  color: #0369a1;
+  font-weight: 500;
+}
+html.dark .tag-tech-bull {
+  background-color: rgba(14, 165, 233, 0.15);
+  border-color: rgba(56, 189, 248, 0.36);
+  color: #7dd3fc;
+}
+
+.tag-tech-bear {
+  background-color: rgba(194, 65, 12, 0.09);
+  border-color: rgba(194, 65, 12, 0.32);
+  color: #9a3412;
+  font-weight: 500;
+}
+html.dark .tag-tech-bear {
+  background-color: rgba(249, 115, 22, 0.15);
+  border-color: rgba(251, 146, 60, 0.36);
+  color: #fdba74;
+}
+
+.tag-neutral {
+  background-color: rgba(100, 116, 139, 0.08);
+  border-color: rgba(100, 116, 139, 0.25);
+  color: #475569;
+  font-weight: 500;
+}
+html.dark .tag-neutral {
+  background-color: rgba(148, 163, 184, 0.1);
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #cbd5e1;
+}
