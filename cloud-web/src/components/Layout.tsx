@@ -74,7 +74,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuPopoverRef = useRef<HTMLDivElement>(null);
   const appearanceRef = useRef<HTMLDivElement>(null);
@@ -116,10 +116,20 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const hasCustomAppearance = uiTheme !== 'pro' || liquidGlass;
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 8);
-    onScroll();
+    let rafId = 0;
+    const syncScroll = () => {
+      rafId = 0;
+      headerRef.current?.classList.toggle('header-scrolled', window.scrollY > 8);
+    };
+    const onScroll = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(syncScroll);
+    };
+    syncScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, []);
 
   const isHome = location.pathname === '/';
@@ -182,6 +192,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (!appearanceOpen && !menuOpen) return;
     const onDoc = (e: MouseEvent) => {
       const node = e.target as Node;
       if (
@@ -211,7 +222,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       window.removeEventListener('scroll', onScrollOrResize);
       window.removeEventListener('resize', onScrollOrResize);
     };
-  }, []);
+  }, [appearanceOpen, menuOpen]);
 
   const syncedDate = syncMeta?.synced_at ? fmtColomboDate(syncMeta.synced_at) : '—';
   const priceDate = syncMeta?.latest_price_date || '—';
@@ -224,7 +235,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen max-w-full overflow-x-clip flex flex-col">
-      <header className={`sticky top-0 z-40 max-w-full overflow-x-clip glass-header ${scrolled ? 'header-scrolled' : ''}`}>
+      <header ref={headerRef} className="sticky top-0 z-40 max-w-full overflow-x-clip glass-header">
         <div className="max-w-[1440px] mx-auto px-3 sm:px-4 h-12 flex items-center gap-2 sm:gap-3 min-w-0">
           <button
             type="button"

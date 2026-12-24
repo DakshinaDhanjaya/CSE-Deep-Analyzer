@@ -85,25 +85,33 @@ html.dark {
     transition: background-color 140ms ease, color 140ms ease;
   }
 
-  /* Architectural luminance mesh — ACTIVE ONLY when user enables Liquid Glass */
-  html.liquid-glass:not(.dark) body {
+  /* Architectural luminance mesh — GPU-promoted fixed pseudo-element (never background-attachment: fixed) */
+  html.liquid-glass body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: -1;
+    transform: translate3d(0, 0, 0);
+    will-change: transform;
+  }
+
+  html.liquid-glass:not(.dark) body::before {
     background-color: #EEF1F6;
     background-image:
       radial-gradient(62% 52% at 14% 8%, rgba(214, 226, 245, 0.72) 0%, transparent 62%),
       radial-gradient(48% 44% at 86% 12%, rgba(203, 219, 238, 0.56) 0%, transparent 58%),
       radial-gradient(56% 48% at 72% 86%, rgba(226, 232, 240, 0.65) 0%, transparent 62%),
       radial-gradient(50% 42% at 24% 88%, rgba(241, 245, 249, 0.78) 0%, transparent 60%);
-    background-attachment: fixed;
   }
 
-  html.dark.liquid-glass body {
+  html.dark.liquid-glass body::before {
     background-color: #080A0F;
     background-image:
       radial-gradient(62% 52% at 14% 8%, rgba(26, 38, 62, 0.68) 0%, transparent 64%),
       radial-gradient(48% 44% at 86% 12%, rgba(20, 29, 44, 0.58) 0%, transparent 60%),
       radial-gradient(56% 48% at 78% 88%, rgba(22, 30, 42, 0.50) 0%, transparent 62%),
       radial-gradient(50% 42% at 20% 86%, rgba(16, 22, 32, 0.62) 0%, transparent 60%);
-    background-attachment: fixed;
   }
 
   select option {
@@ -200,24 +208,26 @@ html.dark .glass-header.header-scrolled {
   box-shadow: 0 1px 12px rgba(0, 0, 0, 0.35);
 }
 
-/* iOS Floating Bottom Tab Dock (mobile < md) */
+/* Off-screen paint skipping for long lists / card grids */
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
+}
+
+/* iOS Floating Bottom Tab Dock (solid crisp surface by default, 0 blur cost when Glass is OFF) */
 .mobile-dock {
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.86) 0%, rgba(246, 248, 252, 0.78) 100%);
-  backdrop-filter: blur(26px) saturate(190%);
-  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  background-color: var(--bg-surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   border: 1px solid rgba(60, 60, 67, 0.12);
   border-radius: 22px;
   corner-shape: squircle;
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.95),
-    0 10px 30px -10px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.16);
 }
 html.dark .mobile-dock {
-  background: linear-gradient(155deg, rgba(28, 32, 42, 0.82) 0%, rgba(16, 18, 24, 0.76) 100%);
+  background-color: var(--bg-surface);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.18),
-    0 12px 34px -10px rgba(0, 0, 0, 0.72);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.12), 0 10px 28px -10px rgba(0, 0, 0, 0.65);
 }
 
 .glass-sub {
@@ -257,130 +267,107 @@ html.dark .glass-popover {
 
 .glass-pill {
   border-radius: var(--radius-chip);
-  corner-shape: squircle;
 }
 
 /* Header (solid opaque by default when Glass is OFF) */
 .glass-header {
   background-color: var(--bg-canvas);
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid transparent;
+}
+.glass-header.header-scrolled {
+  border-bottom-color: var(--border-subtle);
 }
 
 /* ==========================================================================
-   Apple Liquid Glass Vibrancy Optics & Directional Specular Rim Physics
-   (Active ONLY when html.liquid-glass is toggled ON)
+   Apple Liquid Glass Vibrancy Optics (60/120 FPS Tuned)
+   Desktop (>=768px): blur(16px) saturate(165%)
+   Mobile/Touch: translucent tinted surfaces + specular inset border (no card blur)
    ========================================================================== */
-html.liquid-glass:not(.dark) .glass-header {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.80) 0%, rgba(246, 248, 252, 0.66) 100%);
-  backdrop-filter: blur(24px) saturate(190%) brightness(1.03);
-  -webkit-backdrop-filter: blur(24px) saturate(190%) brightness(1.03);
-  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.94),
-    inset 0 -1px 0 0 rgba(255, 255, 255, 0.65),
-    0 6px 20px -12px rgba(15, 23, 42, 0.10);
+html.liquid-glass:not(.dark) .glass-header,
+html.liquid-glass:not(.dark) .mobile-dock {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(10px) saturate(150%);
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
+  transform: translateZ(0);
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.90), 0 6px 18px -12px rgba(15, 23, 42, 0.12);
 }
 
-html.dark.liquid-glass .glass-header {
-  background: linear-gradient(180deg, rgba(24, 30, 42, 0.68) 0%, rgba(14, 18, 26, 0.56) 100%);
-  backdrop-filter: blur(24px) saturate(185%) brightness(1.06);
-  -webkit-backdrop-filter: blur(24px) saturate(185%) brightness(1.06);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
-    inset 0 -1px 0 0 rgba(255, 255, 255, 0.06),
-    0 8px 24px -12px rgba(0, 0, 0, 0.60);
+html.dark.liquid-glass .glass-header,
+html.dark.liquid-glass .mobile-dock {
+  background: rgba(20, 24, 34, 0.72);
+  backdrop-filter: blur(10px) saturate(150%);
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
+  transform: translateZ(0);
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.16), 0 8px 22px -12px rgba(0, 0, 0, 0.62);
 }
 
 html.liquid-glass:not(.dark) .terminal-panel,
 html.liquid-glass:not(.dark) .glass-card {
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.76) 0%, rgba(246, 248, 252, 0.60) 100%);
-  backdrop-filter: blur(24px) saturate(190%) brightness(1.03);
-  -webkit-backdrop-filter: blur(24px) saturate(190%) brightness(1.03);
+  background: rgba(255, 255, 255, 0.78);
   border: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow:
-    inset 0 1.5px 0 0 rgba(255, 255, 255, 0.95),
-    inset 1px 0 0 0 rgba(255, 255, 255, 0.70),
-    inset 0 -1px 0 0 rgba(15, 23, 42, 0.05),
-    0 10px 28px -12px rgba(15, 23, 42, 0.12);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.92), 0 8px 24px -14px rgba(15, 23, 42, 0.12);
 }
 
 html.dark.liquid-glass .terminal-panel,
 html.dark.liquid-glass .glass-card {
-  background: linear-gradient(155deg, rgba(28, 34, 46, 0.62) 0%, rgba(16, 20, 28, 0.50) 100%);
-  backdrop-filter: blur(24px) saturate(185%) brightness(1.06);
-  -webkit-backdrop-filter: blur(24px) saturate(185%) brightness(1.06);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.22),
-    inset 1px 0 0 0 rgba(255, 255, 255, 0.10),
-    inset 0 -1px 0 0 rgba(255, 255, 255, 0.06),
-    0 12px 32px -12px rgba(0, 0, 0, 0.65);
-}
-
-/* Directional specular bevel catch following squircle curvature */
-html.liquid-glass .terminal-panel::before,
-html.liquid-glass .glass-card::before,
-html.liquid-glass .glass-popover::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  corner-shape: inherit;
-  padding: 1px;
-  pointer-events: none;
-  background: linear-gradient(
-    145deg,
-    rgba(255, 255, 255, 0.26) 0%,
-    rgba(255, 255, 255, 0.04) 38%,
-    rgba(255, 255, 255, 0.02) 72%,
-    rgba(255, 255, 255, 0.10) 100%
-  );
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-}
-
-html.liquid-glass:not(.dark) .terminal-panel::before,
-html.liquid-glass:not(.dark) .glass-card::before,
-html.liquid-glass:not(.dark) .glass-popover::before {
-  background: linear-gradient(
-    145deg,
-    rgba(255, 255, 255, 0.96) 0%,
-    rgba(255, 255, 255, 0.30) 40%,
-    rgba(15, 23, 42, 0.04) 100%
-  );
+  background: rgba(22, 27, 37, 0.70);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.16), 0 10px 26px -14px rgba(0, 0, 0, 0.62);
 }
 
 html.liquid-glass:not(.dark) .glass-sub {
-  background: rgba(255, 255, 255, 0.56);
+  background: rgba(255, 255, 255, 0.58);
   border: 1px solid rgba(15, 23, 42, 0.06);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 html.dark.liquid-glass .glass-sub {
-  background: rgba(21, 26, 36, 0.48);
+  background: rgba(21, 26, 36, 0.52);
   border: 1px solid rgba(255, 255, 255, 0.07);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
 }
 
 html.liquid-glass:not(.dark) .glass-popover {
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.90) 0%, rgba(246, 248, 252, 0.82) 100%);
-  backdrop-filter: blur(26px) saturate(190%) brightness(1.03);
-  -webkit-backdrop-filter: blur(26px) saturate(190%) brightness(1.03);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(10px) saturate(150%);
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
+  transform: translateZ(0);
   border-color: rgba(15, 23, 42, 0.10);
 }
 
 html.dark.liquid-glass .glass-popover {
-  background: linear-gradient(155deg, rgba(28, 34, 46, 0.86) 0%, rgba(16, 20, 28, 0.78) 100%);
-  backdrop-filter: blur(26px) saturate(185%) brightness(1.06);
-  -webkit-backdrop-filter: blur(26px) saturate(185%) brightness(1.06);
+  background: rgba(24, 29, 40, 0.84);
+  backdrop-filter: blur(10px) saturate(150%);
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
+  transform: translateZ(0);
   border-color: rgba(255, 255, 255, 0.14);
+}
+
+/* Full desktop vibrancy blur capped at 16px (zero triple-filter stack) */
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  html.liquid-glass:not(.dark) .glass-header,
+  html.liquid-glass:not(.dark) .glass-popover,
+  html.liquid-glass:not(.dark) .terminal-panel,
+  html.liquid-glass:not(.dark) .glass-card {
+    backdrop-filter: blur(16px) saturate(165%);
+    -webkit-backdrop-filter: blur(16px) saturate(165%);
+  }
+
+  html.dark.liquid-glass .glass-header,
+  html.dark.liquid-glass .glass-popover,
+  html.dark.liquid-glass .terminal-panel,
+  html.dark.liquid-glass .glass-card {
+    backdrop-filter: blur(16px) saturate(165%);
+    -webkit-backdrop-filter: blur(16px) saturate(165%);
+  }
 }
 
 /* Reduced transparency accessibility fallback */
 @media (prefers-reduced-transparency: reduce) {
   html.liquid-glass .glass-header,
+  html.liquid-glass .mobile-dock,
   html.liquid-glass .terminal-panel,
   html.liquid-glass .glass-card,
   html.liquid-glass .glass-sub,
@@ -390,7 +377,7 @@ html.dark.liquid-glass .glass-popover {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }
-  html.liquid-glass body {
+  html.liquid-glass body::before {
     background: var(--bg-canvas) !important;
     background-image: none !important;
   }

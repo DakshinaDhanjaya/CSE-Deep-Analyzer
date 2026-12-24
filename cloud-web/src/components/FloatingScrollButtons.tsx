@@ -26,32 +26,40 @@ export default function FloatingScrollButtons({ scrollContainerRef }: FloatingSc
       };
     };
 
+    let rafId = 0;
     const update = () => {
+      rafId = 0;
       const { scrollTop, scrollHeight, clientHeight } = getMetrics();
       const canScroll = scrollHeight > clientHeight + 80;
-      setShowUp(canScroll && scrollTop > 300);
-      setShowDown(canScroll && scrollTop + clientHeight < scrollHeight - 160);
+      const nextUp = canScroll && scrollTop > 300;
+      const nextDown = canScroll && scrollTop + clientHeight < scrollHeight - 160;
+      setShowUp((prev) => (prev === nextUp ? prev : nextUp));
+      setShowDown((prev) => (prev === nextDown ? prev : nextDown));
+    };
+    const onScrollOrResize = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(update);
     };
 
     update();
     const target: EventTarget = scrollContainerRef?.current ?? window;
-    target.addEventListener('scroll', update, { passive: true });
-    window.addEventListener('resize', update, { passive: true });
+    target.addEventListener('scroll', onScrollOrResize, { passive: true });
+    window.addEventListener('resize', onScrollOrResize, { passive: true });
 
     let ro: ResizeObserver | null = null;
     const observeTarget = scrollContainerRef?.current ?? document.body;
     if (observeTarget && typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(update);
+      ro = new ResizeObserver(onScrollOrResize);
       ro.observe(observeTarget);
       if (observeTarget.firstElementChild) ro.observe(observeTarget.firstElementChild);
     }
 
-    const interval = window.setInterval(update, 1000);
+    const interval = window.setInterval(update, 1500);
     return () => {
-      target.removeEventListener('scroll', update);
-      window.removeEventListener('resize', update);
+      target.removeEventListener('scroll', onScrollOrResize);
+      window.removeEventListener('resize', onScrollOrResize);
       ro?.disconnect();
       window.clearInterval(interval);
+      if (rafId) window.cancelAnimationFrame(rafId);
     };
   }, [scrollContainerRef]);
 

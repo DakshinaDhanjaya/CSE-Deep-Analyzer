@@ -339,7 +339,7 @@ export default function HomePage() {
       </div>
 
       {/* Secondary Row: 7 cols / 5 cols */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 min-w-0">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 min-w-0 cv-auto">
         <div className="lg:col-span-7 flex flex-col gap-3 min-w-0">
           {/* Rating Distribution */}
           <section className="terminal-panel p-3.5 space-y-2.5 min-w-0">

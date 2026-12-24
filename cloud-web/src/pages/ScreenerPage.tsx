@@ -1072,7 +1072,7 @@ export default function ScreenerPage() {
       {/* Mobile Cards */}
       <div className="md:hidden space-y-2.5">
         {filtered.slice(0, 60).map((it) => (
-          <div key={it.symbol} className="glass-card p-3 space-y-2">
+          <div key={it.symbol} className="glass-card cv-auto p-3 space-y-2">
             <div className="flex items-start justify-between gap-2">
               <Link to={`/company/${encodeURIComponent(it.symbol)}`} className="min-w-0">
                 <div className="font-mono font-bold text-sm text-sky-300">{it.symbol}</div>
