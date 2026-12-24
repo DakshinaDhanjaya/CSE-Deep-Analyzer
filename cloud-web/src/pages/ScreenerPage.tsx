@@ -1096,7 +1096,7 @@ export default function ScreenerPage() {
       </div>
 
       {compareTray.length > 0 && (
-        <div className="fixed bottom-20 md:bottom-4 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-1.5rem)] glass-card px-4 py-2.5 flex flex-wrap items-center justify-center gap-3 shadow-2xl border-[var(--accent)]/40">
+        <div className="compare-tray-wrap fixed bottom-20 md:bottom-4 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-1.5rem)] glass-card px-4 py-2.5 flex flex-wrap items-center justify-center gap-3 shadow-2xl border-[var(--accent)]/40">
           <div className="flex flex-wrap gap-1.5">
             {compareTray.map((s) => (
               <span key={s} className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 text-xs font-mono flex items-center gap-1">

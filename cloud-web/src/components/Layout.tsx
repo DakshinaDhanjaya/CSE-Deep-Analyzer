@@ -115,12 +115,75 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const isDark = resolvedColorMode === 'dark';
   const hasCustomAppearance = uiTheme !== 'pro' || liquidGlass;
 
+  const isHome = location.pathname === '/';
+  const isDetailRoute = /^\/company\//.test(location.pathname);
+
+  // Sync dockMode attribute on <html> for detail vs. standard routes
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.dockMode = isDetailRoute ? 'hidden' : 'active';
+    root.dataset.dockHidden = 'false';
+  }, [isDetailRoute, location.pathname]);
+
+  // Reset dock visible when More drawer or CommandPalette opens
+  useEffect(() => {
+    if (mobileOpen || paletteOpen) {
+      document.documentElement.dataset.dockHidden = 'false';
+    }
+  }, [mobileOpen, paletteOpen]);
+
+  // Zero-rerender scroll listener: header hairline + directional auto-hide mobile dock
   useEffect(() => {
     let rafId = 0;
+    let lastY = window.scrollY;
+    let downAccum = 0;
+    let upAccum = 0;
+
     const syncScroll = () => {
       rafId = 0;
-      headerRef.current?.classList.toggle('header-scrolled', window.scrollY > 8);
+      const y = window.scrollY;
+      headerRef.current?.classList.toggle('header-scrolled', y > 8);
+
+      const root = document.documentElement;
+      if (isDetailRoute || root.dataset.dockMode === 'hidden') {
+        root.dataset.dockHidden = 'false';
+        lastY = y;
+        return;
+      }
+
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+      // Ignore iOS/Android rubber-band overscroll
+      if (y < 0 || (maxScroll > 0 && y > maxScroll)) {
+        lastY = Math.max(0, Math.min(y, Math.max(0, maxScroll)));
+        return;
+      }
+
+      // Top & bottom edge locks: always show dock
+      if (y < 48 || maxScroll <= 0 || y >= maxScroll - 64) {
+        root.dataset.dockHidden = 'false';
+        downAccum = 0;
+        upAccum = 0;
+        lastY = y;
+        return;
+      }
+
+      const delta = y - lastY;
+      if (delta > 0) {
+        downAccum += delta;
+        upAccum = 0;
+        if (downAccum >= 32) {
+          root.dataset.dockHidden = 'true';
+        }
+      } else if (delta < 0) {
+        upAccum += -delta;
+        downAccum = 0;
+        if (upAccum >= 16) {
+          root.dataset.dockHidden = 'false';
+        }
+      }
+      lastY = y;
     };
+
     const onScroll = () => {
       if (!rafId) rafId = window.requestAnimationFrame(syncScroll);
     };
@@ -130,9 +193,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       window.removeEventListener('scroll', onScroll);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, []);
-
-  const isHome = location.pathname === '/';
+  }, [isDetailRoute]);
   const historyIdx =
     typeof window !== 'undefined' && typeof window.history.state?.idx === 'number'
       ? window.history.state.idx
@@ -641,7 +702,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         )}
       </header>
 
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-4 py-3 pb-24 md:pb-6 space-y-3 min-w-0">
+      <main className={`flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-4 py-3 space-y-3 min-w-0 ${isDetailRoute ? 'pb-8 md:pb-6' : 'pb-24 md:pb-6'}`}>
         {!isSupabaseConfigured && (
           <div className="rounded-[var(--radius-control)] border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-800 dark:text-amber-300">
             Configure VITE_SUPABASE_URL &amp; VITE_SUPABASE_ANON_KEY to load live data.
@@ -650,7 +711,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         {children}
       </main>
 
-      <footer className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] mt-6 pb-20 md:pb-0">
+      <footer className={`border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] mt-6 ${isDetailRoute ? 'pb-4 md:pb-0' : 'pb-20 md:pb-0'}`}>
         <div className="max-w-[1440px] mx-auto px-3 sm:px-4 py-3 space-y-2">
           <div className="rounded-[var(--radius-control)] border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 px-3 py-1.5 text-[11px] flex items-start gap-2">
             <AlertTriangle size={13} className="shrink-0 mt-0.5" />
@@ -669,42 +730,44 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         </div>
       </footer>
 
-      {/* iOS Native Floating Bottom Tab Bar (< md) */}
-      <nav
-        aria-label="Mobile Navigation"
-        className="fixed bottom-3 inset-x-3 z-40 md:hidden mobile-dock px-1.5 py-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))]"
-      >
-        <div className="grid grid-cols-5 gap-0.5">
-          {MOBILE_DOCK_ITEMS.map(({ to, label, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={to === '/'}
-              onClick={() => setMobileOpen(false)}
-              className={({ isActive }) =>
-                `flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[14px] text-[10px] font-medium transition-colors ${
-                  isActive
-                    ? 'text-[var(--accent-text)] bg-[var(--accent)]/12'
-                    : 'text-[var(--text-secondary)]'
-                }`
-              }
+      {/* iOS Native Floating Bottom Tab Bar (< md, hidden on /company/:symbol detail routes) */}
+      {!isDetailRoute && (
+        <nav
+          aria-label="Mobile Navigation"
+          className="fixed bottom-3 inset-x-3 z-40 md:hidden mobile-dock px-1.5 py-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))]"
+        >
+          <div className="grid grid-cols-5 gap-0.5">
+            {MOBILE_DOCK_ITEMS.map(({ to, label, icon: Icon }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={to === '/'}
+                onClick={() => setMobileOpen(false)}
+                className={({ isActive }) =>
+                  `flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[14px] text-[10px] font-medium transition-colors ${
+                    isActive
+                      ? 'text-[var(--accent-text)] bg-[var(--accent)]/12'
+                      : 'text-[var(--text-secondary)]'
+                  }`
+                }
+              >
+                <Icon size={17} />
+                <span className="truncate max-w-full">{label}</span>
+              </NavLink>
+            ))}
+            <button
+              type="button"
+              onClick={() => setMobileOpen((v) => !v)}
+              className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[14px] text-[10px] font-medium transition-colors ${
+                mobileOpen ? 'text-[var(--accent-text)] bg-[var(--accent)]/12' : 'text-[var(--text-secondary)]'
+              }`}
             >
-              <Icon size={17} />
-              <span className="truncate max-w-full">{label}</span>
-            </NavLink>
-          ))}
-          <button
-            type="button"
-            onClick={() => setMobileOpen((v) => !v)}
-            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[14px] text-[10px] font-medium transition-colors ${
-              mobileOpen ? 'text-[var(--accent-text)] bg-[var(--accent)]/12' : 'text-[var(--text-secondary)]'
-            }`}
-          >
-            <MoreHorizontal size={17} />
-            <span>More</span>
-          </button>
-        </div>
-      </nav>
+              <MoreHorizontal size={17} />
+              <span>More</span>
+            </button>
+          </div>
+        </nav>
+      )}
 
       <CommandPalette
         open={paletteOpen}

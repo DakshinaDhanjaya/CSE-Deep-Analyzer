@@ -84,7 +84,7 @@ export default function FloatingScrollButtons({ scrollContainerRef }: FloatingSc
     'pointer-events-auto glass-fab w-9 h-9 flex items-center justify-center transition-colors duration-150';
 
   return (
-    <div className="fixed bottom-20 md:bottom-5 right-4 md:right-5 z-30 flex flex-col gap-2 pointer-events-none">
+    <div className="floating-scroll-wrap fixed bottom-20 md:bottom-5 right-4 md:right-5 z-30 flex flex-col gap-2 pointer-events-none">
       {showUp && (
         <button
           type="button"
