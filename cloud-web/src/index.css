@@ -27,6 +27,7 @@
   --text-secondary: rgba(60, 60, 67, 0.65);
   --text-muted: rgba(60, 60, 67, 0.42);
   --accent: #007AFF;
+  --accent-hover: #0062CC;
   --accent-text: #0062CC;
 
   /* Compatibility aliases */
@@ -53,6 +54,7 @@ html.dark {
   --text-secondary: rgba(235, 235, 245, 0.62);
   --text-muted: rgba(235, 235, 245, 0.40);
   --accent: #0A84FF;
+  --accent-hover: #409CFF;
   --accent-text: #409CFF;
 
   /* Compatibility aliases */
@@ -538,3 +540,136 @@ html:not(.dark) .bg-sky-500 {
   background-color: var(--bg-hover);
   color: var(--text-primary);
 }
+
+/* ==========================================================================
+   CLASSIC THEME — Authentic Original `main` Branch Palette & Round Corners
+   Skinned over the new layout with 0px layout shift & WCAG AA contrast.
+   ========================================================================== */
+
+html[data-ui-theme="classic"] {
+  --radius-panel: 12px;
+  --radius-tile: 8px;
+  --radius-control: 8px;
+  --radius-chip: 6px;
+
+  --bg-canvas: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-inset: #f1f5f9;
+  --bg-hover: #e2e8f0;
+  --bg-overlay: #ffffff;
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-text: #0369a1;
+}
+
+html.dark[data-ui-theme="classic"] {
+  --bg-canvas: #0b0f19;
+  --bg-surface: #0f172a;
+  --bg-inset: #151e31;
+  --bg-hover: #1e293b;
+  --bg-overlay: #0f172a;
+  --border-subtle: rgba(51, 65, 85, 0.72);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --accent: #3b82f6;
+  --accent-hover: #2563eb;
+  --accent-text: #38bdf8;
+}
+
+/* Classic circular geometry (no squircle) */
+html[data-ui-theme="classic"] .terminal-panel,
+html[data-ui-theme="classic"] .glass-card,
+html[data-ui-theme="classic"] .glass-sub,
+html[data-ui-theme="classic"] .glass-popover,
+html[data-ui-theme="classic"] .glass-input,
+html[data-ui-theme="classic"] .glass-pill,
+html[data-ui-theme="classic"] .glass-fab,
+html[data-ui-theme="classic"] .segmented-track,
+html[data-ui-theme="classic"] .segmented-thumb,
+html[data-ui-theme="classic"] .mobile-dock {
+  corner-shape: round;
+}
+
+html[data-ui-theme="classic"] .terminal-panel,
+html[data-ui-theme="classic"] .glass-card {
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+
+html.dark[data-ui-theme="classic"] .terminal-panel,
+html.dark[data-ui-theme="classic"] .glass-card {
+  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.55);
+}
+
+/* Authentic `main` ambient gradients when Liquid Glass is opted-in under Classic */
+html[data-ui-theme="classic"].liquid-glass:not(.dark) body {
+  background-color: #edf2f9;
+  background-image:
+    radial-gradient(58% 48% at 12% 8%, rgba(59, 130, 246, 0.18) 0%, transparent 62%),
+    radial-gradient(46% 44% at 88% 12%, rgba(14, 165, 233, 0.16) 0%, transparent 60%),
+    radial-gradient(50% 46% at 80% 88%, rgba(148, 163, 184, 0.16) 0%, transparent 62%),
+    radial-gradient(58% 52% at 26% 90%, rgba(99, 102, 241, 0.11) 0%, transparent 66%);
+  background-attachment: fixed;
+}
+
+html[data-ui-theme="classic"].dark.liquid-glass body {
+  background-color: #050914;
+  background-image:
+    radial-gradient(58% 48% at 10% 8%, rgba(37, 99, 235, 0.17) 0%, transparent 64%),
+    radial-gradient(48% 44% at 88% 10%, rgba(14, 165, 233, 0.12) 0%, transparent 62%),
+    radial-gradient(52% 48% at 82% 86%, rgba(16, 185, 129, 0.08) 0%, transparent 64%),
+    radial-gradient(60% 54% at 28% 92%, rgba(79, 70, 229, 0.14) 0%, transparent 68%);
+  background-attachment: fixed;
+}
+
+html[data-ui-theme="classic"] .segmented-thumb-active {
+  background-color: #2563eb;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+html.dark[data-ui-theme="classic"] .segmented-thumb-active {
+  background-color: rgba(56, 189, 248, 0.22);
+  color: #bae6fd;
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
+}
+
+/* Classic theme-aware stronger rating badges (WCAG AA compliant) */
+html[data-ui-theme="classic"] .badge-strong-buy {
+  background-color: #059669;
+  color: #ffffff;
+  border-color: #059669;
+}
+html.dark[data-ui-theme="classic"] .badge-strong-buy {
+  background-color: rgba(5, 150, 105, 0.88);
+  color: #ffffff;
+  border-color: rgba(52, 211, 153, 0.45);
+}
+html[data-ui-theme="classic"] .badge-strong-sell {
+  background-color: #e11d48;
+  color: #ffffff;
+  border-color: #e11d48;
+}
+html.dark[data-ui-theme="classic"] .badge-strong-sell {
+  background-color: rgba(225, 29, 72, 0.88);
+  color: #ffffff;
+  border-color: rgba(251, 113, 133, 0.45);
+}
+
+/* Unified theme-aware primary button */
+.btn-primary {
+  background-color: var(--accent);
+  color: #ffffff;
+  border-radius: var(--radius-control);
+  transition: background-color 140ms ease;
+}
+.btn-primary:hover {
+  background-color: var(--accent-hover);
+}
+

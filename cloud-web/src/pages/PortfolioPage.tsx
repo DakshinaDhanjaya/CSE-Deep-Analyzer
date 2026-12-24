@@ -237,7 +237,7 @@ export default function PortfolioPage() {
           <h2 className="text-sm font-bold text-white">Watchlist</h2>
           <div className="flex gap-1.5">
             <input type="text" value={newWatchSym} onChange={(e) => setNewWatchSym(e.target.value)} placeholder="COMB.N0000" className="glass-input px-2.5 py-1 text-xs w-32" />
-            <button type="button" onClick={() => void addWatch()} className="px-2.5 py-1 rounded-md bg-[#1D4ED8] hover:bg-[#1E40AF] dark:bg-[#2962FF] dark:hover:bg-[#1E53E5] text-white font-semibold text-xs flex items-center gap-1 transition-colors">
+            <button type="button" onClick={() => void addWatch()} className="px-2.5 py-1 btn-primary font-semibold text-xs flex items-center gap-1">
               <Plus size={12} /> Add
             </button>
           </div>
@@ -279,7 +279,7 @@ export default function PortfolioPage() {
               <input type="text" value={hSym} onChange={(e) => setHSym(e.target.value)} placeholder="Ticker" className="glass-input px-2.5 py-1.5 w-28" />
               <input type="number" value={hQty} onChange={(e) => setHQty(e.target.value)} placeholder="Qty" className="glass-input px-2.5 py-1.5 w-24" />
               <input type="number" value={hPrice} onChange={(e) => setHPrice(e.target.value)} placeholder="Buy Price" className="glass-input px-2.5 py-1.5 w-28" />
-              <button type="button" onClick={() => void addHolding()} className="px-3 py-1.5 rounded-md bg-[#1D4ED8] hover:bg-[#1E40AF] dark:bg-[#2962FF] dark:hover:bg-[#1E53E5] text-white font-semibold transition-colors">+ Add Holding</button>
+              <button type="button" onClick={() => void addHolding()} className="px-3 py-1.5 btn-primary font-semibold">+ Add Holding</button>
             </div>
             {holdings.length > 0 && (
               <div className="overflow-x-auto">
@@ -326,7 +326,7 @@ export default function PortfolioPage() {
               <input type="number" value={txPrice} onChange={(e) => setTxPrice(e.target.value)} placeholder="Price" className="glass-input px-2.5 py-1.5 w-24" />
               <input type="number" value={txFee} onChange={(e) => setTxFee(e.target.value)} placeholder="Fee" className="glass-input px-2.5 py-1.5 w-20" />
               <input type="date" value={txDate} onChange={(e) => setTxDate(e.target.value)} className="glass-input px-2 py-1.5" />
-              <button type="button" onClick={() => void addTx()} className="px-3 py-1.5 rounded-md bg-[#1D4ED8] hover:bg-[#1E40AF] dark:bg-[#2962FF] dark:hover:bg-[#1E53E5] text-white font-semibold transition-colors">Record</button>
+              <button type="button" onClick={() => void addTx()} className="px-3 py-1.5 btn-primary font-semibold">Record</button>
             </div>
             {txs.length > 0 && (
               <div className="space-y-1.5 text-xs font-mono">

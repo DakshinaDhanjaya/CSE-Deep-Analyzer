@@ -8,22 +8,21 @@ import {
   Droplets,
   GitCompare,
   Layers,
+  Monitor,
   Moon,
+  Palette,
   PieChart,
   Search,
   SlidersHorizontal,
   Sun,
 } from 'lucide-react';
 import type { Company } from '../types.ts';
+import { useAppearance } from '../lib/appearance.tsx';
 
 interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
   companies: Company[];
-  isDark: boolean;
-  isGlass: boolean;
-  onToggleTheme: () => void;
-  onToggleGlass: () => void;
 }
 
 interface PaletteItem {
@@ -31,21 +30,14 @@ interface PaletteItem {
   label: string;
   sublabel?: string;
   badge?: string;
-  group: 'Companies' | 'Navigation' | 'Preferences';
+  group: 'Companies' | 'Navigation' | 'Appearance';
   icon: React.ComponentType<{ size?: number; className?: string }>;
   onSelect: () => void;
 }
 
-export default function CommandPalette({
-  open,
-  onClose,
-  companies,
-  isDark,
-  isGlass,
-  onToggleTheme,
-  onToggleGlass,
-}: CommandPaletteProps) {
+export default function CommandPalette({ open, onClose, companies }: CommandPaletteProps) {
   const navigate = useNavigate();
+  const { uiTheme, setUiTheme, colorMode, setColorMode, liquidGlass, toggleLiquidGlass } = useAppearance();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -71,22 +63,60 @@ export default function CommandPalette({
       { id: 'nav-methodology', label: 'Methodology & Glossary', sublabel: 'Scoring logic & sync architecture', group: 'Navigation', icon: BookOpen, onSelect: () => navigate('/methodology') },
     ];
 
-    const prefCommands: PaletteItem[] = [
+    const appearanceCommands: PaletteItem[] = [
       {
-        id: 'pref-theme',
-        label: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
-        sublabel: 'Toggle color appearance',
-        group: 'Preferences',
-        icon: isDark ? Sun : Moon,
-        onSelect: onToggleTheme,
+        id: 'theme-pro',
+        label: 'Theme: Apple Pro',
+        sublabel: 'Squircle & institutional hierarchy',
+        badge: uiTheme === 'pro' ? 'Active' : undefined,
+        group: 'Appearance',
+        icon: Palette,
+        onSelect: () => setUiTheme('pro'),
+      },
+      {
+        id: 'theme-classic',
+        label: 'Theme: Classic',
+        sublabel: 'Original CSE Deep Analyzer palette',
+        badge: uiTheme === 'classic' ? 'Active' : undefined,
+        group: 'Appearance',
+        icon: Palette,
+        onSelect: () => setUiTheme('classic'),
+      },
+      {
+        id: 'mode-system',
+        label: 'Color Mode: System (Auto)',
+        sublabel: 'Follow OS light/dark setting',
+        badge: colorMode === 'system' ? 'Active' : undefined,
+        group: 'Appearance',
+        icon: Monitor,
+        onSelect: () => setColorMode('system'),
+      },
+      {
+        id: 'mode-light',
+        label: 'Color Mode: Light',
+        sublabel: 'Switch to light appearance',
+        badge: colorMode === 'light' ? 'Active' : undefined,
+        group: 'Appearance',
+        icon: Sun,
+        onSelect: () => setColorMode('light'),
+      },
+      {
+        id: 'mode-dark',
+        label: 'Color Mode: Dark',
+        sublabel: 'Switch to dark appearance',
+        badge: colorMode === 'dark' ? 'Active' : undefined,
+        group: 'Appearance',
+        icon: Moon,
+        onSelect: () => setColorMode('dark'),
       },
       {
         id: 'pref-glass',
-        label: isGlass ? 'Disable Liquid Glass' : 'Enable Liquid Glass',
-        sublabel: 'Toggle optical frosted materials',
-        group: 'Preferences',
+        label: 'Toggle Liquid Glass',
+        sublabel: liquidGlass ? 'Currently On — disable frosted surfaces' : 'Currently Off — enable frosted surfaces',
+        badge: liquidGlass ? 'On' : 'Off',
+        group: 'Appearance',
         icon: Droplets,
-        onSelect: onToggleGlass,
+        onSelect: toggleLiquidGlass,
       },
     ];
 
@@ -122,11 +152,11 @@ export default function CommandPalette({
       : navCommands;
 
     const matchedPref = q
-      ? prefCommands.filter((it) => it.label.toLowerCase().includes(q) || (it.sublabel || '').toLowerCase().includes(q))
-      : prefCommands;
+      ? appearanceCommands.filter((it) => it.label.toLowerCase().includes(q) || (it.sublabel || '').toLowerCase().includes(q))
+      : appearanceCommands;
 
     return [...matchedCompanies, ...matchedNav, ...matchedPref];
-  }, [companies, query, isDark, isGlass, navigate, onToggleTheme, onToggleGlass]);
+  }, [companies, query, uiTheme, colorMode, liquidGlass, navigate, setUiTheme, setColorMode, toggleLiquidGlass]);
 
   useEffect(() => {
     setActiveIndex(0);

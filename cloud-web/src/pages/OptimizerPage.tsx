@@ -248,7 +248,7 @@ export default function OptimizerPage() {
             <button
               type="button"
               onClick={() => void handleSaveScenario()}
-              className="px-3 py-1.5 rounded-md bg-[#1D4ED8] hover:bg-[#1E40AF] dark:bg-[#2962FF] dark:hover:bg-[#1E53E5] text-white font-semibold flex items-center gap-1 transition-colors"
+              className="px-3 py-1.5 btn-primary font-semibold flex items-center gap-1"
             >
               <Save size={12} /> Save
             </button>

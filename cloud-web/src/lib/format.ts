@@ -95,7 +95,7 @@ export function fmtColomboDateTime(raw: string | null | undefined): string {
 export function ratingBadgeClass(rating: string | null | undefined): string {
   switch (rating) {
     case 'Strong Buy':
-      return 'bg-emerald-500/12 text-emerald-800 border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30';
+      return 'badge-strong-buy bg-emerald-500/12 text-emerald-800 border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30';
     case 'Buy':
       return 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/25';
     case 'Hold':
@@ -103,7 +103,7 @@ export function ratingBadgeClass(rating: string | null | undefined): string {
     case 'Sell':
       return 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:border-rose-500/25';
     case 'Strong Sell':
-      return 'bg-rose-500/12 text-rose-800 border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30';
+      return 'badge-strong-sell bg-rose-500/12 text-rose-800 border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30';
     default:
       return 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-700/25 dark:text-slate-300 dark:border-slate-600/40';
   }

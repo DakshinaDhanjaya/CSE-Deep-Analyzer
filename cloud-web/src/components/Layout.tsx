@@ -6,22 +6,24 @@ import {
   BarChart3,
   BookOpen,
   Briefcase,
+  Check,
   ChevronLeft,
-  Droplets,
   GitCompare,
   Layers,
   LogOut,
   Menu,
+  Monitor,
   Moon,
   MoreHorizontal,
+  Palette,
   PieChart,
   Search,
   SlidersHorizontal,
-  Sparkles,
   Sun,
   X,
 } from 'lucide-react';
 import type { Company, SyncMetadata } from '../types.ts';
+import { useAppearance, type ColorMode } from '../lib/appearance.tsx';
 import { useAuth } from '../lib/auth.tsx';
 import { fetchCompanies, fetchSyncMetadata } from '../lib/data.ts';
 import { fmtColomboDate } from '../lib/format.ts';
@@ -45,11 +47,24 @@ const MOBILE_DOCK_ITEMS = [
   { to: '/portfolio', label: 'Portfolio', icon: Briefcase },
 ];
 
-const THEME_KEY = 'cse-theme';
-const LIQUID_GLASS_KEY = 'cse_liquid_glass';
+const COLOR_MODE_OPTIONS: Array<{ id: ColorMode; label: string; icon: React.ComponentType<{ size?: number }> }> = [
+  { id: 'system', label: 'System', icon: Monitor },
+  { id: 'light', label: 'Light', icon: Sun },
+  { id: 'dark', label: 'Dark', icon: Moon },
+];
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   const { user, profile, signInWithGoogle, signOut } = useAuth();
+  const {
+    uiTheme,
+    setUiTheme,
+    colorMode,
+    setColorMode,
+    resolvedColorMode,
+    toggleColorMode,
+    liquidGlass,
+    toggleLiquidGlass,
+  } = useAppearance();
   const navigate = useNavigate();
   const location = useLocation();
   const [syncMeta, setSyncMeta] = useState<SyncMetadata | null>(null);
@@ -57,45 +72,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const appearanceRef = useRef<HTMLDivElement>(null);
 
-  const [isDark, setIsDark] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(THEME_KEY) !== 'light';
-    } catch {
-      return true;
-    }
-  });
-  const [isGlass, setIsGlass] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(LIQUID_GLASS_KEY) === 'true';
-    } catch {
-      return false;
-    }
-  });
-
-  useEffect(() => {
-    const root = document.documentElement;
-    root.classList.toggle('dark', isDark);
-    root.style.colorScheme = isDark ? 'dark' : 'light';
-    try {
-      window.localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
-    } catch {
-      // ignore storage errors
-    }
-  }, [isDark]);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    root.classList.toggle('liquid-glass', isGlass);
-    root.setAttribute('data-glass', isGlass ? 'on' : 'off');
-    try {
-      window.localStorage.setItem(LIQUID_GLASS_KEY, String(isGlass));
-    } catch {
-      // ignore storage errors
-    }
-  }, [isGlass]);
+  const isDark = resolvedColorMode === 'dark';
+  const hasCustomAppearance = uiTheme !== 'pro' || liquidGlass;
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);
@@ -136,16 +119,21 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        setAppearanceOpen(false);
+        setMenuOpen(false);
         setPaletteOpen(true);
         return;
       }
       if (e.key === '/' && !inEditable && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
+        setAppearanceOpen(false);
+        setMenuOpen(false);
         setPaletteOpen(true);
         return;
       }
       if (e.key === 'Escape') {
         setMenuOpen(false);
+        setAppearanceOpen(false);
         setMobileOpen(false);
       }
     };
@@ -163,6 +151,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
       }
+      if (appearanceRef.current && !appearanceRef.current.contains(e.target as Node)) {
+        setAppearanceOpen(false);
+      }
     };
     document.addEventListener('mousedown', onDoc);
     return () => document.removeEventListener('mousedown', onDoc);
@@ -170,6 +161,12 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
   const syncedDate = syncMeta?.synced_at ? fmtColomboDate(syncMeta.synced_at) : '—';
   const priceDate = syncMeta?.latest_price_date || '—';
+  const colorModeLabel =
+    colorMode === 'system'
+      ? `System (${isDark ? 'Dark' : 'Light'})`
+      : isDark
+        ? 'Dark'
+        : 'Light';
 
   return (
     <div className="min-h-screen max-w-full overflow-x-clip flex flex-col">
@@ -247,27 +244,135 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             </kbd>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setIsGlass((prev) => !prev)}
-            aria-pressed={isGlass}
-            aria-label={isGlass ? 'Disable Liquid Glass' : 'Enable Liquid Glass'}
-            title={`Liquid Glass: ${isGlass ? 'On' : 'Off'}`}
-            className={`hidden sm:inline-flex p-1.5 rounded-[var(--radius-control)] border transition-colors shrink-0 ${
-              isGlass
-                ? 'border-[var(--accent)]/60 bg-[var(--accent)]/12 text-[var(--accent-text)] ring-1 ring-[var(--accent)]/25'
-                : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-            }`}
-          >
-            <Droplets className="w-4 h-4" strokeWidth={1.6} />
-          </button>
+          {/* Appearance Popover Button (guest + signed-in, fixed width) */}
+          <div ref={appearanceRef} className="hidden sm:block relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setAppearanceOpen((v) => !v)}
+              aria-expanded={appearanceOpen}
+              aria-haspopup="menu"
+              aria-label="Appearance settings"
+              title={`Appearance: ${uiTheme === 'pro' ? 'Apple Pro' : 'Classic'}${liquidGlass ? ' · Glass On' : ''}`}
+              className={`relative w-8 h-8 inline-flex items-center justify-center rounded-[var(--radius-control)] border transition-colors ${
+                appearanceOpen
+                  ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--accent-text)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+              }`}
+            >
+              <Palette className="w-4 h-4" strokeWidth={1.6} />
+              {hasCustomAppearance && (
+                <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
+              )}
+            </button>
+
+            {appearanceOpen && (
+              <div className="fixed sm:absolute right-3 sm:right-0 top-[52px] sm:top-full sm:mt-1.5 w-72 glass-popover p-3 z-50 space-y-3 text-xs">
+                {/* Section 1: Theme Style */}
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Theme Style
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setUiTheme('pro')}
+                      className={`p-2 rounded-[var(--radius-tile)] border text-left transition-colors space-y-1.5 ${
+                        uiTheme === 'pro'
+                          ? 'border-[var(--accent)] bg-[var(--accent)]/8'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)]'
+                      }`}
+                    >
+                      <div className="h-4 rounded-[5px] overflow-hidden flex border border-black/10 dark:border-white/10">
+                        <span className="flex-1 bg-[#F2F2F7] dark:bg-[#06070A]" />
+                        <span className="flex-1 bg-[#FFFFFF] dark:bg-[#14161B]" />
+                        <span className="w-3 bg-[#007AFF] dark:bg-[#0A84FF]" />
+                      </div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-semibold text-[11px] text-[var(--text-primary)]">Apple Pro</span>
+                        {uiTheme === 'pro' && <Check size={12} className="text-[var(--accent-text)] shrink-0" />}
+                      </div>
+                      <div className="text-[9.5px] leading-tight text-[var(--text-muted)]">Squircle &amp; clean hierarchy</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setUiTheme('classic')}
+                      className={`p-2 rounded-[var(--radius-tile)] border text-left transition-colors space-y-1.5 ${
+                        uiTheme === 'classic'
+                          ? 'border-[var(--accent)] bg-[var(--accent)]/8'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)]'
+                      }`}
+                    >
+                      <div className="h-4 rounded-[5px] overflow-hidden flex border border-black/10 dark:border-white/10">
+                        <span className="flex-1 bg-[#f8fafc] dark:bg-[#0b0f19]" />
+                        <span className="flex-1 bg-[#ffffff] dark:bg-[#0f172a]" />
+                        <span className="w-3 bg-[#2563eb] dark:bg-[#3b82f6]" />
+                      </div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-semibold text-[11px] text-[var(--text-primary)]">Classic</span>
+                        {uiTheme === 'classic' && <Check size={12} className="text-[var(--accent-text)] shrink-0" />}
+                      </div>
+                      <div className="text-[9.5px] leading-tight text-[var(--text-muted)]">Original CSE palette</div>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Section 2: Color Mode */}
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Color Mode
+                  </div>
+                  <div className="segmented-track w-full grid grid-cols-3 text-[11px]">
+                    {COLOR_MODE_OPTIONS.map(({ id, label, icon: Icon }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setColorMode(id)}
+                        className={`py-1.5 px-2 segmented-thumb inline-flex items-center justify-center gap-1 ${
+                          colorMode === id
+                            ? 'segmented-thumb-active'
+                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        <Icon size={12} />
+                        <span>{label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Section 3: Liquid Glass */}
+                <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3">
+                  <div>
+                    <div className="font-medium text-[var(--text-primary)]">Liquid Glass</div>
+                    <div className="text-[10px] text-[var(--text-muted)]">Translucent frosted surfaces</div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={liquidGlass}
+                    onClick={toggleLiquidGlass}
+                    className={`relative w-9 h-5 rounded-full transition-colors shrink-0 ${
+                      liquidGlass ? 'bg-[var(--accent)]' : 'bg-slate-300 dark:bg-slate-700'
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                        liquidGlass ? 'translate-x-4' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
 
           <button
             type="button"
-            onClick={() => setIsDark((prev) => !prev)}
+            onClick={toggleColorMode}
             aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-            className="p-1.5 rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors shrink-0"
+            title={`Theme: ${colorModeLabel} — click to switch`}
+            className="w-8 h-8 inline-flex items-center justify-center rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors shrink-0"
           >
             {isDark ? <Sun size={14} /> : <Moon size={14} />}
           </button>
@@ -308,16 +413,6 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                     </Link>
                     <button
                       type="button"
-                      onClick={() => setIsGlass((prev) => !prev)}
-                      className="w-full text-left px-2 py-1.5 rounded-[var(--radius-chip)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] flex items-center justify-between"
-                    >
-                      <span className="inline-flex items-center gap-1.5">
-                        <Sparkles size={12} /> Liquid Glass
-                      </span>
-                      <span className="text-[10px] font-mono-num uppercase">{isGlass ? 'On' : 'Off'}</span>
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => {
                         setMenuOpen(false);
                         void signOut();
@@ -353,41 +448,92 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
         {/* Tablet & Mobile "More" Drawer */}
         {mobileOpen && (
-          <div className="lg:hidden border-t border-[var(--border-subtle)] glass-popover px-3 py-2.5 space-y-1">
-            {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+          <div className="lg:hidden border-t border-[var(--border-subtle)] glass-popover px-3 py-3 space-y-2">
+            <div className="space-y-0.5">
+              {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end={to === '/'}
+                  onClick={() => setMobileOpen(false)}
+                  className={({ isActive }) =>
+                    `flex items-center gap-2 px-3 py-2 rounded-[var(--radius-control)] text-sm ${
+                      isActive
+                        ? 'bg-[var(--bg-hover)] text-[var(--text-primary)] font-medium'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                    }`
+                  }
+                >
+                  <Icon size={15} /> {label}
+                </NavLink>
+              ))}
               <NavLink
-                key={to}
-                to={to}
-                end={to === '/'}
+                to="/methodology"
                 onClick={() => setMobileOpen(false)}
-                className={({ isActive }) =>
-                  `flex items-center gap-2 px-3 py-2 rounded-[var(--radius-control)] text-sm ${
-                    isActive
-                      ? 'bg-[var(--bg-hover)] text-[var(--text-primary)] font-medium'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
-                  }`
-                }
+                className="flex items-center gap-2 px-3 py-2 rounded-[var(--radius-control)] text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
               >
-                <Icon size={15} /> {label}
+                <BookOpen size={15} /> Methodology &amp; Glossary
               </NavLink>
-            ))}
-            <NavLink
-              to="/methodology"
-              onClick={() => setMobileOpen(false)}
-              className="flex items-center gap-2 px-3 py-2 rounded-[var(--radius-control)] text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-            >
-              <BookOpen size={15} /> Methodology &amp; Glossary
-            </NavLink>
-            <button
-              type="button"
-              onClick={() => setIsGlass((prev) => !prev)}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-[var(--radius-control)] text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-            >
-              <span className="inline-flex items-center gap-2">
-                <Droplets size={15} /> Liquid Glass
-              </span>
-              <span className="text-xs font-mono-num uppercase">{isGlass ? 'On' : 'Off'}</span>
-            </button>
+            </div>
+
+            {/* Mobile Appearance Controls */}
+            <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2.5 px-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">Theme Style</span>
+                <div className="segmented-track text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setUiTheme('pro')}
+                    className={`px-2.5 py-1 segmented-thumb ${uiTheme === 'pro' ? 'segmented-thumb-active' : 'text-[var(--text-secondary)]'}`}
+                  >
+                    Apple Pro
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setUiTheme('classic')}
+                    className={`px-2.5 py-1 segmented-thumb ${uiTheme === 'classic' ? 'segmented-thumb-active' : 'text-[var(--text-secondary)]'}`}
+                  >
+                    Classic
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">Color Mode</span>
+                <div className="segmented-track text-xs">
+                  {COLOR_MODE_OPTIONS.map(({ id, label }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setColorMode(id)}
+                      className={`px-2 py-1 segmented-thumb ${colorMode === id ? 'segmented-thumb-active' : 'text-[var(--text-secondary)]'}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">Liquid Glass</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={liquidGlass}
+                  onClick={toggleLiquidGlass}
+                  className={`relative w-9 h-5 rounded-full transition-colors shrink-0 ${
+                    liquidGlass ? 'bg-[var(--accent)]' : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                      liquidGlass ? 'translate-x-4' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+
             <div className="pt-2 border-t border-[var(--border-subtle)]">
               {user ? (
                 <button
@@ -484,10 +630,6 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         companies={companies}
-        isDark={isDark}
-        isGlass={isGlass}
-        onToggleTheme={() => setIsDark((prev) => !prev)}
-        onToggleGlass={() => setIsGlass((prev) => !prev)}
       />
 
       <FloatingScrollButtons />

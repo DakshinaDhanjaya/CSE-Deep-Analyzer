@@ -504,10 +504,10 @@ export default function ScreenerPage() {
               key={pb.id}
               type="button"
               onClick={() => setActivePlaybook(pb.id)}
-              className={`px-2.5 py-1 text-[10px] font-semibold tracking-wide rounded-md transition-colors whitespace-nowrap border ${
+              className={`px-2.5 py-1 text-[10px] font-semibold tracking-wide rounded-[var(--radius-chip)] transition-colors whitespace-nowrap border ${
                 activePlaybook === pb.id
-                  ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] dark:bg-[#2962FF] dark:text-white dark:border-[#2962FF]'
-                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200 dark:bg-white/5 dark:hover:bg-white/10 dark:text-slate-300 dark:border-white/10'
+                  ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
+                  : 'bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
               }`}
             >
               {pb.label} <span className="opacity-75 font-mono">({cnt})</span>
