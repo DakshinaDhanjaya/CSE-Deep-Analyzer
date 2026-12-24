@@ -72,21 +72,15 @@ html.dark {
     transition: background-color 140ms ease, color 140ms ease;
   }
 
-  /* Opt-in ambient backdrop only when user explicitly enables Glass in menu */
+  /* Flat neutral institutional canvas (no pastel ambient radial washes) */
   html.liquid-glass:not(.dark) body {
-    background-color: #edf2f9;
-    background-image:
-      radial-gradient(58% 48% at 12% 8%, rgba(59, 130, 246, 0.14) 0%, transparent 62%),
-      radial-gradient(46% 44% at 88% 12%, rgba(14, 165, 233, 0.12) 0%, transparent 60%);
-    background-attachment: fixed;
+    background-color: var(--bg-canvas);
+    background-image: none;
   }
 
   html.dark.liquid-glass body {
-    background-color: #06080c;
-    background-image:
-      radial-gradient(58% 48% at 10% 8%, rgba(41, 98, 255, 0.12) 0%, transparent 64%),
-      radial-gradient(48% 44% at 88% 10%, rgba(14, 165, 233, 0.08) 0%, transparent 62%);
-    background-attachment: fixed;
+    background-color: var(--bg-canvas);
+    background-image: none;
   }
 
   select option {

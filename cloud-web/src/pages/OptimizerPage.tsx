@@ -248,7 +248,7 @@ export default function OptimizerPage() {
             <button
               type="button"
               onClick={() => void handleSaveScenario()}
-              className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold flex items-center gap-1"
+              className="px-3 py-1.5 rounded-md bg-[#1D4ED8] hover:bg-[#1E40AF] dark:bg-[#2962FF] dark:hover:bg-[#1E53E5] text-white font-semibold flex items-center gap-1 transition-colors"
             >
               <Save size={12} /> Save
             </button>
@@ -308,13 +308,13 @@ export default function OptimizerPage() {
             </div>
             <table className="w-full text-xs font-mono">
               <thead>
-                <tr className="text-slate-400 border-b border-white/10 text-right">
-                  <th className="py-2 pr-2 text-left">Ticker</th>
-                  <th className="py-2 pr-2">Wt%</th>
-                  <th className="py-2 pr-2">Price</th>
-                  <th className="py-2 pr-2">Shares</th>
-                  <th className="py-2 pr-2">Amount</th>
-                  <th className="py-2">Div%</th>
+                <tr className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-secondary)] border-b border-[var(--border-subtle)] text-right">
+                  <th className="py-2 pr-2 text-left font-medium">Ticker</th>
+                  <th className="py-2 pr-2 font-medium">Wt%</th>
+                  <th className="py-2 pr-2 font-medium">Price</th>
+                  <th className="py-2 pr-2 font-medium">Shares</th>
+                  <th className="py-2 pr-2 font-medium">Amount</th>
+                  <th className="py-2 font-medium">Div%</th>
                 </tr>
               </thead>
               <tbody>

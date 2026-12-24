@@ -102,10 +102,10 @@ function formatPlaybookShort(pb: string): string {
 }
 
 function formatMacroShort(stance?: string | null): { label: string; cls: string } {
-  if (!stance) return { label: 'Neut', cls: 'bg-slate-500/15 text-slate-300 border-slate-500/25' };
-  if (stance.includes('Tailwind')) return { label: 'Tail', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' };
-  if (stance.includes('Headwind')) return { label: 'Head', cls: 'bg-rose-500/20 text-rose-300 border-rose-500/30' };
-  return { label: 'Neut', cls: 'bg-slate-500/15 text-slate-300 border-slate-500/25' };
+  if (!stance) return { label: 'Neut', cls: 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-zinc-900/60 dark:text-zinc-400 dark:border-zinc-800' };
+  if (stance.includes('Tailwind')) return { label: 'Tail', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30' };
+  if (stance.includes('Headwind')) return { label: 'Head', cls: 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30' };
+  return { label: 'Neut', cls: 'bg-slate-50 text-slate-600 border-slate-200 dark:bg-zinc-900/60 dark:text-zinc-400 dark:border-zinc-800' };
 }
 
 function techTagCls(tag: string): string {
@@ -425,8 +425,10 @@ export default function ScreenerPage() {
                   setSortBy(m);
                   setSortDir('desc');
                 }}
-                className={`px-2.5 py-1 rounded-lg font-semibold transition-colors whitespace-nowrap ${
-                  sortBy === m ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/30' : 'text-slate-400 hover:text-white'
+                className={`px-2.5 py-1 rounded-md font-semibold transition-colors whitespace-nowrap ${
+                  sortBy === m
+                    ? 'bg-[#1D4ED8] text-white border border-[#1D4ED8] dark:bg-[#2962FF] dark:text-white dark:border-[#2962FF]'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white border border-transparent'
                 }`}
               >
                 {lbl}
@@ -443,8 +445,10 @@ export default function ScreenerPage() {
                 key={m}
                 type="button"
                 onClick={() => setView(m)}
-                className={`px-2.5 py-1 rounded-lg font-semibold transition-colors ${
-                  view === m ? 'bg-sky-500/25 text-sky-200 border border-sky-400/30' : 'text-slate-400 hover:text-white'
+                className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                  view === m
+                    ? 'bg-[#1D4ED8] text-white border border-[#1D4ED8] dark:bg-[#2962FF] dark:text-white dark:border-[#2962FF]'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white border border-transparent'
                 }`}
               >
                 {lbl}
@@ -479,12 +483,12 @@ export default function ScreenerPage() {
         {(
           [
             { id: 'ALL', label: 'All Radar' },
-            { id: 'BUY_NOW', label: '⚡ BUY NOW (Aligned)' },
-            { id: 'Buffett Moat', label: '🏛️ Buffett Moat' },
-            { id: 'Minervini Leader', label: '🚀 Minervini Leaders' },
-            { id: 'Lynch GARP', label: '📈 Lynch GARP' },
-            { id: 'Dividend Fortress', label: '💰 Dividend Fortress' },
-            { id: 'SMART_ACCUM', label: '🐋 Smart Money Accum' },
+            { id: 'BUY_NOW', label: 'BUY NOW (Aligned)' },
+            { id: 'Buffett Moat', label: 'Buffett Moat' },
+            { id: 'Minervini Leader', label: 'Minervini Leaders' },
+            { id: 'Lynch GARP', label: 'Lynch GARP' },
+            { id: 'Dividend Fortress', label: 'Dividend Fortress' },
+            { id: 'SMART_ACCUM', label: 'Smart Money Accum' },
           ] as Array<{ id: PlaybookFilter; label: string }>
         ).map((pb) => {
           const cnt =
@@ -500,10 +504,10 @@ export default function ScreenerPage() {
               key={pb.id}
               type="button"
               onClick={() => setActivePlaybook(pb.id)}
-              className={`px-2.5 py-1 text-[10px] font-bold tracking-wide rounded-lg transition-colors whitespace-nowrap ${
+              className={`px-2.5 py-1 text-[10px] font-semibold tracking-wide rounded-md transition-colors whitespace-nowrap border ${
                 activePlaybook === pb.id
-                  ? 'bg-sky-500/25 text-sky-200 border border-sky-400/40'
-                  : 'bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10'
+                  ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] dark:bg-[#2962FF] dark:text-white dark:border-[#2962FF]'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200 dark:bg-white/5 dark:hover:bg-white/10 dark:text-slate-300 dark:border-white/10'
               }`}
             >
               {pb.label} <span className="opacity-75 font-mono">({cnt})</span>

@@ -221,15 +221,14 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             <NavLink
               to="/methodology"
               className={({ isActive }) =>
-                `hidden xl:inline-flex shrink-0 h-full items-center gap-1 px-2.5 text-xs font-medium whitespace-nowrap border-b-2 transition-colors ${
+                `hidden xl:inline-flex shrink-0 h-full items-center px-2.5 text-xs font-medium whitespace-nowrap border-b-2 transition-colors ${
                   isActive
                     ? 'border-[#1D4ED8] dark:border-[#2962FF] text-[var(--text-primary)]'
                     : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`
               }
             >
-              <BookOpen size={12} className="shrink-0" />
-              <span>Methodology &amp; Glossary</span>
+              Methodology &amp; Glossary
             </NavLink>
           </nav>
 

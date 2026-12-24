@@ -90,8 +90,8 @@ export default function SectorsPage() {
               <div className="glass-sub rounded-lg p-2"><div className="text-[9px] text-slate-400">Med P/E</div><div>{fmtNum(bm?.median_pe, 1)}</div></div>
               <div className="glass-sub rounded-lg p-2"><div className="text-[9px] text-slate-400">Med P/B</div><div>{fmtNum(bm?.median_pb, 2)}</div></div>
               <div className="glass-sub rounded-lg p-2"><div className="text-[9px] text-slate-400">Med ROE</div><div>{bm?.median_roe != null ? `${fmtNum(bm.median_roe, 1)}%` : '—'}</div></div>
-              <div className="glass-sub rounded-lg p-2"><div className="text-[9px] text-slate-400">Margin</div><div className="truncate">{isFin ? 'N/A' : bm?.median_net_margin != null ? `${fmtNum(bm.median_net_margin, 1)}%` : '—'}</div></div>
-              <div className="glass-sub rounded-lg p-2"><div className="text-[9px] text-slate-400">D/E</div><div className="truncate">{isFin ? 'N/A' : fmtNum(bm?.median_debt_equity, 2)}</div></div>
+              <div className="glass-sub rounded-lg p-2"><div className="text-[9px] text-slate-400">Margin</div><div className="truncate">{isFin ? <span className="text-[var(--text-muted)]">—</span> : bm?.median_net_margin != null ? `${fmtNum(bm.median_net_margin, 1)}%` : '—'}</div></div>
+              <div className="glass-sub rounded-lg p-2"><div className="text-[9px] text-slate-400">D/E</div><div className="truncate">{isFin ? <span className="text-[var(--text-muted)]">—</span> : fmtNum(bm?.median_debt_equity, 2)}</div></div>
             </div>
 
             {top.length > 0 && (
