@@ -469,6 +469,143 @@ const RAW_EXPLAINERS: TagExplainerEntry[] = [
     howToRead: 'Company fundamentals and chart timing drive most of the edge here.',
     watchOut: 'Watch central-bank policy shifts that can flip sector regimes quickly.',
   },
+  // Radar, Smart Filter, Status & Data Tags
+  {
+    key: 'all radar',
+    title: 'All Radar',
+    tierClass: 'tag-neutral',
+    meaning: 'Shows the full CSE universe tracked in the screener without playbook filtering.',
+    howToRead: 'Use this baseline view to compare scores, safety tiers, and trends side by side.',
+    watchOut: 'Combine with liquidity and safety filters to focus on investable stocks.',
+  },
+  {
+    key: 'top ranked',
+    title: 'Top Ranked',
+    tierClass: 'tag-strong-buy',
+    meaning: 'Filters to the highest composite-scoring equities across quality, value, growth, and momentum.',
+    howToRead: 'Great starting shortlist for deeper company research.',
+    watchOut: 'Still review filing freshness and technical timing before entering.',
+  },
+  {
+    key: 'strong value',
+    title: 'Strong Value (MoS >= 10%)',
+    tierClass: 'tag-buy',
+    meaning: 'Stocks trading at least 10% below their estimated intrinsic fair value (Margin of Safety).',
+    howToRead: 'Focuses on undervalued candidates with built-in valuation cushion.',
+    watchOut: 'Verify why a stock is cheap—avoid falling-earnings value traps.',
+  },
+  {
+    key: 'low debt',
+    title: 'Low Debt',
+    tierClass: 'tag-safe',
+    meaning: 'Companies with conservative leverage and minimal interest-bearing borrowings.',
+    howToRead: 'More resilient when interest rates rise or revenues soften.',
+    watchOut: 'Check that missing debt lines are truly zero rather than unextracted.',
+  },
+  {
+    key: 'high roe',
+    title: 'High ROE (15%+)',
+    tierClass: 'tag-conf-h',
+    meaning: 'Return on Equity of 15% or higher, signaling efficient profit generation per rupee of equity.',
+    howToRead: 'Often reflects durable competitive advantage or strong capital allocation.',
+    watchOut: 'Very high debt can artificially inflate ROE—check Debt/Equity alongside it.',
+  },
+  {
+    key: 'dividend focus',
+    title: 'Dividend Focus',
+    tierClass: 'tag-playbook',
+    meaning: 'Filters for stocks with meaningful dividend yield relative to share price.',
+    howToRead: 'Useful for income-focused portfolios seeking steady cash payouts.',
+    watchOut: 'Confirm dividends are funded by recurring profits, not one-off asset sales.',
+  },
+  {
+    key: 'banks',
+    title: 'Banks',
+    tierClass: 'tag-neutral',
+    meaning: 'Filters strictly to licensed commercial and specialized banking counters.',
+    howToRead: 'Banks are evaluated with sector-specific metrics (NII, ROE, P/B, impairment) rather than D/E.',
+    watchOut: 'Interest-rate cycles and credit quality drive bank earnings sharply.',
+  },
+  {
+    key: 'ranks',
+    title: 'Ranks',
+    tierClass: 'tag-neutral',
+    meaning: 'Relative standing of stocks sorted by composite score, rating, or selected factor.',
+    howToRead: 'Higher rank means stronger combined profile within the current filter.',
+    watchOut: 'Small score gaps between adjacent ranks are rarely meaningful alone.',
+  },
+  {
+    key: 'flagged / avoid',
+    title: 'Flagged / Avoid',
+    tierClass: 'tag-risk-high',
+    meaning: 'Highlights stocks carrying elevated risk flags, weak ratings, or unfavorable trend structure.',
+    howToRead: 'Use as a quick screen to inspect risks or trim weak holdings.',
+    watchOut: 'Check the exact flag reason before deciding—some flags are temporary.',
+  },
+  {
+    key: 'unusable report excluded',
+    title: 'Unusable Report Excluded',
+    tierClass: 'tag-derived',
+    meaning: 'One or more PDF filings failed accounting/unit/period checks and were excluded from ratios.',
+    howToRead: 'Prevents corrupted numbers from distorting P/E, ROE, or composite scores.',
+    watchOut: 'Scores may rely on older verified reports until the flagged PDF is reviewed.',
+  },
+  {
+    key: 'vmp',
+    title: 'VMP',
+    tierClass: 'tag-tech-bull',
+    meaning: 'Volume / Momentum / Price alignment indicator highlighting active participation.',
+    howToRead: 'Supports trend quality when volume confirms price movement.',
+    watchOut: 'Treat cautiously on thin CSE counters where single block trades spike volume.',
+  },
+  {
+    key: 'macro',
+    title: 'Macro (CBSL Rates / Inflation)',
+    tierClass: 'tag-neutral',
+    meaning: 'Sector sensitivity to Sri Lanka macroeconomic regime (interest rates, inflation, FX).',
+    howToRead: 'Shows whether the economic backdrop is a Tailwind, Neutral, or Headwind.',
+    watchOut: 'Macro regimes shift gradually; strong stock fundamentals still matter most.',
+  },
+  {
+    key: 'strong bullish',
+    title: 'Strong Bullish',
+    tierClass: 'tag-strong-buy',
+    meaning: 'Multiple technical indicators align firmly upward across trend and momentum.',
+    howToRead: 'Confirms strong upward price structure.',
+    watchOut: 'Extended rallies can pull back sharply—avoid chasing vertical spikes.',
+  },
+  {
+    key: 'bullish',
+    title: 'Bullish',
+    tierClass: 'tag-tech-bull',
+    meaning: 'Chart trend and momentum indicators lean positive overall.',
+    howToRead: 'Supportive technical backdrop for Stage 2 or accumulation setups.',
+    watchOut: 'Watch support levels in case momentum cools off.',
+  },
+  {
+    key: 'neutral',
+    title: 'Neutral',
+    tierClass: 'tag-neutral',
+    meaning: 'Signals are balanced with no clear upward or downward edge.',
+    howToRead: 'Sideways or transitional phase—wait for a clearer signal.',
+    watchOut: 'Avoid overtrading during choppy neutral ranges.',
+  },
+  {
+    key: 'bearish',
+    title: 'Bearish',
+    tierClass: 'tag-tech-bear',
+    meaning: 'Chart trend and momentum indicators lean negative overall.',
+    howToRead: 'Selling pressure is currently stronger than buying demand.',
+    watchOut: 'Wait for stabilization before starting new positions.',
+  },
+  {
+    key: 'strong bearish',
+    title: 'Strong Bearish',
+    tierClass: 'tag-strong-sell',
+    meaning: 'Multiple technical indicators align firmly downward.',
+    howToRead: 'Elevated downside risk—prioritize capital protection.',
+    watchOut: 'Short-term bounces in strong downtrends frequently fail.',
+  },
 ];
 
 const EXPLAINER_MAP = new Map<string, TagExplainerEntry>();
@@ -518,7 +655,23 @@ function normalizeTagKey(raw: string): string {
   if (s.includes('red flag')) return 'red flag';
   if (s.includes('tailwind') || s === 'tail') return 'tail';
   if (s.includes('headwind') || s === 'head') return 'head';
-  if (s.includes('neutral') || s === 'neut') return 'neut';
+  if (s.includes('all radar')) return 'all radar';
+  if (s.includes('top ranked')) return 'top ranked';
+  if (s.includes('strong value') || s.includes('mos')) return 'strong value';
+  if (s.includes('low debt')) return 'low debt';
+  if (s.includes('high roe')) return 'high roe';
+  if (s.includes('dividend focus')) return 'dividend focus';
+  if (s === 'banks' || s === 'bank') return 'banks';
+  if (s === 'ranks' || s === 'rank') return 'ranks';
+  if (s.includes('flagged')) return 'flagged / avoid';
+  if (s.includes('unusable report')) return 'unusable report excluded';
+  if (s === 'vmp') return 'vmp';
+  if (s.includes('macro')) return 'macro';
+  if (s.includes('strong bullish')) return 'strong bullish';
+  if (s.includes('strong bearish')) return 'strong bearish';
+  if (s.includes('bullish')) return 'bullish';
+  if (s.includes('bearish')) return 'bearish';
+  if (s.includes('neutral') || s === 'neut') return 'neutral';
   return s;
 }
 

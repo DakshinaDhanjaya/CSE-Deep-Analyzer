@@ -501,18 +501,27 @@ export default function ScreenerPage() {
                   ? items.filter((r) => r.smart_money_signal === 'Accumulation').length
                   : items.filter((r) => r.playbooks.includes(pb.id)).length;
           return (
-            <button
+            <div
               key={pb.id}
-              type="button"
-              onClick={() => setActivePlaybook(pb.id)}
-              className={`px-2.5 py-1 text-[10px] font-semibold tracking-wide rounded-[var(--radius-chip)] transition-colors whitespace-nowrap border ${
+              className={`inline-flex items-center gap-0.5 rounded-[var(--radius-chip)] border pr-1 transition-colors ${
                 activePlaybook === pb.id
                   ? 'bg-[var(--accent)] text-white border-[var(--accent)]'
                   : 'bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
               }`}
             >
-              {pb.label} <span className="opacity-75 font-mono">({cnt})</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setActivePlaybook(pb.id)}
+                className="pl-2.5 pr-1 py-1 text-[10px] font-semibold tracking-wide whitespace-nowrap"
+              >
+                {pb.label} <span className="opacity-75 font-mono">({cnt})</span>
+              </button>
+              <TagInfoButton
+                tag={pb.label}
+                title={`What does ${pb.label} mean?`}
+                className={activePlaybook === pb.id ? 'text-white/80 hover:text-white hover:bg-white/15' : ''}
+              />
+            </div>
           );
         })}
       </div>

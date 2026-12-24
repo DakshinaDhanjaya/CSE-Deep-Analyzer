@@ -93,7 +93,7 @@ export function TagExplainerProvider({
 
   const closeTag = useCallback(() => setState(null), []);
 
-  // Delegated click handler so all semantic tags become click-to-explain without breaking buttons/filters
+  // Delegated CAPTURE-phase click handler so tag clicks ALWAYS intercept before React row-expand/navigate handlers
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
@@ -104,6 +104,7 @@ export function TagExplainerProvider({
       if (explicitEl) {
         const tag = explicitEl.getAttribute('data-tag-explain') || explicitEl.textContent || '';
         if (tag.trim()) {
+          e.preventDefault();
           e.stopPropagation();
           openTag(tag, explicitEl);
         }
@@ -114,14 +115,34 @@ export function TagExplainerProvider({
       if (tagEl && tagEl.tagName !== 'BUTTON' && !tagEl.closest('button, a, select')) {
         const text = (tagEl.getAttribute('data-tag-label') || tagEl.textContent || '').trim();
         if (text && text.length <= 42) {
+          e.preventDefault();
           e.stopPropagation();
           openTag(text, tagEl);
         }
       }
     };
 
-    document.addEventListener('click', handleClick);
-    return () => document.removeEventListener('click', handleClick);
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (popoverRef.current?.contains(target)) return;
+      const explicitEl = target.closest<HTMLElement>('[data-tag-explain]');
+      if (explicitEl) {
+        e.stopPropagation();
+        return;
+      }
+      const tagEl = target.closest<HTMLElement>(SEMANTIC_TAG_SELECTOR);
+      if (tagEl && tagEl.tagName !== 'BUTTON' && !tagEl.closest('button, a, select')) {
+        e.stopPropagation();
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    document.addEventListener('click', handleClick, true);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown, true);
+      document.removeEventListener('click', handleClick, true);
+    };
   }, [openTag]);
 
   // Dismiss on outside click, Escape, resize, or external scroll (no backdrop blur)
@@ -248,11 +269,45 @@ export function TagInfoButton({
     <button
       type="button"
       data-tag-explain={tag}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
       aria-label={`Explain ${tag}`}
       title={title || `What does ${tag} mean?`}
       className={`inline-flex items-center justify-center p-0.5 rounded-full text-[var(--text-muted)] hover:text-[var(--accent-text)] hover:bg-[var(--bg-inset)] transition-colors shrink-0 ${className}`}
     >
       <HelpCircle size={12} strokeWidth={1.8} />
     </button>
+  );
+}
+
+export function TagExplainerTrigger({
+  tag,
+  children,
+  className = '',
+}: {
+  tag: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      data-tag-explain={tag}
+      onPointerDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          e.currentTarget.click();
+        }
+      }}
+      className={`cursor-pointer ${className}`}
+    >
+      {children}
+    </span>
   );
 }
