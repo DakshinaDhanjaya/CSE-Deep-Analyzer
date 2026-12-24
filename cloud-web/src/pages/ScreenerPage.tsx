@@ -417,7 +417,7 @@ export default function ScreenerPage() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" style={{ overflowAnchor: 'none' }}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-bold text-white">Screener &amp; Recommendations</h1>
@@ -479,13 +479,31 @@ export default function ScreenerPage() {
       </div>
 
       {/* KPI Summary Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs font-mono">
-        <div className="glass-card p-3"><div className="text-[10px] text-slate-400 uppercase">Covered</div><div className="text-lg font-bold text-white">{items.length}</div></div>
-        <div className="glass-card p-3"><div className="text-[10px] text-slate-400 uppercase">Actionable</div><div className="text-lg font-bold text-emerald-400">{kpis.actionable}</div></div>
-        <div className="glass-card p-3"><div className="text-[10px] text-slate-400 uppercase">Safe Tier</div><div className="text-lg font-bold text-sky-300">{kpis.safeCnt}</div></div>
-        <div className="glass-card p-3"><div className="text-[10px] text-slate-400 uppercase">GC / Vol Spike</div><div className="text-lg font-bold text-amber-300">{kpis.gcVol}</div></div>
-        <div className="glass-card p-3"><div className="text-[10px] text-slate-400 uppercase">Avg Score</div><div className="text-lg font-bold text-white">{fmtNum(kpis.avgComp, 1)}</div></div>
-        <div className="glass-card p-3"><div className="text-[10px] text-slate-400 uppercase">Avg MoS%</div><div className="text-lg font-bold text-white">{fmtSigned(kpis.avgMos, 1, '%')}</div></div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs font-mono tabular-nums">
+        <div className="glass-card p-3 overflow-hidden min-h-[68px] flex flex-col justify-center">
+          <div className="text-[10px] text-[var(--text-muted)] uppercase truncate">Covered</div>
+          <div className="text-lg leading-tight font-bold text-[var(--text-primary)] truncate">{items.length}</div>
+        </div>
+        <div className="glass-card p-3 overflow-hidden min-h-[68px] flex flex-col justify-center">
+          <div className="text-[10px] text-[var(--text-muted)] uppercase truncate">Actionable</div>
+          <div className="text-lg leading-tight font-bold text-emerald-700 dark:text-emerald-400 truncate">{kpis.actionable}</div>
+        </div>
+        <div className="glass-card p-3 overflow-hidden min-h-[68px] flex flex-col justify-center">
+          <div className="text-[10px] text-[var(--text-muted)] uppercase truncate">Safe Tier</div>
+          <div className="text-lg leading-tight font-bold text-sky-700 dark:text-sky-300 truncate">{kpis.safeCnt}</div>
+        </div>
+        <div className="glass-card p-3 overflow-hidden min-h-[68px] flex flex-col justify-center">
+          <div className="text-[10px] text-[var(--text-muted)] uppercase truncate">GC / Vol Spike</div>
+          <div className="text-lg leading-tight font-bold text-amber-700 dark:text-amber-300 truncate">{kpis.gcVol}</div>
+        </div>
+        <div className="glass-card p-3 overflow-hidden min-h-[68px] flex flex-col justify-center">
+          <div className="text-[10px] text-[var(--text-muted)] uppercase truncate">Avg Score</div>
+          <div className="text-lg leading-tight font-bold text-[var(--text-primary)] truncate">{fmtNum(kpis.avgComp, 1)}</div>
+        </div>
+        <div className="glass-card p-3 overflow-hidden min-h-[68px] flex flex-col justify-center">
+          <div className="text-[10px] text-[var(--text-muted)] uppercase truncate">Avg MoS%</div>
+          <div className="text-lg leading-tight font-bold text-[var(--text-primary)] truncate">{fmtSigned(kpis.avgMos, 1, '%')}</div>
+        </div>
       </div>
 
       {/* Playbooks & Radar Tab Bar (matches local main app) */}
@@ -841,7 +859,7 @@ export default function ScreenerPage() {
                             {stageShort && (
                               <span
                                 data-tag-explain={it.market_stage || stageShort}
-                                className="px-1 py-0.5 rounded text-[8px] font-semibold cursor-pointer tag-neutral"
+                                className="px-1 py-0.5 rounded text-[8px] font-semibold cursor-pointer tag-neutral whitespace-nowrap"
                                 title={it.market_stage || undefined}
                               >
                                 {stageShort}
@@ -850,7 +868,7 @@ export default function ScreenerPage() {
                             {it.playbooks.length > 0 && (
                               <span
                                 data-tag-explain={it.playbooks[0]}
-                                className="px-1 py-0.5 rounded text-[8px] font-semibold cursor-pointer tag-playbook"
+                                className="px-1 py-0.5 rounded text-[8px] font-semibold cursor-pointer tag-playbook whitespace-nowrap"
                                 title={it.playbooks.join(', ')}
                               >
                                 {formatPlaybookShort(it.playbooks[0])}{it.playbooks.length > 1 ? ` +${it.playbooks.length - 1}` : ''}
@@ -859,24 +877,24 @@ export default function ScreenerPage() {
                           </div>
                         </td>
 
-                        <td className="p-2.5 font-mono">
+                        <td className="px-3 py-2.5 font-mono min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <span className={`font-bold text-xs w-8 shrink-0 ${(it.composite ?? 0) >= 65 ? 'text-emerald-400' : (it.composite ?? 0) >= 45 ? 'text-white' : 'text-rose-400'}`}>
+                            <span className={`font-bold text-xs w-8 shrink-0 ${(it.composite ?? 0) >= 65 ? 'text-emerald-700 dark:text-emerald-400' : (it.composite ?? 0) >= 45 ? 'text-[var(--text-primary)]' : 'text-rose-700 dark:text-rose-400'}`}>
                               {fmtNum(it.composite, 1)}
                             </span>
-                            <div className="w-20 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                            <div className="w-20 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden shrink-0">
                               <div
                                 className={`h-full rounded-full ${(it.composite ?? 0) >= 65 ? 'bg-emerald-500' : (it.composite ?? 0) >= 45 ? 'bg-sky-500' : 'bg-rose-500'}`}
                                 style={{ width: `${Math.min(100, Math.max(0, it.composite ?? 0))}%` }}
                               />
                             </div>
                           </div>
-                          <div className="flex items-center gap-1 mt-1 text-[9px]">
+                          <div className="flex flex-wrap items-center gap-1 mt-1 text-[9px]">
                             {pillarItems.map((p) => (
                               <span
                                 key={p.k}
                                 className={
-                                  p.v == null ? 'text-slate-500' : p.v >= 70 ? 'text-emerald-400' : p.v < 45 ? 'text-rose-400' : 'text-slate-300'
+                                  p.v == null ? 'text-[var(--text-muted)]' : p.v >= 70 ? 'text-emerald-700 dark:text-emerald-400' : p.v < 45 ? 'text-rose-700 dark:text-rose-400' : 'text-[var(--text-secondary)]'
                                 }
                               >
                                 {p.k}{p.v != null ? Math.round(p.v) : '-'}
@@ -885,31 +903,31 @@ export default function ScreenerPage() {
                           </div>
                         </td>
 
-                        <td className="p-2.5">
-                          <div className="flex items-center gap-1">
+                        <td className="px-3 py-2.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1 min-w-0">
                             {it.tech_signal ? (
-                              <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${techBadgeClass(it.tech_signal)}`}>
+                              <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold whitespace-nowrap ${techBadgeClass(it.tech_signal)}`}>
                                 {it.tech_signal === 'Strong Bullish' ? 'Bull+' : it.tech_signal === 'Strong Bearish' ? 'Bear+' : it.tech_signal}
                               </span>
-                            ) : <span className="text-[9px] text-slate-500">-</span>}
+                            ) : <span className="text-[9px] text-[var(--text-muted)]">-</span>}
                             {it.rs_rating != null && (
                               <span
                                 data-tag-explain="RS Leaders"
-                                className={`px-1 py-0.5 rounded border text-[8px] font-bold cursor-pointer ${it.rs_rating >= 80 ? 'tag-tech-bull' : it.rs_rating >= 50 ? 'tag-action-accumulate' : 'tag-neutral'}`}
+                                className={`px-1 py-0.5 rounded border text-[8px] font-bold cursor-pointer whitespace-nowrap ${it.rs_rating >= 80 ? 'tag-tech-bull' : it.rs_rating >= 50 ? 'tag-action-accumulate' : 'tag-neutral'}`}
                               >
                                 RS {it.rs_rating}
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-1 mt-1 flex-wrap">
+                          <div className="flex flex-wrap items-center gap-1 mt-1 min-w-0">
                             <span
                               data-tag-explain={it.smart_money_signal === 'Accumulation' ? 'Accum' : it.smart_money_signal === 'Distribution' ? 'Dist' : 'Neutral'}
-                              className={`text-[9px] font-semibold cursor-pointer px-1 py-0 rounded ${it.smart_money_signal === 'Accumulation' ? 'tag-tech-bull' : it.smart_money_signal === 'Distribution' ? 'tag-tech-bear' : 'tag-neutral'}`}
+                              className={`text-[9px] font-semibold cursor-pointer px-1 py-0 rounded whitespace-nowrap ${it.smart_money_signal === 'Accumulation' ? 'tag-tech-bull' : it.smart_money_signal === 'Distribution' ? 'tag-tech-bear' : 'tag-neutral'}`}
                             >
                               {it.smart_money_signal === 'Accumulation' ? 'Accum' : it.smart_money_signal === 'Distribution' ? 'Dist' : 'Neutral'}
                             </span>
                             {it.tech_tags.slice(0, 3).map((tag) => (
-                              <span key={tag} className={`px-1 py-0 text-[8px] font-bold uppercase border rounded ${techTagCls(tag)}`}>{tag}</span>
+                              <span key={tag} className={`px-1 py-0 text-[8px] font-bold uppercase border rounded whitespace-nowrap ${techTagCls(tag)}`}>{tag}</span>
                             ))}
                           </div>
                         </td>
