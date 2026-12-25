@@ -272,6 +272,29 @@ class ScoreDriversPayload(StrictBase):
     zero_vol_ratio_60d: Optional[float] = None
     cmf_10d: Optional[float] = None
     risk_adjusted_rs: Optional[float] = None
+    # Additive 5-10Y Longitudinal Engine Diagnostics (nullable, backward-compatible)
+    timeline_tier: Optional[str] = None
+    annual_years_count: Optional[int] = None
+    revenue_cagr_5y: Optional[float] = None
+    eps_cagr_5y: Optional[float] = None
+    bvps_cagr_5y: Optional[float] = None
+    real_revenue_cagr_5y: Optional[float] = None
+    profitable_years_ratio: Optional[float] = None
+    roe_5y_median: Optional[float] = None
+    roic_5y_median: Optional[float] = None
+    gross_profit_to_assets: Optional[float] = None
+    roiic_5y: Optional[float] = None
+    ccr_5y_cum: Optional[float] = None
+    share_dilution_5y_pct: Optional[float] = None
+    earnings_stability_score: Optional[float] = None
+    crisis_survival_score: Optional[float] = None
+    q_rev_yoy_pct: Optional[float] = None
+    q_np_yoy_pct: Optional[float] = None
+    q_yoy_growth_streak: Optional[int] = None
+    quarterly_deterioration_flag: Optional[bool] = None
+    dividend_years_paid_5y: Optional[str] = None
+    dividend_aristocrat: Optional[bool] = None
+    normalized_fv_blend_used: Optional[bool] = None
 
 
 class ScoreRecord(StrictBase):

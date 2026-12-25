@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence
 from ..db.announcements import list_announcements_by_symbol
@@ -23,6 +24,7 @@ from .calibration import (
     calibrate_universe_ratings,
     compute_investor_trader_scores,
 )
+from .longitudinal import compute_longitudinal_profile
 from .math_utils import (
     beneish_m_score_5,
     compute_bank_justified_pb,
@@ -163,6 +165,7 @@ def _finalize_scored_record(
     aspi_prices: Sequence[Any] = (),
     raw_rs_out: Optional[Dict[str, Optional[float]]] = None,
     reports: Sequence[Any] = (),
+    valid_market_dates: Optional[set] = None,
 ) -> ScoreRecord:
     from .macro_regime import (
         apply_bounded_macro_rating_adjustment,
@@ -384,6 +387,25 @@ def _finalize_scored_record(
     grw_s = sc.pillars['growth'].score if 'growth' in sc.pillars else None
     liq_s = sc.pillars['liquidity'].score if 'liquidity' in sc.pillars else None
     illiquid = 'Illiquid' in sc.flags
+    # Run 5-10Y Longitudinal Financial Timeline Engine early so radar/PB/flags can consume it
+    sl_infl_5y = 0.12
+    ind_map_pre = (macro_snap or {}).get('official_indicators') or {}
+    if isinstance(ind_map_pre, dict):
+        infl_entry = ind_map_pre.get('ccpi_yoy_pct') or ind_map_pre.get('ncpi_yoy_pct')
+        if isinstance(infl_entry, dict) and infl_entry.get('value') is not None:
+            sl_infl_5y = max(0.04, min(0.25, float(infl_entry['value']) / 100.0))
+    longi = compute_longitudinal_profile(
+        reports,
+        sector_model=sc.drivers.sector_model,
+        sl_infl_5y=sl_infl_5y,
+    )
+    div_paid_cnt: Optional[int] = None
+    if longi.get('dividend_years_paid_5y'):
+        try:
+            div_paid_cnt = int(str(longi['dividend_years_paid_5y']).split('/')[0])
+        except (ValueError, IndexError):
+            div_paid_cnt = None
+
     radar = compute_cse_trader_radar(
         prices=prices,
         aspi_prices=aspi_prices,
@@ -407,6 +429,11 @@ def _finalize_scored_record(
         red_flags=list(sc.drivers.red_flags),
         rating_note=sc.rating_note,
         has_cross_check_warning=bool(sc.drivers.cross_check_warning),
+        valid_market_dates=valid_market_dates,
+        quarterly_deterioration_flag=bool(longi.get('quarterly_deterioration_flag')),
+        dividend_aristocrat=bool(longi.get('dividend_aristocrat')),
+        dividend_years_paid_count=div_paid_cnt,
+        annual_years_count=int(longi.get('annual_years_count') or 0),
     )
     if raw_rs_out is not None:
         raw_rs_out[sc.symbol] = radar.get('_raw_rs_composite')
@@ -456,8 +483,65 @@ def _finalize_scored_record(
 
     is_fin_sector = sec_low in ('banks', 'diversified financials', 'insurance')
     if is_fin_sector and sc.drivers.metrics.roe is not None:
-        roe_dec = float(sc.drivers.metrics.roe) / 100.0 if abs(float(sc.drivers.metrics.roe)) > 1.0 else float(sc.drivers.metrics.roe)
+        # Through-the-cycle blended ROE for Bank Justified P/B (60% latest + 40% 5Y median)
+        roe_base = longi.get('roe_normalized') if longi.get('roe_normalized') is not None else sc.drivers.metrics.roe
+        roe_dec = float(roe_base) / 100.0 if abs(float(roe_base)) > 1.0 else float(roe_base)
         sc.drivers.bank_justified_pb = compute_bank_justified_pb(roe_dec, ke)
+
+    # Cyclical peak margin normalization check (non-financials)
+    normalized_fv_blend_used = False
+    sec_model_low = (sc.drivers.sector_model or '').lower()
+    if (
+        not is_fin_sector
+        and sec_model_low in ('plantations_fb', 'real_estate_hotels', 'capital_goods_general')
+        and int(longi.get('annual_years_count') or 0) >= 4
+        and longi.get('latest_net_margin') is not None
+        and longi.get('net_margin_5y_median') is not None
+        and float(longi['net_margin_5y_median']) > 0.0
+        and float(longi['latest_net_margin']) > 1.5 * float(longi['net_margin_5y_median'])
+    ):
+        normalized_fv_blend_used = True
+        cyc_note = 'Cyclical Peak Earnings — Normalized Margin Applied'
+        if cyc_note not in sc.flags:
+            sc.flags.append(cyc_note)
+        # Conservatively dampen peak fair value by blending toward normalized margin multiple
+        if sc.fair_value is not None and price is not None and price > 0:
+            norm_ratio = float(longi['net_margin_5y_median']) / float(longi['latest_net_margin'])
+            norm_ratio = max(0.50, min(0.95, norm_ratio))
+            blended_fv = sc.fair_value * (0.50 + 0.50 * norm_ratio)
+            sc.fair_value = round(blended_fv, 2)
+            sc.mos_pct = round(((sc.fair_value - price) / sc.fair_value) * 100.0, 2) if sc.fair_value > 0 else sc.mos_pct
+
+    # Persist Longitudinal Engine fields & flags into drivers_json
+    sc.drivers.timeline_tier = longi.get('timeline_tier')
+    sc.drivers.annual_years_count = longi.get('annual_years_count')
+    sc.drivers.revenue_cagr_5y = longi.get('revenue_cagr_5y')
+    sc.drivers.eps_cagr_5y = longi.get('eps_cagr_5y')
+    sc.drivers.bvps_cagr_5y = longi.get('bvps_cagr_5y')
+    sc.drivers.real_revenue_cagr_5y = longi.get('real_revenue_cagr_5y')
+    sc.drivers.profitable_years_ratio = longi.get('profitable_years_ratio')
+    sc.drivers.roe_5y_median = longi.get('roe_5y_median')
+    sc.drivers.roic_5y_median = longi.get('roic_5y_median')
+    sc.drivers.gross_profit_to_assets = longi.get('gross_profit_to_assets')
+    sc.drivers.roiic_5y = longi.get('roiic_5y')
+    sc.drivers.ccr_5y_cum = longi.get('ccr_5y_cum')
+    sc.drivers.share_dilution_5y_pct = longi.get('share_dilution_5y_pct')
+    sc.drivers.earnings_stability_score = longi.get('earnings_stability_score')
+    sc.drivers.crisis_survival_score = longi.get('crisis_survival_score')
+    sc.drivers.q_rev_yoy_pct = longi.get('q_rev_yoy_pct')
+    sc.drivers.q_np_yoy_pct = longi.get('q_np_yoy_pct')
+    sc.drivers.q_yoy_growth_streak = longi.get('q_yoy_growth_streak')
+    sc.drivers.quarterly_deterioration_flag = bool(longi.get('quarterly_deterioration_flag'))
+    sc.drivers.dividend_years_paid_5y = longi.get('dividend_years_paid_5y')
+    sc.drivers.dividend_aristocrat = bool(longi.get('dividend_aristocrat'))
+    sc.drivers.normalized_fv_blend_used = normalized_fv_blend_used
+
+    for gf in longi.get('green_flags') or ():
+        if gf not in sc.drivers.green_flags:
+            sc.drivers.green_flags.append(gf)
+    for rf in longi.get('red_flags') or ():
+        if rf not in sc.drivers.red_flags:
+            sc.drivers.red_flags.append(rf)
 
     # Beneish M-Score (non-financials with >= 2 annual/TTM reports)
     beneish_flag = False
@@ -552,26 +636,51 @@ def _finalize_scored_record(
             sc.drivers.safety_grade = 'Caution'
             sc.safety_tier = 'Caution'
 
-    # Fix #4: Severe stale filing (>540d / >1.5y or FY older than current_year - 2)
+    # Part A #1: Severe stale filing guard derived from the ACTUAL EFFECTIVE SCORED REPORT
     severe_stale = False
-    if reports:
-        now_dt = datetime.now(timezone.utc)
+    now_dt = datetime.now(timezone.utc)
+    eff_age_days: Optional[int] = None
+    eff_fy: Optional[int] = None
+    # Primary: effective usable_rep (period_end_date / fiscal_year)
+    if usable_rep is not None:
+        u_pe = (usable_rep.get('period_end_date') if isinstance(usable_rep, dict) else getattr(usable_rep, 'period_end_date', None))
+        u_fy = (usable_rep.get('fiscal_year') if isinstance(usable_rep, dict) else getattr(usable_rep, 'fiscal_year', None))
+        if u_fy is not None:
+            try:
+                eff_fy = int(u_fy)
+            except (TypeError, ValueError):
+                pass
+        if u_pe:
+            try:
+                pe_dt = datetime.strptime(str(u_pe)[:10], '%Y-%m-%d').replace(tzinfo=timezone.utc)
+                eff_age_days = (now_dt - pe_dt).days
+            except ValueError:
+                eff_age_days = None
+    # Secondary: parse fiscal year from sc.report_period_used (catches CINS.X0000 "2021 Annual (Group)")
+    if sc.report_period_used:
+        m_fy = re.search(r'(20\d{2})', str(sc.report_period_used))
+        if m_fy:
+            parsed_fy = int(m_fy.group(1))
+            if eff_fy is None or parsed_fy < eff_fy:
+                eff_fy = parsed_fy
+    # Fallback: valid reports using correct attribute period_end_date
+    if eff_age_days is None and eff_fy is None and reports:
         valid_reports = [r for r in reports if (getattr(r, 'status', '') or '').lower() == 'valid']
         if valid_reports:
-            max_fy = max((int(getattr(r, 'fiscal_year', 0) or 0) for r in valid_reports), default=0)
+            eff_fy = max((int(getattr(r, 'fiscal_year', 0) or 0) for r in valid_reports), default=0) or None
             latest_pe_str = max(
-                (str(getattr(r, 'period_end', '') or '') for r in valid_reports if getattr(r, 'period_end', None)),
+                (str(getattr(r, 'period_end_date', '') or '') for r in valid_reports if getattr(r, 'period_end_date', None)),
                 default='',
             )
-            age_days: Optional[int] = None
             if latest_pe_str:
                 try:
                     pe_dt = datetime.strptime(latest_pe_str[:10], '%Y-%m-%d').replace(tzinfo=timezone.utc)
-                    age_days = (now_dt - pe_dt).days
+                    eff_age_days = (now_dt - pe_dt).days
                 except ValueError:
-                    age_days = None
-            if (age_days is not None and age_days > 540) or (max_fy > 0 and max_fy < now_dt.year - 2):
-                severe_stale = True
+                    eff_age_days = None
+    if (eff_age_days is not None and eff_age_days > 540) or (eff_fy is not None and eff_fy > 0 and eff_fy < now_dt.year - 2):
+        severe_stale = True
+
     if severe_stale:
         sc.confidence = 'Low'
         if sc.drivers.safety_grade in ('Safe', 'Moderate'):
@@ -586,6 +695,25 @@ def _finalize_scored_record(
         sc.target_price = None
         sc.net_rr_ratio = None
         sc.net_upside_pct = None
+
+    # Part A #3: Block speculative R:R on Stage 4 + Caution/High Risk + Forensic/Value Trap/MDD>=50
+    stage4_forensic_block = (
+        isinstance(sc.market_stage, str)
+        and sc.market_stage.startswith('Stage 4')
+        and sc.safety_tier in ('Caution', 'High Risk')
+        and (
+            beneish_flag
+            or value_trap_flag
+            or (max_dd_val is not None and float(max_dd_val) >= 50.0)
+        )
+    )
+    if stage4_forensic_block:
+        sc.target_price = None
+        sc.net_rr_ratio = None
+        sc.net_upside_pct = None
+
+    weak_5y_ccr_flag = 'Weak 5Y Cash Conversion (<0.60x)' in (longi.get('red_flags') or ())
+    q_det_flag = bool(longi.get('quarterly_deterioration_flag'))
 
     # Re-apply institutional gates with full radar/forensic context (IVOL, Beneish, Value Trap, base_composite)
     if sc.drivers.rating_eligible and sc.composite is not None:
@@ -618,11 +746,20 @@ def _finalize_scored_record(
             if sc.rating in ('Buy', 'Strong Buy'):
                 sc.rating = 'Hold'
             sc.rating_note = 'Severely stale filing (>18m)'
+        elif q_det_flag and sc.rating == 'Strong Buy':
+            sc.rating = 'Buy'
+            sc.rating_note = 'Capped at Buy: Quarterly earnings deterioration (YoY <= -30%)'
+        elif weak_5y_ccr_flag and sc.rating == 'Strong Buy':
+            sc.rating = 'Buy'
+            sc.rating_note = 'Capped at Buy: Weak 5Y cash conversion (<0.60x)'
         elif gated_note:
             sc.rating_note = gated_note
         if value_trap_flag and sc.action_status not in ('AVOID / EXIT', 'WATCHLIST'):
             sc.action_status = 'WATCHLIST'
             sc.action_reason = f"Value Trap Risk: {', '.join(vt_res['triggers'])}"
+        if q_det_flag and sc.action_status == 'BUY NOW (Aligned)':
+            sc.action_status = 'WAIT FOR BREAKOUT'
+            sc.action_reason = 'Quarterly earnings deteriorating (YoY <= -30%); wait for earnings stabilization.'
 
     # Unified Investor Conviction & Trader Setup sub-scores
     sub_scores = compute_investor_trader_scores(
@@ -645,7 +782,24 @@ def _finalize_scored_record(
         max_drawdown_252d=max_dd_val,
         ivol_annualized=ivol_val,
     )
-    sc.drivers.investor_conviction_score = sub_scores['investor_conviction_score']
+    inv_score = sub_scores['investor_conviction_score']
+    # Longitudinal conviction adjustments (bounded 0..100)
+    if (longi.get('crisis_survival_score') or 0.0) >= 80.0:
+        inv_score += 4.0
+    if (longi.get('ccr_5y_cum') or 0.0) >= 0.85 and not is_fin_sector:
+        inv_score += 3.0
+    if (longi.get('gross_profit_to_assets') or 0.0) >= 0.25 and not is_fin_sector:
+        inv_score += 2.0
+    if (longi.get('earnings_stability_score') or 0.0) >= 70.0:
+        inv_score += 3.0
+    if weak_5y_ccr_flag:
+        inv_score -= 12.0
+    if 'Heavy Share Dilution (>25% / 5Y)' in (longi.get('red_flags') or ()):
+        inv_score -= 8.0
+    inv_score = round(max(0.0, min(100.0, inv_score)), 1)
+    if severe_stale:
+        inv_score = min(inv_score, 45.0)
+    sc.drivers.investor_conviction_score = inv_score
     sc.drivers.trader_setup_score = sub_scores['trader_setup_score']
     return sc
 
@@ -832,6 +986,13 @@ def recompute_all_scores() -> Dict[str, Any]:
         macro_snap = get_current_macro_regime()
         finalized: List[ScoreRecord] = []
         raw_rs_map: Dict[str, Optional[float]] = {}
+        # Build real CSE equity trading dates to filter ASPI holiday/scraper artifacts
+        valid_market_dates = {
+            str(getattr(b, 'date', '') or '')
+            for p_list in prices_map.values()
+            for b in p_list
+            if (getattr(b, 'volume', None) or 0.0) > 0
+        }
         for sc in calibrated:
             comp_obj = comp_map.get(sc.symbol) or CompanyRecord(symbol=sc.symbol, name=sc.symbol, sector='Unknown')
             stem = base_symbol(sc.symbol)
@@ -855,6 +1016,7 @@ def recompute_all_scores() -> Dict[str, Any]:
                     aspi_prices=aspi_prices,
                     raw_rs_out=raw_rs_map,
                     reports=reports_cache.get(sc.symbol, ()),
+                    valid_market_dates=valid_market_dates,
                 )
             )
         rs_percentiles = assign_cse_rs_ratings(raw_rs_map)
@@ -863,6 +1025,12 @@ def recompute_all_scores() -> Dict[str, Any]:
             if pct_rs is None:
                 continue
             sc.rs_rating = pct_rs
+            d_paid_cnt: Optional[int] = None
+            if sc.drivers.dividend_years_paid_5y:
+                try:
+                    d_paid_cnt = int(str(sc.drivers.dividend_years_paid_5y).split('/')[0])
+                except (ValueError, IndexError):
+                    d_paid_cnt = None
             re_radar = classify_action_and_playbooks(
                 {
                     'rs_rating': pct_rs,
@@ -880,6 +1048,7 @@ def recompute_all_scores() -> Dict[str, Any]:
                     'net_upside_pct': sc.net_upside_pct,
                     'net_risk_pct': sc.net_risk_pct,
                     'net_rr_ratio': sc.net_rr_ratio,
+                    'max_drawdown_252d': sc.drivers.max_drawdown_252d,
                 },
                 rating=sc.rating,
                 safety_tier=sc.safety_tier,
@@ -899,10 +1068,20 @@ def recompute_all_scores() -> Dict[str, Any]:
                 illiquid='Illiquid' in sc.flags,
                 red_flags=list(sc.drivers.red_flags),
                 rating_note=sc.rating_note,
+                has_cross_check_warning=bool(sc.drivers.cross_check_warning),
+                quarterly_deterioration_flag=bool(sc.drivers.quarterly_deterioration_flag),
+                dividend_aristocrat=bool(sc.drivers.dividend_aristocrat),
+                dividend_years_paid_count=d_paid_cnt,
+                annual_years_count=int(sc.drivers.annual_years_count or 0),
+                beneish_flag=bool(sc.drivers.beneish_flag),
+                value_trap_flag=bool(sc.drivers.value_trap_flag),
             )
             sc.action_status = re_radar.get('action_status')
             sc.action_reason = re_radar.get('action_reason')
             sc.playbooks = list(re_radar.get('playbooks') or [])
+            sc.target_price = re_radar.get('target_price')
+            sc.net_rr_ratio = re_radar.get('net_rr_ratio')
+            sc.net_upside_pct = re_radar.get('net_upside_pct')
         saved_count = upsert_scores_bulk(finalized, calibration)
         try:
             from .ratios import recompute_all_computed_ratios

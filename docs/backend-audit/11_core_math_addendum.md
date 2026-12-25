@@ -96,3 +96,32 @@ $$\text{CLV}_t = \frac{(C_t - L_t) - (H_t - C_t)}{H_t - L_t}, \qquad \text{CMF}_
 ### 4.4 Investor Conviction & Trader Setup Sub-Scores (`server/services/calibration.py`)
 - `investor_conviction_score` $= \operatorname{clamp}(0.35 Q + 0.30 V + 0.20 G + 0.15 L + B_{\text{safety}} + B_{\text{MoS}} - P_{\text{trap}},\; 0,\; 100)$
 - `trader_setup_score` $= \operatorname{clamp}(0.25 S_{\text{stage}} + 0.25 \text{RS} + 0.15 S_{\text{flow}} + 0.15 S_{\text{RR}} + 0.10 L + 0.10 S_{\text{VCP}},\; 0,\; 100)$
+
+---
+
+## 5. 5–10 Year Longitudinal Financial Timeline Engine (`server/services/longitudinal.py`)
+
+### 5.1 Multi-Year Compounding & Sri Lanka Real Growth
+$$\text{CAGR}_n = \left(\frac{V_t}{V_{t-n}}\right)^{1/n} - 1, \qquad \text{real\_revenue\_cagr\_5y} = \frac{1 + \text{rev\_cagr\_5y}}{1 + \pi_{\text{SL, 5y}}} - 1$$
+where $\pi_{\text{SL, 5y}}$ defaults to `0.12` (12%) when macro inflation indicators are absent.
+
+### 5.2 Through-the-Cycle Normalized ROE & Cyclical Margin Shield
+$$\text{ROE}_{\text{norm}} = 0.60 \cdot \text{ROE}_{\text{latest}} + 0.40 \cdot \text{median}_{5\text{y}}(\text{ROE})$$
+$$\text{normalized\_eps\_5y} = \frac{\text{median}_{5\text{y}}(\text{NetMargin}) \cdot \text{Revenue}_{\text{latest}}}{\text{Shares}_{\text{latest}}}$$
+
+### 5.3 Capital Allocation, Moat Durability & Dilution Shield
+- **Novy-Marx Gross Profitability (2013):** $\text{GP/Assets} = \text{GrossProfit} / \text{TotalAssets}$
+- **5Y ROIIC (non-financials, $\Delta \text{IC}_{5\text{y}} > 0.10 \cdot \text{IC}_{t-5}$):**
+$$\text{ROIIC}_{5\text{y}} = \operatorname{clamp}\!\left(\frac{\text{NOPAT}_t - \text{NOPAT}_{t-5}}{\text{IC}_t - \text{IC}_{t-5}},\; -1.0,\; 2.0\right)$$
+- **5Y Cumulative Share Dilution:** $\frac{S_t - S_{t-k}}{S_{t-k}} \times 100$, flagging `> 25%` unless classified as a probable stock split (exact integer ratio $\ge 2$ within 4% and equity change `< 15%`).
+
+### 5.4 Multi-Year Cash Reality & Crisis Survival Score (2020–2023)
+$$\text{CCR}_{5\text{y, cum}} = \frac{\sum_{i=1}^k \text{OCF}_i}{\sum_{i=1}^k \text{NetProfit}_i} \qquad (k \ge 3,\; \sum \text{NetProfit}_i > 0)$$
+- `crisis_survival_score` (0–100 across `2020–2023`, min 2 years): `+35` profitable years, `+25` positive OCF (or bank `Eq/TA >= 7.5%` & `ROA > 0.5%`), `+20` positive equity & solvency, `+20` no emergency heavy dilution (`<= 25%`) & positive late-crisis ROE.
+
+### 5.5 Quarterly Inflection & CSE Bad-News Early-Warning Shield
+- Same-quarter YoY growth (`q_rev_yoy_pct`, `q_np_yoy_pct`) removes seasonality.
+- `quarterly_deterioration_flag = True` when `q_np_yoy_pct <= -30%` AND `q_rev_yoy_pct <= -10%` (strictly lower NP), OR two consecutive quarters of YoY NP decline `<= -20%`. Blocks `Strong Buy` and `BUY NOW (Aligned)`.
+
+### 5.6 Multi-Year Dividend Aristocrat Profile
+- `dividend_aristocrat = True` when paid in $\ge 4/5$ years, 5Y average payout $\le 90\%$, and 5Y cumulative coverage (`FCF/Div` or `NP/Div` for financials) $\ge 1.0\times$.

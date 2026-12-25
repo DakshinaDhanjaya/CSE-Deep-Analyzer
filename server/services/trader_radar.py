@@ -170,13 +170,19 @@ def _compute_clv_cmf_10d(bars: Sequence[Dict[str, Any]], avg_vol_20: float) -> T
 def _compute_liquidity_60d(
     bars: Sequence[Dict[str, Any]],
     aspi_bars: Sequence[Dict[str, Any]] = (),
+    valid_market_dates: Optional[set] = None,
 ) -> Dict[str, Any]:
     """CSE 60-day thin-trading (calendar-based vs ASPI trading dates) & robust median Amihud illiquidity."""
     tail = bars[-60:]
     if not tail:
         return {'zero_vol_ratio_60d': None, 'amihud_illiq_60d': None, 'median_turnover_60d': None, 'thin_trading_flag': False}
     if len(aspi_bars) >= 20:
-        aspi_dates = [b['date'] for b in aspi_bars[-60:]]
+        if valid_market_dates:
+            aspi_dates = [b['date'] for b in aspi_bars if b['date'] in valid_market_dates][-60:]
+        else:
+            aspi_dates = [b['date'] for b in aspi_bars][-60:]
+        if not aspi_dates:
+            aspi_dates = [b['date'] for b in aspi_bars][-60:]
         vol_by_date = {b['date']: b['volume'] for b in bars}
         active_on_aspi = sum(1 for d in aspi_dates if vol_by_date.get(d, 0.0) > 0.0)
         z_60 = 1.0 - (active_on_aspi / float(len(aspi_dates)))
@@ -232,6 +238,12 @@ def classify_action_and_playbooks(
     red_flags: Sequence[str],
     rating_note: Optional[str] = None,
     has_cross_check_warning: bool = False,
+    quarterly_deterioration_flag: bool = False,
+    dividend_aristocrat: bool = False,
+    dividend_years_paid_count: Optional[int] = None,
+    annual_years_count: int = 0,
+    beneish_flag: bool = False,
+    value_trap_flag: bool = False,
 ) -> Dict[str, Any]:
     market_stage = radar.get('market_stage')
     smart_money = radar.get('smart_money_signal') or 'Neutral'
@@ -273,6 +285,7 @@ def classify_action_and_playbooks(
         rating in ('Strong Buy', 'Buy')
         and not illiquid
         and not has_cross_check_warning
+        and not quarterly_deterioration_flag
         and smart_money != 'Distribution'
         and rs_rating is not None
         and rs_val >= 50
@@ -299,7 +312,9 @@ def classify_action_and_playbooks(
         and 'momentum' in rating_note.lower()
     ):
         action_status = 'WAIT FOR BREAKOUT'
-        if has_cross_check_warning:
+        if quarterly_deterioration_flag:
+            action_reason = 'Quarterly earnings deteriorating (YoY <= -30%); wait for earnings stabilization.'
+        elif has_cross_check_warning:
             action_reason = 'Active DB vs TV cross-check warning; verify valuation before buying.'
         elif smart_money == 'Distribution':
             action_reason = 'Strong fundamentals, but 10D smart-money flow shows Distribution; wait for stabilization.'
@@ -371,11 +386,17 @@ def classify_action_and_playbooks(
         'Interest Coverage < 1.0x',
         'Altman Distress Zone',
     }
+    div_history_ok = (
+        dividend_aristocrat
+        or annual_years_count < 5
+        or (dividend_years_paid_count is not None and dividend_years_paid_count >= 3)
+    )
     if (
         safety_tier in ('Safe', 'Moderate')
         and rating in ('Strong Buy', 'Buy', 'Hold')
         and (div_yield_pct or 0.0) >= 5.5
         and (div_yield_pct or 0.0) <= 18.0
+        and div_history_ok
         and (mos_val is None or mos_val >= 0.0)
         and not any(rf in solvency_or_profit_reds for rf in red_flags)
     ):
@@ -385,11 +406,27 @@ def classify_action_and_playbooks(
     out['action_status'] = action_status
     out['action_reason'] = action_reason
     out['playbooks'] = playbooks
+    mdd_252 = radar.get('max_drawdown_252d')
+    stage4_forensic_block = (
+        isinstance(market_stage, str)
+        and market_stage.startswith('Stage 4')
+        and safety_tier in ('Caution', 'High Risk')
+        and (
+            beneish_flag
+            or value_trap_flag
+            or (mdd_252 is not None and float(mdd_252) >= 50.0)
+        )
+    )
     if action_status == 'AVOID / EXIT' or rating in ('Sell', 'Strong Sell') or safety_tier == 'High Risk':
         out['target_price'] = None
         out['net_rr_ratio'] = None
         out['net_upside_pct'] = None
         out['rr_invalid_reason'] = 'Blocked: Sell / High Risk / Avoid'
+    elif stage4_forensic_block:
+        out['target_price'] = None
+        out['net_rr_ratio'] = None
+        out['net_upside_pct'] = None
+        out['rr_invalid_reason'] = 'Blocked: Stage 4 with Caution / Forensic Red Flag'
     return out
 
 
@@ -418,6 +455,13 @@ def compute_cse_trader_radar(
     rating_note: Optional[str] = None,
     rs_rating_override: Optional[int] = None,
     has_cross_check_warning: bool = False,
+    valid_market_dates: Optional[set] = None,
+    quarterly_deterioration_flag: bool = False,
+    dividend_aristocrat: bool = False,
+    dividend_years_paid_count: Optional[int] = None,
+    annual_years_count: int = 0,
+    beneish_flag: bool = False,
+    value_trap_flag: bool = False,
 ) -> Dict[str, Any]:
     bars = _extract_ohlcv(prices)
     aspi_bars = _extract_ohlcv(aspi_prices)
@@ -463,6 +507,12 @@ def compute_cse_trader_radar(
             red_flags=red_flags,
             rating_note=rating_note,
             has_cross_check_warning=has_cross_check_warning,
+            quarterly_deterioration_flag=quarterly_deterioration_flag,
+            dividend_aristocrat=dividend_aristocrat,
+            dividend_years_paid_count=dividend_years_paid_count,
+            annual_years_count=annual_years_count,
+            beneish_flag=beneish_flag,
+            value_trap_flag=value_trap_flag,
         )
 
     closes = [b['close'] for b in bars]
@@ -501,7 +551,7 @@ def compute_cse_trader_radar(
     rs_rating = rs_rating_override if rs_rating_override is not None else _fallback_rs_rating(raw_rs)
 
     # Trailing 60D CSE Liquidity (calendar-based vs ASPI trading dates + median Amihud + median turnover)
-    liq_60 = _compute_liquidity_60d(bars, aspi_bars)
+    liq_60 = _compute_liquidity_60d(bars, aspi_bars, valid_market_dates=valid_market_dates)
     eff_illiquid = bool(illiquid or liq_60['thin_trading_flag'])
 
     active_vols_all = [b['volume'] for b in bars if b['volume'] > 0]
@@ -742,6 +792,12 @@ def compute_cse_trader_radar(
         red_flags=red_flags,
         rating_note=rating_note,
         has_cross_check_warning=has_cross_check_warning,
+        quarterly_deterioration_flag=quarterly_deterioration_flag,
+        dividend_aristocrat=dividend_aristocrat,
+        dividend_years_paid_count=dividend_years_paid_count,
+        annual_years_count=annual_years_count,
+        beneish_flag=beneish_flag,
+        value_trap_flag=value_trap_flag,
     )
 
 

@@ -1,6 +1,6 @@
 # 12 — Empirical Walk-Forward Validation Report
 
-- **Generated:** `2026-12-25T13:21:23.417483Z`
+- **Generated:** `2026-12-25T13:32:59.478842Z`
 - **Source DB (read-only):** `data\cse-analyst.db` (`293` scored symbols)
 - **DB Price Depth:** `304` symbols (`min=7`, `median=259`, `max=262` bars)
 - **Round-Trip Fee Assumption:** `2.24%`
