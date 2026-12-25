@@ -888,6 +888,95 @@ def compute_sector_macro_impacts(
     return results
 
 
+def compute_shrinkage_calibrated_betas(
+    prior_betas: Dict[str, float],
+    feature_rows: List[Dict[str, float]],
+    target_returns: List[float],
+    *,
+    shrinkage_alpha: float = 0.70,
+    ridge_lambda: float = 1.0,
+    train_ratio: float = 0.70,
+) -> Dict[str, Any]:
+    """Walk-forward ridge-regularized sector beta shrinkage toward economic priors.
+
+    Uses a strict chronological train/test split (no lookahead bias) and preserves
+    prior economic signs when sample estimates flip sign on noisy data.
+    """
+    n = min(len(feature_rows), len(target_returns))
+    keys = list(prior_betas.keys())
+    alpha = clamp(float(shrinkage_alpha), 0.0, 1.0)
+    lam = max(0.05, float(ridge_lambda))
+
+    if n < 6 or not keys:
+        return {
+            'calibrated_betas': dict(prior_betas),
+            'calibration_meta': {
+                'calibration_version': 'top10_shrinkage_v1',
+                'sample_count': n,
+                'train_count': 0,
+                'test_count': 0,
+                'shrinkage_alpha': 1.0,
+                'ridge_lambda': lam,
+                'out_of_sample_ic': None,
+                'directional_hit_rate': None,
+                'mae': None,
+                'calibrated_at': datetime.now(timezone.utc).isoformat(),
+                'status': 'insufficient_history_prior_only',
+            },
+        }
+
+    split = max(3, min(n - 2, int(round(n * clamp(train_ratio, 0.5, 0.85)))))
+    train_x, train_y = feature_rows[:split], target_returns[:split]
+    test_x, test_y = feature_rows[split:n], target_returns[split:n]
+
+    # Simple univariate ridge slope per factor shrunk toward economic prior (stable on small CSE histories)
+    calibrated: Dict[str, float] = {}
+    for k in keys:
+        prior_b = float(prior_betas[k])
+        xs = [float(r.get(k) or 0.0) for r in train_x]
+        denom = sum(x * x for x in xs) + lam
+        numer = sum(x * float(y) for x, y in zip(xs, train_y))
+        emp_b = numer / denom if denom > 1e-9 else prior_b
+        # Sign guard: reject noisy sign flips opposite to strong economic priors
+        if prior_b != 0.0 and (emp_b * prior_b) < 0.0:
+            emp_b = prior_b * 0.25
+        blended = alpha * prior_b + (1.0 - alpha) * emp_b
+        calibrated[k] = round(clamp(blended, -1.25, 1.25), 3)
+
+    preds = [sum(calibrated[k] * float(r.get(k) or 0.0) for k in keys) for r in test_x]
+    mae = sum(abs(p - y) for p, y in zip(preds, test_y)) / max(1, len(test_y))
+    hits = sum(1 for p, y in zip(preds, test_y) if (p >= 0 and y >= 0) or (p < 0 and y < 0))
+    hit_rate = hits / max(1, len(test_y))
+
+    # Pearson IC on out-of-sample window
+    ic_val: Optional[float] = None
+    if len(test_y) >= 2:
+        mp = sum(preds) / len(preds)
+        my = sum(test_y) / len(test_y)
+        cov = sum((p - mp) * (y - my) for p, y in zip(preds, test_y))
+        vp = sum((p - mp) ** 2 for p in preds) ** 0.5
+        vy = sum((y - my) ** 2 for y in test_y) ** 0.5
+        if vp > 1e-9 and vy > 1e-9:
+            ic_val = round(cov / (vp * vy), 3)
+
+    return {
+        'calibrated_betas': calibrated,
+        'calibration_meta': {
+            'calibration_version': 'top10_shrinkage_v1',
+            'sample_count': n,
+            'train_count': len(train_y),
+            'test_count': len(test_y),
+            'shrinkage_alpha': alpha,
+            'ridge_lambda': lam,
+            'out_of_sample_ic': ic_val,
+            'directional_hit_rate': round(hit_rate, 3),
+            'mae': round(mae, 4),
+            'calibrated_at': datetime.now(timezone.utc).isoformat(),
+            'status': 'calibrated',
+        },
+    }
+
+
 def get_current_macro_regime() -> Dict[str, Any]:
     conn = get_db()
     ensure_macro_table(conn)
@@ -908,6 +997,11 @@ def get_current_macro_regime() -> Dict[str, Any]:
     snap['macro_regime_version'] = 'top10_v1'
     snap['macro_coverage'] = top10.get('coverage')
     snap['sector_macro_impacts'] = compute_sector_macro_impacts(snap, event_overlays=active_events)
+    snap['calibration_meta'] = {
+        'calibration_version': 'top10_shrinkage_v1',
+        'mode': 'prior_anchored',
+        'shrinkage_alpha': 0.70,
+    }
     return snap
 
 

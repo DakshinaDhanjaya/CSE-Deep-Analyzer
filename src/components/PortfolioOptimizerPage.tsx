@@ -165,6 +165,23 @@ interface MacroContext {
     expires_at: string;
     score_delta: number;
   }>;
+  macro_regime_version?: string;
+  macro_coverage?: number;
+  top10_macro?: {
+    overall_score: number;
+    base_score: number;
+    coverage: number;
+    low_confidence: boolean;
+    categories: Array<{
+      key: string;
+      weight: number;
+      score: number | null;
+      freshness_mult: number;
+      age_days: number | null;
+      status: string;
+      note: string;
+    }>;
+  };
 }
 
 interface ExecutionPlanStock {
@@ -1049,6 +1066,8 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
               <span className={`text-[10px] font-mono ${mutedCls}`}>
                 Updated: {macroSnapshot.as_of_date} ({macroWhatIf ? 'what_if_scenario' : macroSnapshot.source}) | VolMult{' '}
                 {(result?.macro_context?.volatility_multiplier ?? macroSnapshot.volatility_multiplier).toFixed(2)}x
+                {macroSnapshot.top10_macro ? ` | Top-10: ${macroSnapshot.top10_macro.overall_score >= 0 ? '+' : ''}${macroSnapshot.top10_macro.overall_score} (Cov ${(macroSnapshot.top10_macro.coverage * 100).toFixed(0)}%)` : ''}
+                {macroSnapshot.top10_macro?.low_confidence ? ' | LOW CONF' : ''}
                 {macroSnapshot.freshness_summary?.median_staleness_days != null
                   ? ` | MedAge ${macroSnapshot.freshness_summary.median_staleness_days}d`
                   : ''}

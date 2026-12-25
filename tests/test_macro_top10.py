@@ -118,3 +118,35 @@ def test_evidence_gate_rejects_ungrounded_and_extracts_verified():
     impacts = {x['sector']: x['macro_impact_score'] for x in compute_sector_macro_impacts(fx_shock_snap)}
     assert impacts['Consumer Services'] > impacts['Retailing']
 
+
+def test_shrinkage_calibration_walk_forward_and_api_meta():
+    from fastapi.testclient import TestClient
+    from server.app import create_app
+    from server.db.connection import create_database, set_db_for_tests
+    from server.services.macro_regime import DEFAULT_SECTOR_MACRO_BETAS, compute_shrinkage_calibrated_betas
+
+    features = [{'interest_rates_cbsl': (0.4 if i % 2 == 0 else -0.4), 'fx_lkr_stability': 0.1} for i in range(12)]
+    targets = [(0.12 if i % 2 == 0 else -0.10) for i in range(12)]
+    res = compute_shrinkage_calibrated_betas(DEFAULT_SECTOR_MACRO_BETAS, features, targets, shrinkage_alpha=0.70)
+    assert res['calibration_meta']['status'] == 'calibrated'
+    assert res['calibration_meta']['train_count'] > 0
+    assert res['calibration_meta']['test_count'] > 0
+    for v in res['calibrated_betas'].values():
+        assert -1.25 <= v <= 1.25
+
+    conn = create_database(':memory:')
+    set_db_for_tests(conn)
+    try:
+        client = TestClient(create_app())
+        r = client.get('/api/macro-regime/current')
+        assert r.status_code == 200
+        body = r.json()
+        assert body['macro_regime_version'] == 'top10_v1'
+        assert 'top10_macro' in body
+        assert 'calibration_meta' in body
+        assert 'sector_macro_impacts' in body
+    finally:
+        set_db_for_tests(None)
+        conn.close()
+
+
