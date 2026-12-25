@@ -157,6 +157,9 @@ export default function OptimizerPage() {
         <p className="text-xs text-slate-400">
           Client-side TypeScript engine using pre-computed PC risk/return stats. All macro sliders are editable model assumptions (not financial advice).
         </p>
+        <p className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400 mt-0.5">
+          Institutional Trap Shield active: excludes Beneish, Value Trap, High Risk, Illiquid &amp; Stale (&gt;18m) equities.
+        </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">

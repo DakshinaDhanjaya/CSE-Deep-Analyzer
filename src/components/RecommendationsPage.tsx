@@ -3,6 +3,7 @@ import { Activity, AlertTriangle, Award, ChevronDown, ChevronRight, Download, Ex
 import type { ScreenerRow } from '../types.js';
 import DisclaimerBanner from './DisclaimerBanner.js';
 import CompanySearchInput from './CompanySearchInput.js';
+import { DualConvictionBadges, QuantInsightsStrip } from './QuantInsights.js';
 import { getBadgeClass, useThemeTokens } from '../theme.js';
 import { actionTagClass, stageTagClass } from '../lib/utils.js';
 import {
@@ -665,6 +666,30 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                   }`}
                 >
                   Score Only
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSortBy('investor_conviction');
+                    setSortDir('desc');
+                  }}
+                  className={`py-1 px-2.5 whitespace-nowrap ${
+                    sortBy === 'investor_conviction' ? t.tabActive : t.tabInactive
+                  }`}
+                >
+                  Investor Conviction
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSortBy('trader_setup');
+                    setSortDir('desc');
+                  }}
+                  className={`py-1 px-2.5 whitespace-nowrap ${
+                    sortBy === 'trader_setup' ? t.tabActive : t.tabInactive
+                  }`}
+                >
+                  Trader Setup
                 </button>
               </div>
             </div>
@@ -1670,6 +1695,7 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                                 {r.market_stage}
                               </StatusBadge>
                             )}
+                            <DualConvictionBadges row={r as any} />
                           </div>
                           <div className="flex flex-wrap items-center gap-1">
                             {(r.playbooks ?? []).length > 0 ? (
@@ -1735,6 +1761,7 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                             </div>
                           </div>
                         </div>
+                        <QuantInsightsStrip row={r as any} />
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-2.5">

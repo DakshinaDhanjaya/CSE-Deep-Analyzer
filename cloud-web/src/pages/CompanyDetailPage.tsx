@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeftRight, Bookmark, GitCompare, ShieldCheck } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { QuantLongitudinalCard } from '../components/QuantInsights.tsx';
 import TradingViewChart from '../components/TradingViewChart.tsx';
 import type {
   AnnouncementRow,
@@ -507,6 +508,8 @@ export default function CompanyDetailPage() {
               );
             })}
           </div>
+
+          {score && <QuantLongitudinalCard row={score as any} cardClass="glass-card" />}
 
           <div className="glass-card p-4 space-y-3">
             <h2 className="text-sm font-bold text-[var(--text-primary)]">Qualitative Scans &amp; Announcements</h2>

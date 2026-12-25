@@ -13,6 +13,8 @@ import {
   X,
 } from 'lucide-react';
 import type { ScreenerItem } from '../types.ts';
+import { DualConvictionBadges, QuantInsightsStrip } from '../components/QuantInsights.tsx';
+import { extractQuantInsights } from '../lib/quantInsights.ts';
 import { TagInfoButton } from '../components/TagExplainer.tsx';
 import { fetchScreenerData } from '../lib/data.ts';
 import {
@@ -52,6 +54,8 @@ type PlaybookFilter =
   | 'SMART_ACCUM';
 type SortKey =
   | 'actionable'
+  | 'investor_conviction'
+  | 'trader_setup'
   | 'composite'
   | 'mos_pct'
   | 'rs_rating'
@@ -80,8 +84,15 @@ const RATING_RANK: Record<string, number> = {
 function getSortValue(it: ScreenerItem, key: SortKey): number | null {
   if (key === 'actionable') {
     const rank = RATING_RANK[it.rating] ?? 0;
+    const inv = extractQuantInsights(it as any).investorConviction;
     const comp = typeof it.composite === 'number' && Number.isFinite(it.composite) ? it.composite : -1;
-    return rank * 1000 + comp;
+    return rank * 100000 + (inv ?? comp) * 100 + comp;
+  }
+  if (key === 'investor_conviction') {
+    return extractQuantInsights(it as any).investorConviction;
+  }
+  if (key === 'trader_setup') {
+    return extractQuantInsights(it as any).traderSetup;
   }
   if (key === 'rsi_14') return it.tech?.rsi_14 ?? null;
   const v = it[key];
@@ -623,6 +634,8 @@ export default function ScreenerPage() {
           </select>
           <select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortKey)} className="glass-input px-2 py-1.5">
             <option value="actionable">Sort: Actionable First</option>
+            <option value="investor_conviction">Sort: Investor Conviction</option>
+            <option value="trader_setup">Sort: Trader Setup</option>
             <option value="composite">Sort: Score Only</option>
             <option value="mos_pct">Sort: MoS%</option>
             <option value="rs_rating">Sort: RS Rating</option>
@@ -1226,6 +1239,7 @@ export default function ScreenerPage() {
                                   {it.market_stage}
                                 </span>
                               )}
+                              <DualConvictionBadges row={it as any} />
                             </div>
                           </div>
                           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[11px] font-mono tabular-nums">
@@ -1277,6 +1291,7 @@ export default function ScreenerPage() {
                               </div>
                             </div>
                           </div>
+                          <QuantInsightsStrip row={it as any} />
                         </div>
 
                         <div className="flex flex-wrap items-center justify-between gap-3 pt-1.5 border-t border-[var(--border-subtle)]">

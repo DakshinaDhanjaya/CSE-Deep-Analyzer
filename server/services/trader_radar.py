@@ -302,6 +302,7 @@ def classify_action_and_playbooks(
         and mos_val is not None
         and mos_val >= 20.0
         and safety_tier == 'Safe'
+        and smart_money != 'Distribution'
         and tech_neutral_or_bear
     ):
         action_status = 'ACCUMULATE (Value Dip)'

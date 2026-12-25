@@ -706,6 +706,9 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
           <p className={`text-[11px] font-mono ${mutedCls}`}>
             Sri Lanka Macro-Aware Allocation, Exact CSE Share Execution &amp; 2,500-Path Return Forecast
           </p>
+          <p className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400 mt-0.5">
+            Institutional Trap Shield active: excludes Beneish, Value Trap, High Risk, Illiquid &amp; Stale (&gt;18m) equities.
+          </p>
         </div>
         {settingsSavedMsg && (
           <span className="px-2.5 py-1 text-[10px] font-mono font-bold uppercase bg-emerald-50 text-emerald-700 border border-emerald-200 rounded">

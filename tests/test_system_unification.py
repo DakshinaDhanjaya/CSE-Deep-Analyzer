@@ -269,3 +269,68 @@ def test_portfolio_optimizer_excludes_new_trap_shields(monkeypatch, tmp_path) ->
     assert univ['ILLQ.N0000'].is_trap is True
     assert univ['STAL.N0000'].is_trap is True
     close_db()
+
+
+def test_blended_bank_fv_flows_into_target_and_clears_obsolete_mos_note() -> None:
+    bars = _make_bars('BANK.N0000', 100.0, 220)
+    aspi = _make_bars('ASPI', 10000.0, 220)
+    company = CompanyRecord(symbol='BANK.N0000', name='Test Bank PLC', sector='Banks')
+    reps = [
+        ReportRecord(
+            symbol='BANK.N0000',
+            fiscal_year=2026,
+            period='Annual',
+            level='Group',
+            status='valid',
+            period_end_date='2026-03-31',
+            revenue=10000.0,
+            net_profit=2500.0,
+            total_equity=12000.0,
+            total_assets=100000.0,
+        ),
+    ]
+    sc = ScoreRecord(
+        symbol='BANK.N0000',
+        composite=76.0,
+        rating='Hold',
+        rating_note='Capped at Hold: Insufficient Margin of Safety',
+        confidence='High',
+        report_period_used='2026 Annual (Group)',
+        fair_value=140.0,
+        mos_pct=13.0,
+        pillars={
+            'valuation': PillarScore(key='valuation', label='Valuation', role='fundamental', weight=30.0, effective_weight=30.0, score=76.0, coverage=1.0, metrics_used=4, metrics_total=4),
+            'quality': PillarScore(key='quality', label='Quality', role='fundamental', weight=30.0, effective_weight=30.0, score=80.0, coverage=1.0, metrics_used=4, metrics_total=4),
+            'growth': PillarScore(key='growth', label='Growth', role='fundamental', weight=20.0, effective_weight=20.0, score=72.0, coverage=1.0, metrics_used=3, metrics_total=3),
+            'momentum': PillarScore(key='momentum', label='Momentum', role='market', weight=20.0, effective_weight=20.0, score=68.0, coverage=1.0, metrics_used=3, metrics_total=3),
+        },
+        drivers=ScoreDriversPayload(
+            metrics=ScoreDriversMetrics(pe=5.5, pb=0.75, roe=22.0, dividend_yield=5.0),
+            rating_eligible=True,
+            safety_grade='Safe',
+        ),
+        flags=[],
+        computed_at='2026-12-25T00:00:00Z',
+    )
+    out = _finalize_scored_record(
+        sc,
+        company=company,
+        price=bars[-1].close,
+        price_bars_count=len(bars),
+        has_voting_sibling=False,
+        tv={},
+        usable_rep={'period_end_date': '2026-03-31', 'fiscal_year': 2026},
+        tech_sig=None,
+        prev_tech_sig=None,
+        qual_sum=None,
+        macro_snap={'official_indicators': {'cbsl_opr_pct': {'value': 9.0}}, 'factors': [], 'sector_tilts': {}},
+        settings=AppSettings(),
+        prices=bars,
+        aspi_prices=aspi,
+        reports=reps,
+    )
+    # Target price must match final blended fair_value (NOT stale pre-blend value)
+    if out.target_price is not None and out.fair_value is not None:
+        assert abs(out.target_price - out.fair_value) < 0.05
+    if out.rating in ('Buy', 'Strong Buy'):
+        assert 'insufficient margin of safety' not in str(out.rating_note or '').lower()

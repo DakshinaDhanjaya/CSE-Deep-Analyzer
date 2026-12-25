@@ -1,3 +1,4 @@
+import { QuantLongitudinalCard } from './QuantInsights.js';
 import { useEffect, useState } from 'react';
 import { formatColomboDateTime } from '../lib/utils';
 import {
@@ -907,6 +908,8 @@ export default function SignalView({ symbol, onOpenMethodology }: SignalViewProp
           )}
         </div>
       </div>
+
+      <QuantLongitudinalCard row={score as any} cardClass={t.card} />
 
       {announcements.length > 0 && (
         <div className={`${t.card} overflow-hidden`}>

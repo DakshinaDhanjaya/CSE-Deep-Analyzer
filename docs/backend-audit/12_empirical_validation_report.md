@@ -1,6 +1,6 @@
 # 12 — Empirical Walk-Forward Validation Report
 
-- **Generated:** `2026-12-25T14:18:21.810100Z`
+- **Generated:** `2026-12-25T14:34:56.540588Z`
 - **Source DB (read-only):** `data\cse-analyst.db` (`293` scored symbols)
 - **DB Price Depth:** `304` symbols (`min=7`, `median=259`, `max=262` bars)
 - **Round-Trip Fee Assumption:** `2.24%`
@@ -18,13 +18,13 @@
 ## Drawdown Trap Flag Coverage (Dry-Run Upgraded Radar)
 
 - **Symbols with >=30% 252D Max Drawdown:** `189`
-- **Flagged (`High Risk` / `Stage 4` / `Sell` / `Strong Sell`):** `115` (`60.8%`)
+- **Flagged (`High Risk` / `Stage 4` / `Sell` / `Strong Sell`):** `114` (`60.3%`)
 
 ## Spot-Check Tickers (Dry-Run Upgraded Radar)
 
 | Symbol | Comp | Rating | Safety | MoS% | Stage | Action | Smart $ | Target | Net R:R | MDD% |
 | --- | ---: | --- | --- | ---: | --- | --- | --- | ---: | ---: | ---: |
-| `HNB.N0000` | 73.2 | Strong Buy | Safe | 27.6% | Stage 1 (Basing) | ACCUMULATE (Value Dip) | Distribution | 544.85 | 1:4.34 | 19.6% |
+| `HNB.N0000` | 73.2 | Strong Buy | Safe | 27.6% | Stage 1 (Basing) | WAIT FOR BREAKOUT | Distribution | 544.85 | 1:4.34 | 19.6% |
 | `TAFL.N0000` | 72.8 | Buy | Safe | 68.4% | Stage 1 (Basing) | ACCUMULATE (Value Dip) | Neutral | 1257.50 | 1:11.86 | 30.6% |
 | `ALLI.N0000` | 79.3 | Buy | Moderate | 42.4% | Stage 1 (Basing) | WAIT FOR BREAKOUT | Neutral | 505.69 | 1:8.66 | 26.9% |
 | `BERU.N0000` | 43.5 | Hold | High Risk | -58.5% | Stage 4 (Downtrend) | AVOID / EXIT | Neutral | None | None | 48.7% |

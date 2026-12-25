@@ -792,10 +792,119 @@ function normalizeTagKey(raw: string): string {
   return s;
 }
 
+const STAGE3_EXPLAINERS: Record<string, TagExplainerEntry> = {
+  inv: {
+    key: 'inv',
+    title: 'Investor Conviction (Inv)',
+    tierClass: 'tag-safe',
+    meaning: '0–100 long-term fundamental conviction score blending Quality, Valuation, Growth, Safety, MoS, and multi-year durability.',
+    howToRead: '75+ signals strong long-term compounder quality; below 50 signals elevated risk or weak value.',
+    watchOut: 'High Inv does not guarantee short-term breakout timing — pair with Trd and Stage.',
+  },
+  trd: {
+    key: 'trd',
+    title: 'Trader Setup (Trd)',
+    tierClass: 'tag-action-momentum',
+    meaning: '0–100 tactical entry timing score combining Weinstein Stage, RS vs ASPI, smart-money flow, Net R:R, liquidity, and VCP.',
+    howToRead: '75+ means favorable chart structure and liquidity for active entry.',
+    watchOut: 'A high Trd score on a weak fundamental stock is purely momentum — honor stop-losses.',
+  },
+  'crisis survivor': {
+    key: 'crisis survivor',
+    title: 'SL Crisis Survivor (2020–2023)',
+    tierClass: 'tag-safe',
+    meaning: 'Scored 80+/100 across Sri Lanka’s 2020–2023 macro crisis for profitability, cash/solvency, and controlled dilution.',
+    howToRead: 'Shows proven resilience through severe inflation, FX shock, and high rates.',
+    watchOut: 'Past crisis survival does not immunize against new sector-specific shocks.',
+  },
+  'dividend aristocrat': {
+    key: 'dividend aristocrat',
+    title: 'Dividend Aristocrat (5Y)',
+    tierClass: 'tag-safe',
+    meaning: 'Paid dividends in at least 4 of the last 5 years with sustainable payout (≤90%) and ≥1.0x cash/profit coverage.',
+    howToRead: 'Signals consistent, cash-backed shareholder returns rather than a one-off payout.',
+    watchOut: 'Always verify current-year dividend yield isn’t inflated by a special one-time distribution.',
+  },
+  'beneish risk': {
+    key: 'beneish risk',
+    title: 'Beneish M-Score Risk',
+    tierClass: 'tag-action-avoid',
+    meaning: '5-variable Beneish earnings-quality screen flagged elevated receivables/margin/accrual distortion vs prior year.',
+    howToRead: 'Automatically caps rating and blocks Buy/Portfolio inclusion until reviewed.',
+    watchOut: 'Cross-check audited notes — rapid legitimate expansion can occasionally trip ratios.',
+  },
+  'accrual divergence': {
+    key: 'accrual divergence',
+    title: 'Accrual / Cash Divergence',
+    tierClass: 'tag-action-avoid',
+    meaning: 'Reported Net Profit exceeded Operating Cash Flow significantly (TATA > 0.10), indicating paper-heavy earnings.',
+    howToRead: 'Watch whether cash catches up next quarter before relying on headline P/E.',
+    watchOut: 'Contractors and exporters can show temporary working-capital swings around year-end.',
+  },
+  'value trap': {
+    key: 'value trap',
+    title: 'Value Trap Risk',
+    tierClass: 'tag-action-avoid',
+    meaning: 'Stock looks optically cheap (high MoS or low P/E) while revenue, margins, or Stage/RS trend are deteriorating.',
+    howToRead: 'Avoid catching falling knives solely because P/E looks low.',
+    watchOut: 'Wait for earnings stabilization or a Stage 1→2 base reclaim.',
+  },
+  'q-deterioration': {
+    key: 'q-deterioration',
+    title: 'Quarterly Deterioration',
+    tierClass: 'tag-action-avoid',
+    meaning: 'Latest same-quarter YoY profit fell sharply (≤-30% with revenue dip, or two straight quarters ≤-20%).',
+    howToRead: 'Blocks Strong Buy and BUY NOW until earnings stabilize.',
+    watchOut: 'Check whether the dip was caused by a one-off base effect or lasting margin erosion.',
+  },
+  'heavy dilution': {
+    key: 'heavy dilution',
+    title: 'Heavy Share Dilution (>25% / 5Y)',
+    tierClass: 'tag-action-avoid',
+    meaning: 'Issued share count grew >25% over 5 years (excluding probable stock splits), diluting existing holders.',
+    howToRead: 'Verify whether rights-issue capital actually earned high ROIIC.',
+    watchOut: 'Serial equity dilution quietly erodes per-share compounding even when total profit grows.',
+  },
+  'stale >18m': {
+    key: 'stale >18m',
+    title: 'Severely Stale Filing (>18m)',
+    tierClass: 'tag-action-avoid',
+    meaning: 'Effective verified financial filing used for scoring is older than 18 months (or FY older than current year − 2).',
+    howToRead: 'Confidence is capped at Low, Safety at Caution, Rating at Hold, and Target/R:R are blocked.',
+    watchOut: 'Run Local Python Extract / AI Recovery once newer filings are downloaded.',
+  },
+  ke: {
+    key: 'ke',
+    title: 'Cost of Equity (Ke)',
+    tierClass: 'tag-neutral',
+    meaning: 'Hurdle rate required by equity investors using live CBSL risk-free rate + beta-shrunk Sri Lanka ERP.',
+    howToRead: 'Higher Ke lowers justified valuations; stocks must earn ROE above Ke to create value.',
+    watchOut: 'Bounded conservatively (13%–30%) to avoid extreme rate-cycle distortion.',
+  },
+  'just. p/b': {
+    key: 'just. p/b',
+    title: 'Bank Justified P/B',
+    tierClass: 'tag-neutral',
+    meaning: 'Gordon-growth justified Price-to-Book multiple computed from normalized 5Y ROE and live Cost of Equity (Ke).',
+    howToRead: 'Blended 50/50 into bank, finance, and insurance Fair Value.',
+    watchOut: 'Compare against current P/B — trading well below Just. P/B implies margin of safety.',
+  },
+  '5y cash conv': {
+    key: '5y cash conv',
+    title: '5Y Cash Conversion (CCR)',
+    tierClass: 'tag-neutral',
+    meaning: 'Cumulative 5-year Operating Cash Flow divided by cumulative 5-year Net Profit.',
+    howToRead: '≥0.85x means profits consistently convert into real cash; <0.60x flags weak cash reality.',
+    watchOut: 'Less meaningful for banks/finance companies where deposits/loans flow through OCF.',
+  },
+};
+
 export function getTagExplainer(rawTag: string): TagExplainerEntry {
   const cleaned = (rawTag || '').trim() || 'Tag';
+  const rawLow = cleaned.toLowerCase();
+  if (STAGE3_EXPLAINERS[rawLow]) return STAGE3_EXPLAINERS[rawLow];
   const key = normalizeTagKey(cleaned);
-  const found = EXPLAINER_MAP.get(key);
+  const found = STAGE3_EXPLAINERS[key] || EXPLAINER_MAP.get(key);
   if (found) return found;
 
   const pretty = cleaned.replace(/_/g, ' ').replace(/\s+/g, ' ');

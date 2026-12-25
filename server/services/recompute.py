@@ -429,6 +429,81 @@ def _finalize_scored_record(
         except (ValueError, IndexError):
             div_paid_cnt = None
 
+    # --- Pre-radar Unified Valuation Blend (CBSL Rf, live Beta Ke, Bank Justified P/B, Cyclical Peak Margin) ---
+    # Must execute BEFORE compute_cse_trader_radar() so target_price, net_rr_ratio, and action_status match final FV!
+    ind_map = (macro_snap or {}).get('official_indicators') or {}
+    rf_raw: Optional[float] = None
+    if isinstance(ind_map, dict):
+        opr = ind_map.get('cbsl_opr_pct')
+        if isinstance(opr, dict) and opr.get('value') is not None:
+            rf_raw = float(opr['value']) / 100.0
+        elif isinstance(opr, (int, float)):
+            rf_raw = float(opr) / 100.0
+    from .math_utils import compute_raw_beta as _compute_raw_beta
+    _stock_by_dt = {str(getattr(b, 'date', '') if not isinstance(b, dict) else b.get('date', '')): float(getattr(b, 'close', 0) if not isinstance(b, dict) else (b.get('close') or 0)) for b in prices if (getattr(b, 'close', 0) if not isinstance(b, dict) else (b.get('close') or 0)) > 0}
+    _aspi_by_dt = {str(getattr(b, 'date', '') if not isinstance(b, dict) else b.get('date', '')): float(getattr(b, 'close', 0) if not isinstance(b, dict) else (b.get('close') or 0)) for b in aspi_prices if (getattr(b, 'close', 0) if not isinstance(b, dict) else (b.get('close') or 0)) > 0}
+    _pre_beta = _compute_raw_beta(_stock_by_dt, _aspi_by_dt)
+    if _pre_beta is not None:
+        beta_raw = float(_pre_beta)
+    elif isinstance(tv, dict) and tv.get('beta') is not None:
+        beta_raw = float(tv['beta'])
+    else:
+        beta_raw = 1.0
+    ke_info = compute_cost_of_equity(rf_raw, beta_raw)
+    tbill_rf = ke_info['rf']
+    ke = ke_info['ke']
+    sc.drivers.tbill_rf_used = tbill_rf
+    sc.drivers.cost_of_equity = ke
+
+    pe_val = sc.drivers.metrics.pe
+    if pe_val is not None and pe_val > 0:
+        sc.drivers.earnings_yield_spread_vs_tbill = round((1.0 / float(pe_val)) - tbill_rf, 4)
+
+    is_fin_sector = sec_low in ('banks', 'diversified financials', 'insurance')
+    if is_fin_sector and sc.drivers.metrics.roe is not None:
+        roe_base = longi.get('roe_normalized') if longi.get('roe_normalized') is not None else sc.drivers.metrics.roe
+        roe_dec = float(roe_base) / 100.0 if abs(float(roe_base)) > 1.0 else float(roe_base)
+        just_pb = compute_bank_justified_pb(roe_dec, ke)
+        sc.drivers.bank_justified_pb = just_pb
+        pb_cur = sc.drivers.metrics.pb
+        if (
+            just_pb is not None
+            and price is not None
+            and price > 0
+            and pb_cur is not None
+            and pb_cur > 0
+            and sc.fair_value is not None
+            and sc.fair_value > 0
+        ):
+            bvps = float(price) / float(pb_cur)
+            just_fv = bvps * float(just_pb)
+            if just_fv > 0:
+                blended_bank_fv = 0.50 * float(sc.fair_value) + 0.50 * just_fv
+                sc.fair_value = round(blended_bank_fv, 2)
+                sc.mos_pct = round(((sc.fair_value - float(price)) / sc.fair_value) * 100.0, 2)
+
+    normalized_fv_blend_used = False
+    sec_model_low = (sc.drivers.sector_model or '').lower()
+    if (
+        not is_fin_sector
+        and sec_model_low in ('plantations_fb', 'real_estate_hotels', 'capital_goods_general')
+        and int(longi.get('annual_years_count') or 0) >= 4
+        and longi.get('latest_net_margin') is not None
+        and longi.get('net_margin_5y_median') is not None
+        and float(longi['net_margin_5y_median']) > 0.0
+        and float(longi['latest_net_margin']) > 1.5 * float(longi['net_margin_5y_median'])
+    ):
+        normalized_fv_blend_used = True
+        cyc_note = 'Cyclical Peak Earnings — Normalized Margin Applied'
+        if cyc_note not in sc.flags:
+            sc.flags.append(cyc_note)
+        if sc.fair_value is not None and price is not None and price > 0:
+            norm_ratio = float(longi['net_margin_5y_median']) / float(longi['latest_net_margin'])
+            norm_ratio = max(0.50, min(0.95, norm_ratio))
+            blended_fv = sc.fair_value * (0.50 + 0.50 * norm_ratio)
+            sc.fair_value = round(blended_fv, 2)
+            sc.mos_pct = round(((sc.fair_value - price) / sc.fair_value) * 100.0, 2) if sc.fair_value > 0 else sc.mos_pct
+
     radar = compute_cse_trader_radar(
         prices=prices,
         aspi_prices=aspi_prices,
@@ -478,80 +553,6 @@ def _finalize_scored_record(
     sc.net_rr_ratio = radar.get('net_rr_ratio')
     sc.net_upside_pct = radar.get('net_upside_pct')
     sc.net_risk_pct = radar.get('net_risk_pct')
-
-    # --- Wire Institutional Quant Overlays (CBSL Rf, Beneish M5, Value Trap, IVOL, Sub-scores) ---
-    ind_map = (macro_snap or {}).get('official_indicators') or {}
-    rf_raw: Optional[float] = None
-    if isinstance(ind_map, dict):
-        opr = ind_map.get('cbsl_opr_pct')
-        if isinstance(opr, dict) and opr.get('value') is not None:
-            rf_raw = float(opr['value']) / 100.0
-        elif isinstance(opr, (int, float)):
-            rf_raw = float(opr) / 100.0
-    if radar.get('raw_beta') is not None:
-        beta_raw = float(radar['raw_beta'])
-    elif isinstance(tv, dict) and tv.get('beta') is not None:
-        beta_raw = float(tv['beta'])
-    else:
-        beta_raw = 1.0
-    ke_info = compute_cost_of_equity(rf_raw, beta_raw)
-    tbill_rf = ke_info['rf']
-    ke = ke_info['ke']
-    sc.drivers.tbill_rf_used = tbill_rf
-    sc.drivers.cost_of_equity = ke
-
-    pe_val = sc.drivers.metrics.pe
-    if pe_val is not None and pe_val > 0:
-        sc.drivers.earnings_yield_spread_vs_tbill = round((1.0 / float(pe_val)) - tbill_rf, 4)
-
-    is_fin_sector = sec_low in ('banks', 'diversified financials', 'insurance')
-    if is_fin_sector and sc.drivers.metrics.roe is not None:
-        # Through-the-cycle blended ROE for Bank Justified P/B (60% latest + 40% 5Y median)
-        roe_base = longi.get('roe_normalized') if longi.get('roe_normalized') is not None else sc.drivers.metrics.roe
-        roe_dec = float(roe_base) / 100.0 if abs(float(roe_base)) > 1.0 else float(roe_base)
-        just_pb = compute_bank_justified_pb(roe_dec, ke)
-        sc.drivers.bank_justified_pb = just_pb
-        # Blend bank Fair Value with BVPS * bank_justified_pb when valid BVPS exists
-        pb_cur = sc.drivers.metrics.pb
-        if (
-            just_pb is not None
-            and price is not None
-            and price > 0
-            and pb_cur is not None
-            and pb_cur > 0
-            and sc.fair_value is not None
-            and sc.fair_value > 0
-        ):
-            bvps = float(price) / float(pb_cur)
-            just_fv = bvps * float(just_pb)
-            if just_fv > 0:
-                blended_bank_fv = 0.50 * float(sc.fair_value) + 0.50 * just_fv
-                sc.fair_value = round(blended_bank_fv, 2)
-                sc.mos_pct = round(((sc.fair_value - float(price)) / sc.fair_value) * 100.0, 2)
-
-    # Cyclical peak margin normalization check (non-financials)
-    normalized_fv_blend_used = False
-    sec_model_low = (sc.drivers.sector_model or '').lower()
-    if (
-        not is_fin_sector
-        and sec_model_low in ('plantations_fb', 'real_estate_hotels', 'capital_goods_general')
-        and int(longi.get('annual_years_count') or 0) >= 4
-        and longi.get('latest_net_margin') is not None
-        and longi.get('net_margin_5y_median') is not None
-        and float(longi['net_margin_5y_median']) > 0.0
-        and float(longi['latest_net_margin']) > 1.5 * float(longi['net_margin_5y_median'])
-    ):
-        normalized_fv_blend_used = True
-        cyc_note = 'Cyclical Peak Earnings — Normalized Margin Applied'
-        if cyc_note not in sc.flags:
-            sc.flags.append(cyc_note)
-        # Conservatively dampen peak fair value by blending toward normalized margin multiple
-        if sc.fair_value is not None and price is not None and price > 0:
-            norm_ratio = float(longi['net_margin_5y_median']) / float(longi['latest_net_margin'])
-            norm_ratio = max(0.50, min(0.95, norm_ratio))
-            blended_fv = sc.fair_value * (0.50 + 0.50 * norm_ratio)
-            sc.fair_value = round(blended_fv, 2)
-            sc.mos_pct = round(((sc.fair_value - price) / sc.fair_value) * 100.0, 2) if sc.fair_value > 0 else sc.mos_pct
 
     # Persist Longitudinal Engine fields & flags into drivers_json
     sc.drivers.timeline_tier = longi.get('timeline_tier')
@@ -798,6 +799,9 @@ def _finalize_scored_record(
             sc.rating_note = 'Capped at Buy: Weak 5Y cash conversion (<0.60x)'
         elif gated_note:
             sc.rating_note = gated_note
+        elif sc.rating in ('Buy', 'Strong Buy') and sc.rating_note and 'insufficient margin of safety' in sc.rating_note.lower():
+            # Clear obsolete pre-blend MoS cap note when post-blend FV cleanly upgraded rating
+            sc.rating_note = None
         if value_trap_flag and sc.action_status not in ('AVOID / EXIT', 'WATCHLIST'):
             sc.action_status = 'WATCHLIST'
             sc.action_reason = f"Value Trap Risk: {', '.join(vt_res['triggers'])}"
