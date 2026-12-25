@@ -511,7 +511,7 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
   return (
     <PageShell>
       <PageHeader
-        icon={<Award size={18} className="text-[var(--text-secondary)]" />}
+        icon={<Award size={18} className="text-blue-500" />}
         title="Recommendations Screener"
         subtitle="5-Pillar Quantitative CSE Screener, Safety Calibration & Sri Lanka Macro Overlay"
         actions={

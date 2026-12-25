@@ -62,9 +62,9 @@ export function getChartTheme(mode: ThemeMode) {
     tooltipBg: dark ? '#18202A' : '#FFFFFF',
     tooltipBorder: dark ? '#334155' : '#E5E7EB',
     tooltipText: dark ? '#F1F5F9' : '#1F2937',
-    linePrimary: dark ? '#CBD5E1' : '#1E293B',
+    linePrimary: dark ? '#60A5FA' : '#1A73E8',
     lineSecondary: dark ? '#94A3B8' : '#9CA3AF',
-    radarFill: dark ? '#94A3B8' : '#334155',
+    radarFill: dark ? '#60A5FA' : '#1A73E8',
     radarGrid: dark ? '#334155' : '#E5E7EB',
   };
 }

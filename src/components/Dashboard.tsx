@@ -157,7 +157,7 @@ export default function Dashboard({
     return (
       <PageShell>
         <div className={`flex flex-col items-center justify-center py-20 font-mono text-sm ${t.muted}`}>
-          <RefreshCw className="animate-spin mb-4 text-[var(--text-muted)]" size={24} />
+          <RefreshCw className="animate-spin mb-4 text-blue-500" size={24} />
           <p>INITIALIZING MARKET DATA...</p>
         </div>
       </PageShell>
@@ -191,7 +191,7 @@ export default function Dashboard({
   const topGainers = summary.reqTopGainerAndLoser?.topGainers || [];
   const topLosers = summary.reqTopGainerAndLoser?.topLosers || [];
 
-  const COLORS = ['#475569', '#64748B', '#94A3B8', '#10B981', '#059669', '#D97706', '#94A3B8', '#E11D48', '#334155'];
+  const COLORS = ['#1A73E8', '#4285F4', '#8AB4F8', '#1E8E3E', '#34A853', '#F9AB00', '#FBBC04', '#D93025', '#EA4335'];
 
   let sectorChartData = [];
   if (sectors?.reqSectors) {
@@ -210,7 +210,7 @@ export default function Dashboard({
   return (
     <PageShell>
       <PageHeader
-        icon={<LayoutDashboard size={18} className="text-[var(--text-secondary)]" />}
+        icon={<LayoutDashboard size={18} className="text-blue-500" />}
         title="Main Dashboard"
         subtitle={`Live summary from Colombo Stock Exchange${syncing ? ' • Syncing...' : ''}`}
         actions={
@@ -265,7 +265,7 @@ export default function Dashboard({
           </div>
           <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 max-h-[400px] overflow-auto">
             <div>
-              <h3 className="text-[10px] text-[var(--text-muted)] font-bold uppercase mb-2">
+              <h3 className="text-[10px] text-blue-400 font-bold uppercase mb-2">
                 /api/proxy/dailyMarketSummery
               </h3>
               <pre className={`text-[10px] font-mono whitespace-pre-wrap p-3 ${t.subCard}`}>
@@ -286,7 +286,7 @@ export default function Dashboard({
         <div className={`${t.card} px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-mono`}>
           <div className="flex flex-wrap items-center gap-2.5">
             <span className={`inline-flex items-center gap-1.5 ${t.microLabel}`}>
-              <Globe size={13} className="text-[var(--text-secondary)]" />
+              <Globe size={13} className="text-blue-500" />
               SL Macro Regime
             </span>
             <StatusBadge
@@ -349,7 +349,7 @@ export default function Dashboard({
         <KpiCard
           label="Market Turnover"
           value={`Rs. ${((summary.reqTurnOver?.find((tr: any) => tr.id === 1)?.value || 0) / 1000000000).toFixed(2)}B`}
-          tone="default"
+          tone="blue"
           subtext="Daily CSE equity turnover"
         />
         <KpiCard
@@ -387,7 +387,7 @@ export default function Dashboard({
                     className={`${t.tableRowHover} cursor-pointer`}
                     onClick={() => onExplore(g.symbol)}
                   >
-                    <td className="px-4 py-2 font-semibold text-[var(--text-primary)] hover:underline">{g.symbol}</td>
+                    <td className="px-4 py-2 font-bold text-blue-500">{g.symbol}</td>
                     <td className="px-4 py-2 text-right tabular-nums">
                       {typeof g.tradePrice === 'number' ? g.tradePrice.toFixed(2) : g.tradePrice ?? '-'}
                     </td>
@@ -429,7 +429,7 @@ export default function Dashboard({
                     className={`${t.tableRowHover} cursor-pointer`}
                     onClick={() => onExplore(g.symbol)}
                   >
-                    <td className="px-4 py-2 font-semibold text-[var(--text-primary)] hover:underline">{g.symbol}</td>
+                    <td className="px-4 py-2 font-bold text-blue-500">{g.symbol}</td>
                     <td className="px-4 py-2 text-right tabular-nums">
                       {typeof g.tradePrice === 'number' ? g.tradePrice.toFixed(2) : g.tradePrice ?? '-'}
                     </td>
@@ -544,7 +544,7 @@ export default function Dashboard({
                           className={`w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-left text-[11px] font-mono transition-colors ${t.tableRowHover} border ${isDark ? 'border-slate-800/80' : 'border-slate-200'}`}
                         >
                           <div>
-                            <div className="font-semibold text-[var(--text-primary)] hover:underline">{r.symbol}</div>
+                            <div className="font-bold text-blue-500">{r.symbol}</div>
                             <div className={`text-[10px] ${t.muted}`}>
                               {r.price != null ? `Rs. ${r.price.toFixed(2)}` : '-'}
                               {r.rs_rating != null ? ` · RS ${r.rs_rating}` : ''}
