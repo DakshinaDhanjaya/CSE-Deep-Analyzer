@@ -1136,7 +1136,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                   {typeof macroDiagnostics.evidence_items_fetched === 'number' && macroDiagnostics.evidence_items_fetched > 0 && (
                     <span
                       className={`px-1.5 py-0.5 border rounded font-bold ${
-                        isDark ? 'bg-sky-950/60 text-sky-300 border-sky-700/60' : 'bg-sky-50 text-sky-700 border-sky-200'
+                        'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent)]/35'
                       }`}
                     >
                       Official Evidence: {macroDiagnostics.evidence_items_fetched} articles

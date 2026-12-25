@@ -8,8 +8,9 @@
   /* Locked Geometry / Radii Contract */
   --r-shell: 16px;
   --r-card: 12px;
-  --r-btn: 10px;
-  --r-input: 10px;
+  --r-control: 10px;
+  --r-btn: var(--r-control);
+  --r-input: var(--r-control);
   --r-badge: 6px;
 
   /* Compatibility mapping for existing tokens */
@@ -27,6 +28,7 @@
   --border-hairline: rgba(60, 60, 67, 0.10);
   --btn-border: rgba(60, 60, 67, 0.16);
   --accent: #007AFF;
+  --accent-unique: var(--accent);
   --accent-hover: #0062CC;
   --accent-text: #0062CC;
   --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
@@ -40,6 +42,7 @@ html.dark {
   --border-hairline: rgba(255, 255, 255, 0.08);
   --btn-border: rgba(255, 255, 255, 0.12);
   --accent: #0A84FF;
+  --accent-unique: var(--accent);
   --accent-hover: #409CFF;
   --accent-text: #409CFF;
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
@@ -48,8 +51,9 @@ html.dark {
 html[data-ui-theme="classic"] {
   --r-shell: 12px;
   --r-card: 10px;
-  --r-btn: 8px;
-  --r-input: 8px;
+  --r-control: 8px;
+  --r-btn: var(--r-control);
+  --r-input: var(--r-control);
   --r-badge: 6px;
   --bg-app: #F8FAFC;
   --bg-card: #FFFFFF;
@@ -124,9 +128,9 @@ html.dark[data-ui-theme="classic"] {
   background-color: rgba(244, 63, 94, 0.20);
 }
 
-/* Uniform base radius for interactive buttons/inputs without overriding circular dots or fixed positioning */
-:where(button:not(.rounded-full)) {
-  border-radius: var(--r-btn);
+/* Uniform base radius for interactive buttons/inputs (keeps role="switch" capsule & rounded-full dots intact) */
+:where(button:not(.rounded-full):not([role="switch"])) {
+  border-radius: var(--r-control);
 }
 :where(input, select, textarea) {
   border-radius: var(--r-input);

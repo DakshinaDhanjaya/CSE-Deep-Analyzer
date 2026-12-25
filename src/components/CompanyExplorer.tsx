@@ -1042,7 +1042,7 @@ export default function CompanyExplorer({
                   case 'ai_verified':
                     return 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300';
                   case 'pdfplumber':
-                    return 'bg-sky-500/15 border-sky-500/35 text-sky-300';
+                    return 'bg-[var(--accent-soft)] border-[var(--accent)]/35 text-[var(--accent-text)]';
                   default:
                     return 'bg-slate-500/15 border-slate-500/35 text-slate-300';
                 }
@@ -1071,7 +1071,7 @@ export default function CompanyExplorer({
                           onClick={() => setFinPeriodFilter(pf)}
                           className={`px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
                             finPeriodFilter === pf
-                              ? 'bg-sky-500/25 text-sky-200 border-sky-400/35'
+                              ? 'accent-soft-btn'
                               : t.isDark
                                 ? 'bg-white/5 text-slate-300 border-transparent hover:bg-white/10'
                                 : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
@@ -1282,7 +1282,7 @@ export default function CompanyExplorer({
                                         setAutoVerifyFeedback(null);
                                         setSelectedReport(r);
                                       }}
-                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-300 text-[10px] font-sans font-semibold transition-colors"
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-[var(--r-control)] accent-soft-btn text-[10px] font-sans font-semibold"
                                     >
                                       <Pencil className="w-3 h-3" />
                                       Edit / Inspect

@@ -553,7 +553,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
 
               {/* Preview Box */}
               {preview && (
-                <div className={cn('rounded-lg border p-3 space-y-2', isDark ? 'border-sky-500/40 bg-sky-500/10' : 'border-sky-300 bg-sky-50')}>
+                <div className={cn('rounded-[var(--r-card)] border p-3 space-y-2 border-[var(--accent)]/35 bg-[var(--accent-soft)]')}>
                   <div className="flex items-center justify-between font-bold text-[11px]">
                     <span>Dry-Run Preview</span>
                     <span className="font-mono">
@@ -695,7 +695,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                 disabled={previewing || pushing}
                 className={cn(
                   'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors disabled:opacity-50',
-                  isDark ? 'border-sky-500/50 text-sky-300 hover:bg-sky-500/15' : 'border-sky-500 text-sky-700 hover:bg-sky-50'
+                  'border-[var(--accent)]/45 text-[var(--accent-text)] hover:bg-[var(--accent-soft)]'
                 )}
               >
                 {previewing && <Loader2 size={13} className="animate-spin" />}

@@ -442,7 +442,7 @@ export default function ReportCompletenessModal({
               {missingCount} Missing
             </span>
             {proposedCount > 0 && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-400 font-semibold">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--r-badge)] bg-[var(--accent-soft)] border border-[var(--accent)]/30 text-[var(--accent-text)] font-semibold">
                 <Sparkles className="w-3.5 h-3.5" />
                 {proposedCount} AI Proposed
               </span>
@@ -574,7 +574,7 @@ export default function ReportCompletenessModal({
                         key={spec.dbKey}
                         className={`rounded-xl border p-2.5 transition-colors ${
                           proposal
-                            ? 'border-sky-400/50 bg-sky-500/10'
+                            ? 'border-[var(--accent)]/50 bg-[var(--accent-soft)]'
                             : !isExtracted
                               ? 'border-amber-500/35 bg-amber-500/5'
                               : isDirty
@@ -589,7 +589,7 @@ export default function ReportCompletenessModal({
                             <span
                               className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                                 proposal
-                                  ? 'bg-sky-400'
+                                  ? 'bg-[var(--accent)]'
                                   : isExtracted
                                     ? 'bg-emerald-400'
                                     : 'bg-amber-400'
@@ -598,7 +598,7 @@ export default function ReportCompletenessModal({
                             {spec.label}
                           </label>
                           {proposal ? (
-                            <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[9px] font-bold uppercase">
+                            <span className="px-1.5 py-0.5 rounded-[var(--r-badge)] bg-[var(--accent-soft)] text-[var(--accent-text)] text-[9px] font-bold uppercase">
                               AI proposed
                             </span>
                           ) : !isExtracted ? (
