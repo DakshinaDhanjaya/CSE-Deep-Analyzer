@@ -8,11 +8,13 @@
 
 :root {
   color-scheme: light;
-  /* Concentric Apple HIG Squircle Radii (R_inner = R_outer - padding) */
-  --radius-panel: 18px;
-  --radius-tile: 11px;
-  --radius-control: 9px;
-  --radius-chip: 7px;
+  /* Concentric Apple HIG Squircle Radii (unified scale across all 11 pages) */
+  --radius-panel: 16px;
+  --radius-card: 12px;
+  --radius-table: 12px;
+  --radius-tile: var(--radius-card);
+  --radius-control: 10px;
+  --radius-chip: 6px;
 
   /* Studio (Light) */
   --bg-canvas: #F2F2F7;
@@ -74,7 +76,9 @@ html.dark {
 /* Classic theme: Authentic original local app palette + circular geometry */
 html[data-ui-theme="classic"] {
   --radius-panel: 12px;
-  --radius-tile: 8px;
+  --radius-card: 10px;
+  --radius-table: 10px;
+  --radius-tile: var(--radius-card);
   --radius-control: 8px;
   --radius-chip: 6px;
 
@@ -295,10 +299,35 @@ html.dark .segmented-thumb-active {
   color: #FFFFFF;
   border-radius: var(--radius-control);
   corner-shape: squircle;
-  transition: background-color 140ms ease;
+  transition: background-color 140ms ease, opacity 140ms ease;
 }
 .btn-primary:hover {
   background-color: var(--accent-hover);
+}
+
+.btn-secondary {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  border-radius: var(--radius-control);
+  corner-shape: squircle;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.btn-secondary:hover {
+  background-color: var(--bg-inset);
+  color: var(--text-primary);
+}
+
+.btn-destructive {
+  background-color: rgba(244, 63, 94, 0.12);
+  border: 1px solid rgba(244, 63, 94, 0.35);
+  color: var(--negative);
+  border-radius: var(--radius-control);
+  corner-shape: squircle;
+  transition: background-color 140ms ease;
+}
+.btn-destructive:hover {
+  background-color: rgba(244, 63, 94, 0.20);
 }
 
 .accent-soft-btn {

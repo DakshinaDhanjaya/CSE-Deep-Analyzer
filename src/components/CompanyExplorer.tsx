@@ -868,7 +868,7 @@ export default function CompanyExplorer({
                           setQualScanning(false);
                         }
                       }}
-                      className="px-3 py-1 bg-purple-600 text-white text-[10px] font-bold uppercase rounded-lg hover:bg-purple-700 disabled:opacity-50"
+                      className="px-3 py-1 btn-primary text-[10px] font-bold uppercase disabled:opacity-50"
                     >
                       {qualScanning ? 'Scanning PDF...' : qualData?.scan ? 'Re-Scan' : 'Run AI Scan'}
                     </button>
@@ -1109,9 +1109,9 @@ export default function CompanyExplorer({
                           key={b}
                           type="button"
                           onClick={() => setFinLevelFilter(b)}
-                          className={`px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                          className={`px-3 py-1 rounded-[var(--radius-control)] text-xs font-semibold border transition-colors ${
                             finLevelFilter === b
-                              ? 'bg-indigo-500/25 text-indigo-200 border-indigo-400/35'
+                              ? 'accent-soft-btn'
                               : t.isDark
                                 ? 'bg-white/5 text-slate-300 border-transparent hover:bg-white/10'
                                 : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'

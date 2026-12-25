@@ -933,12 +933,12 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
         {(
           [
             { id: 'ALL', label: 'All Radar' },
-            { id: 'BUY_NOW', label: '⚡ BUY NOW (Aligned)' },
-            { id: 'Buffett Moat', label: '🏛️ Buffett Moat' },
-            { id: 'Minervini Leader', label: '🚀 Minervini Leaders' },
-            { id: 'Lynch GARP', label: '📈 Lynch GARP' },
-            { id: 'Dividend Fortress', label: '💰 Dividend Fortress' },
-            { id: 'SMART_ACCUM', label: '🐋 Smart Money Accum' },
+            { id: 'BUY_NOW', label: 'BUY NOW (Aligned)' },
+            { id: 'Buffett Moat', label: 'Buffett Moat' },
+            { id: 'Minervini Leader', label: 'Minervini Leaders' },
+            { id: 'Lynch GARP', label: 'Lynch GARP' },
+            { id: 'Dividend Fortress', label: 'Dividend Fortress' },
+            { id: 'SMART_ACCUM', label: 'Smart Money Accum' },
           ] as const
         ).map((pb) => {
           const cnt =

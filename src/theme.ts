@@ -43,12 +43,10 @@ export function getThemeTokens(isDark: boolean): ThemeTokens {
     textHeading: 'text-[var(--text-primary)]',
     textMuted: 'text-[var(--text-muted)]',
     primaryBtn: 'btn-primary font-semibold',
-    aiBtn: 'bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-[var(--radius-control)] transition-colors',
-    secondaryBtn:
-      'bg-[var(--bg-surface)] hover:bg-[var(--bg-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-default)] rounded-[var(--radius-control)] transition-colors',
+    aiBtn: 'btn-primary font-semibold',
+    secondaryBtn: 'btn-secondary font-medium',
     tabActive: 'btn-primary font-semibold',
-    tabInactive:
-      'bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-default)] hover:bg-[var(--bg-inset)] hover:text-[var(--text-primary)] rounded-[var(--radius-control)] transition-colors',
+    tabInactive: 'btn-secondary font-medium',
     tableHeader:
       'bg-[var(--bg-inset)] text-[var(--text-muted)] border-b border-[var(--border-subtle)]',
     tableRowHover: 'glass-row-hover hover:bg-[var(--bg-inset)]',

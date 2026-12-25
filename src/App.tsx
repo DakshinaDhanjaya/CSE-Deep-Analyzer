@@ -530,8 +530,9 @@ export default function App() {
               onClick={handleHeaderQuickSync}
               disabled={quickSyncing || !syncStatus.configured}
               title="1-click sync all pending verified rows to Supabase"
-              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[var(--radius-control)] text-[11px] font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors disabled:opacity-50 shrink-0"
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 btn-primary text-[11px] font-semibold disabled:opacity-50 shrink-0"
             >
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-300 shrink-0" />
               <RefreshCw size={11} className={quickSyncing ? 'animate-spin' : ''} />
               <span className="whitespace-nowrap">{quickSyncing ? 'Syncing...' : 'Quick Sync'}</span>
             </button>

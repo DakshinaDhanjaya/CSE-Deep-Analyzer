@@ -491,22 +491,22 @@ export default function Dashboard({
       {screenerRows.length > 0 && (() => {
         const buckets = [
           {
-            title: '⚡ BUY NOW (Aligned)',
+            title: 'BUY NOW (Aligned)',
             variant: 'emerald' as const,
             items: screenerRows.filter((r) => r.action_status === 'BUY NOW (Aligned)'),
           },
           {
-            title: '🏛️ Buffett Moat',
+            title: 'Buffett Moat',
             variant: 'blue' as const,
             items: screenerRows.filter((r) => (r.playbooks ?? []).includes('Buffett Moat')),
           },
           {
-            title: '🚀 Minervini Leaders',
+            title: 'Minervini Leaders',
             variant: 'purple' as const,
             items: screenerRows.filter((r) => (r.playbooks ?? []).includes('Minervini Leader')),
           },
           {
-            title: '🐋 Smart Money Accum',
+            title: 'Smart Money Accum',
             variant: 'emerald' as const,
             items: screenerRows.filter((r) => r.smart_money_signal === 'Accumulation'),
           },

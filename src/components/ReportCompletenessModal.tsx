@@ -641,7 +641,7 @@ export default function ReportCompletenessModal({
               type="button"
               onClick={handleAiFillMissing}
               disabled={aiLoading || saving || missingCount === 0}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-50 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 btn-primary text-xs font-semibold disabled:opacity-50"
               title={
                 !report.has_pdf
                   ? 'PDF not found on local disk'

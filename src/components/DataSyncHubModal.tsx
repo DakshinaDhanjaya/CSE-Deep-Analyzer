@@ -239,13 +239,13 @@ export default function DataSyncHubModal({
     return (
       <div
         key={taskId}
-        className={`rounded-xl border p-3.5 space-y-2.5 ${
+        className={`rounded-[var(--radius-card)] border p-3.5 space-y-2.5 ${
           isDark ? 'border-white/10 bg-slate-900/50' : 'border-slate-200 bg-slate-50/70'
         }`}
       >
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex items-start gap-2.5 min-w-0">
-            <div className={`p-2 rounded-lg border shrink-0 ${isDark ? 'border-white/10 bg-slate-800' : 'border-slate-200 bg-white'}`}>
+            <div className={`p-2 rounded-[var(--radius-control)] border shrink-0 ${isDark ? 'border-white/10 bg-slate-800' : 'border-slate-200 bg-white'}`}>
               {icon}
             </div>
             <div className="min-w-0">
@@ -269,7 +269,7 @@ export default function DataSyncHubModal({
               <button
                 type="button"
                 onClick={() => void stopTask(taskId)}
-                className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-lg border inline-flex items-center gap-1 ${getBadgeClass('rose', isDark)}`}
+                className={`px-2.5 py-1.5 text-[11px] font-semibold btn-destructive inline-flex items-center gap-1`}
               >
                 <Square size={11} /> Stop
               </button>
@@ -340,7 +340,7 @@ export default function DataSyncHubModal({
         role="dialog"
         aria-modal="true"
         aria-label="Data and Sync Hub"
-        className={`w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-2xl border shadow-2xl p-5 space-y-4 ${
+        className={`w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-[var(--radius-panel)] border shadow-2xl p-5 space-y-4 ${
           isDark ? 'bg-slate-950 border-white/15 text-slate-100' : 'bg-white border-slate-200 text-slate-900'
         }`}
       >

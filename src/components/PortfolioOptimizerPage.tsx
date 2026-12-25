@@ -1077,7 +1077,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                 type="button"
                 onClick={() => handleRefreshMacro(false)}
                 disabled={macroLoading}
-                className="inline-flex items-center gap-1 px-2.5 py-1 bg-purple-600 text-white text-[10px] font-bold uppercase rounded hover:bg-purple-700 disabled:opacity-60"
+                className="inline-flex items-center gap-1 px-2.5 py-1 btn-primary text-[10px] font-bold uppercase disabled:opacity-60"
               >
                 <Sparkles size={11} className={macroLoading ? 'animate-spin' : ''} />
                 {macroLoading ? 'Checking Official Sources...' : 'Check Official Macro'}
@@ -1156,7 +1156,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                             : 'bg-red-50 text-red-700 border-red-200'
                       }`}
                     >
-                      {cs.name} {cs.status === 'ok' ? '✓' : '✕'}
+                      {cs.name} {cs.status === 'ok' ? 'OK' : 'ERR'}
                     </span>
                   ))}
                 </div>
@@ -1928,7 +1928,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                   type="button"
                   onClick={handleAiReview}
                   disabled={aiLoading}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-purple-600 text-white text-[10px] font-bold uppercase rounded hover:bg-purple-700 disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 btn-primary text-[10px] font-bold uppercase disabled:opacity-60"
                 >
                   <Sparkles size={12} />
                   {aiLoading ? 'Analyzing Strategy...' : 'Analyze with AI Strategist'}
