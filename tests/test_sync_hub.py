@@ -108,9 +108,17 @@ def test_hub_single_flight_lock_returns_409():
             if not get_hub_status()['tasks']['macro_values']['running']:
                 break
             time.sleep(0.05)
+        time.sleep(0.05)
         assert get_hub_status()['tasks']['macro_values']['running'] is False
     finally:
         release.set()
+        for _ in range(20):
+            try:
+                if not get_hub_status()['tasks']['macro_values']['running']:
+                    break
+            except Exception:
+                break
+            time.sleep(0.02)
         set_custom_runner_for_tests('macro_values', None)
         set_db_for_tests(None)
         conn.close()

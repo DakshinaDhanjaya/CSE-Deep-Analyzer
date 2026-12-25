@@ -11,12 +11,13 @@ import copy
 import json
 import logging
 import os
+import sqlite3
 import threading
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from ..db.connection import get_db, transaction
+from ..db.connection import get_db, get_read_db, transaction
 from ..db.settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -73,29 +74,49 @@ def _parse_iso(raw: Optional[str]) -> Optional[datetime]:
 
 
 def _read_json_setting(key: str, default: Dict[str, Any]) -> Dict[str, Any]:
-    db = get_db()
-    row = db.execute('SELECT value_json FROM settings WHERE key = ?', (key,)).fetchone()
-    if not row or not row['value_json']:
-        return copy.deepcopy(default)
-    try:
-        parsed = json.loads(row['value_json'])
-        return parsed if isinstance(parsed, dict) else copy.deepcopy(default)
-    except Exception:
-        return copy.deepcopy(default)
+    for attempt in range(2):
+        try:
+            db = get_read_db() if attempt == 0 else get_db()
+            row = db.execute('SELECT value_json FROM settings WHERE key = ?', (key,)).fetchone()
+            if not row or not row['value_json']:
+                return copy.deepcopy(default)
+            parsed = json.loads(row['value_json'])
+            return parsed if isinstance(parsed, dict) else copy.deepcopy(default)
+        except (sqlite3.InterfaceError, sqlite3.ProgrammingError) as exc:
+            if attempt == 0:
+                continue
+            logger.debug('Sync hub read %s skipped on closed/stale DB: %s', key, exc)
+            return copy.deepcopy(default)
+        except sqlite3.OperationalError as exc:
+            if attempt == 0:
+                continue
+            logger.debug('Sync hub read %s operational error: %s', key, exc)
+            return copy.deepcopy(default)
+        except Exception:
+            return copy.deepcopy(default)
+    return copy.deepcopy(default)
 
 
 def _write_json_setting(key: str, value: Dict[str, Any]) -> None:
-    db = get_db()
     payload = json.dumps(value)
-    with transaction(db):
-        db.execute(
-            """
-            INSERT INTO settings (key, value_json)
-            VALUES (?, ?)
-            ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json
-            """,
-            (key, payload),
-        )
+    for attempt in range(2):
+        try:
+            db = get_db()
+            with transaction(db):
+                db.execute(
+                    """
+                    INSERT INTO settings (key, value_json)
+                    VALUES (?, ?)
+                    ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json
+                    """,
+                    (key, payload),
+                )
+            return
+        except (sqlite3.InterfaceError, sqlite3.ProgrammingError) as exc:
+            if attempt == 0:
+                continue
+            logger.warning('Sync hub write %s skipped on closed/stale DB: %s', key, exc)
+            return
 
 
 def _clamp_interval(task_id: str, val: Any, fallback: int) -> int:

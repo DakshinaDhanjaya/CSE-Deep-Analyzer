@@ -732,7 +732,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-wrap items-end gap-3">
             <div>
-              <label className={`block text-[10px] font-bold uppercase mb-1 ${isDark ? 'text-blue-400' : 'text-[var(--accent-text)]'}`}>
+              <label className={`block text-[10px] font-bold uppercase mb-1 ${'text-[var(--accent-text)]'}`}>
                 {mode === 'fresh_capital' ? 'Available New Cash (Rs.)' : 'Available Cash (Rs.)'}
               </label>
               <input
@@ -742,7 +742,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                 value={capitalLkr}
                 onChange={(e) => setCapitalLkr(e.target.value)}
                 className={`w-44 font-mono text-sm font-bold rounded px-2.5 py-1.5 border-2 ${
-                  isDark ? 'bg-slate-950 border-blue-500/70 text-slate-100' : 'bg-white border-[var(--accent)] text-slate-900'
+                  'bg-[var(--bg-surface)] border-[var(--accent)] text-[var(--text-primary)]'
                 }`}
               />
             </div>
@@ -988,8 +988,8 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                     key={`${h.symbol}-${idx}`}
                     className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-mono font-bold border rounded ${
                       isDark
-                        ? 'bg-blue-950/50 text-blue-300 border-blue-800/60'
-                        : 'bg-blue-50 text-[var(--accent-text)] border-blue-200'
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent)]/35'
+                        : 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent)]/35'
                     }`}
                   >
                     {h.symbol}: {fmtLkr(Number(h.value_lkr))}
@@ -1176,8 +1176,8 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                               className={`px-1 py-0.5 text-[8px] font-bold uppercase border rounded ${
                                 f.method === 'Official Math'
                                   ? isDark
-                                    ? 'bg-blue-950/60 text-blue-300 border-blue-800/60'
-                                    : 'bg-blue-50 text-[var(--accent-text)] border-blue-200'
+                                    ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent)]/35'
+                                    : 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent)]/35'
                                   : isDark
                                     ? 'bg-purple-950/60 text-purple-300 border-purple-800/60'
                                     : 'bg-purple-50 text-purple-700 border-purple-200'
@@ -1257,8 +1257,8 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                                         ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60'
                                         : 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                       : isDark
-                                        ? 'bg-blue-950/60 text-blue-300 border-blue-700/60'
-                                        : 'bg-blue-50 text-[var(--accent-text)] border-blue-200'
+                                        ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent)]/35'
+                                        : 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent)]/35'
                                   }`}
                                 >
                                   {ind.source_tier}
@@ -1408,7 +1408,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                 <TrendingUp size={12} className="text-[var(--accent-text)]" />{' '}
                 {result.forecast.monthly_sip_lkr > 0 ? 'Expected Return (XIRR)' : 'Expected Return (CAGR)'}
               </div>
-              <div className={`text-lg font-mono font-bold mt-1 ${isDark ? 'text-blue-400' : 'text-[var(--accent-text)]'}`}>
+              <div className={`text-lg font-mono font-bold mt-1 ${'text-[var(--accent-text)]'}`}>
                 {result.forecast.monthly_sip_lkr > 0 && result.forecast.xirr_p50_pct !== undefined
                   ? `${result.forecast.xirr_p50_pct}% / yr`
                   : `${result.forecast.terminal_cagr_pct.p50}% / yr`}
@@ -1476,7 +1476,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                 </div>
                 <div className={`p-3 ${isDark ? 'bg-slate-900' : 'bg-white'}`}>
                   <div className={`text-[10px] font-bold uppercase ${mutedCls}`}>Total Required</div>
-                  <div className={`text-sm font-mono font-bold mt-0.5 ${isDark ? 'text-blue-400' : 'text-[var(--accent-text)]'}`}>
+                  <div className={`text-sm font-mono font-bold mt-0.5 ${'text-[var(--accent-text)]'}`}>
                     {fmtLkr2(result.execution_plan.total_cash_required_lkr)}
                   </div>
                 </div>
@@ -1590,8 +1590,8 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                                 <span
                                   className={`px-1.5 py-0.5 text-[10px] font-bold border rounded ${
                                     isDark
-                                      ? 'bg-blue-950/60 text-blue-300 border-blue-800/60'
-                                      : 'bg-blue-50 text-[var(--accent-text)] border-blue-200'
+                                      ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent)]/35'
+                                      : 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent)]/35'
                                   }`}
                                 >
                                   {sec.actual_weight_pct.toFixed(1)}% of Budget
@@ -1604,7 +1604,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                                 </span>
                                 <span>Shares: {fmtLkr2(sec.sector_share_cost_lkr)}</span>
                                 <span>Fees: {fmtLkr2(sec.sector_fees_lkr)}</span>
-                                <span className={`font-bold ${isDark ? 'text-blue-400' : 'text-[var(--accent-text)]'}`}>
+                                <span className={`font-bold ${'text-[var(--accent-text)]'}`}>
                                   Subtotal: {fmtLkr2(sec.sector_total_cash_lkr)}
                                 </span>
                               </div>
@@ -1614,13 +1614,13 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                         {sec.stocks.map((st) => {
                           const alloc = allocBySym.get(st.symbol);
                           return (
-                            <tr key={st.symbol} className={isDark ? 'hover:bg-slate-800/40' : 'hover:bg-blue-50/30'}>
+                            <tr key={st.symbol} className={'hover:bg-[var(--bg-inset)]'}>
                               <td className="px-3 py-2">
                                 <button
                                   type="button"
                                   onClick={() => onSelectSymbol(st.symbol)}
                                   className={`inline-flex items-center gap-1 font-bold hover:underline ${
-                                    isDark ? 'text-blue-400' : 'text-[var(--accent-text)]'
+                                    'text-[var(--accent-text)]'
                                   }`}
                                 >
                                   {st.symbol}
@@ -1633,8 +1633,8 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                                 <span
                                   className={`inline-block px-2 py-0.5 rounded font-bold ${
                                     isDark
-                                      ? 'bg-blue-950/70 text-blue-300 border border-blue-800/60'
-                                      : 'bg-blue-50 text-[var(--accent-text)] border border-blue-200'
+                                      ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] border border-[var(--accent)]/35'
+                                      : 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent)]/35'
                                   }`}
                                 >
                                   {st.exact_shares.toLocaleString()}
@@ -1644,7 +1644,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                               <td className={`px-3 py-2 text-right ${isDark ? 'text-amber-400' : 'text-amber-700'}`}>
                                 {fmtLkr2(st.est_fees_lkr)}
                               </td>
-                              <td className={`px-3 py-2 text-right font-bold ${isDark ? 'text-blue-400' : 'text-[var(--accent-text)]'}`}>
+                              <td className={`px-3 py-2 text-right font-bold ${'text-[var(--accent-text)]'}`}>
                                 {fmtLkr2(st.total_cash_lkr)}
                               </td>
                               <td className="px-3 py-2" title={st.macro_drivers || ''}>
@@ -1680,7 +1680,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                 <div className="flex flex-wrap items-center gap-4">
                   <span>Shares: {fmtLkr2(result.execution_plan.gross_share_cost_lkr)}</span>
                   <span className="text-amber-300">+ Fees: {fmtLkr2(result.execution_plan.estimated_fees_lkr)}</span>
-                  <span className="font-bold text-blue-300">
+                  <span className="font-bold text-[var(--accent-text)]">
                     = Total Cost: {fmtLkr2(result.execution_plan.total_cash_required_lkr)}
                   </span>
                   <span className="text-emerald-300">
@@ -1755,7 +1755,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                   </div>
                   <div className={`p-2.5 ${isDark ? 'bg-slate-900' : 'bg-white'}`}>
                     <div className={`text-[10px] font-bold uppercase ${mutedCls}`}>Net Exit Value (P50)</div>
-                    <div className={`text-xs font-mono font-bold mt-0.5 ${isDark ? 'text-blue-400' : 'text-[var(--accent-text)]'}`}>
+                    <div className={`text-xs font-mono font-bold mt-0.5 ${'text-[var(--accent-text)]'}`}>
                       {fmtLkr(result.forecast.net_exit_p50_lkr)}
                     </div>
                   </div>
@@ -1816,7 +1816,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                         />
                         <Legend />
                         <Area type="monotone" dataKey="p90_lkr" name="Best Case (Bull)" stroke="#10B981" fill="#10B981" fillOpacity={0.18} />
-                        <Area type="monotone" dataKey="p50_lkr" name="Expected (Base)" stroke="#3B82F6" fill="#3B82F6" fillOpacity={0.25} />
+                        <Area type="monotone" dataKey="p50_lkr" name="Expected (Base)" stroke="var(--accent)" fill="var(--accent)" fillOpacity={0.25} />
                         <Area type="monotone" dataKey="p10_lkr" name="Worst Case (Bear)" stroke="#EF4444" fill="#EF4444" fillOpacity={0.18} />
                       </AreaChart>
                     </ResponsiveContainer>
@@ -1845,7 +1845,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                           <td className="px-3 py-2 font-bold">{pt.year === 0 ? 'Start' : `Year ${pt.year}`}</td>
                           <td className="px-3 py-2 text-right">{fmtLkr(pt.contributed_lkr)}</td>
                           <td className={`px-3 py-2 text-right ${isDark ? 'text-red-400' : 'text-red-700'}`}>{fmtLkr(pt.p10_lkr)}</td>
-                          <td className={`px-3 py-2 text-right font-bold ${isDark ? 'text-blue-400' : 'text-[var(--accent-text)]'}`}>{fmtLkr(pt.p50_lkr)}</td>
+                          <td className={`px-3 py-2 text-right font-bold ${'text-[var(--accent-text)]'}`}>{fmtLkr(pt.p50_lkr)}</td>
                           <td className={`px-3 py-2 text-right ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>{fmtLkr(pt.p90_lkr)}</td>
                         </tr>
                       ))}
@@ -1886,8 +1886,8 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                       </thead>
                       <tbody className={`divide-y ${isDark ? 'divide-slate-800' : 'divide-slate-100'}`}>
                         {result.forecast.stock_forecasts.map((sf) => (
-                          <tr key={sf.symbol} className={isDark ? 'hover:bg-slate-800/40' : 'hover:bg-blue-50/30'}>
-                            <td className={`px-3 py-2 font-bold ${isDark ? 'text-blue-400' : 'text-[var(--accent-text)]'}`}>
+                          <tr key={sf.symbol} className={'hover:bg-[var(--bg-inset)]'}>
+                            <td className={`px-3 py-2 font-bold ${'text-[var(--accent-text)]'}`}>
                               <button type="button" onClick={() => onSelectSymbol(sf.symbol)} className="hover:underline">
                                 {sf.symbol}
                               </button>
@@ -1896,7 +1896,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                             <td className={`px-3 py-2 text-right ${isDark ? 'text-red-400' : 'text-red-700'}`}>
                               {sf.p10_price.toFixed(2)}
                             </td>
-                            <td className={`px-3 py-2 text-right font-bold ${isDark ? 'text-blue-400' : 'text-[var(--accent-text)]'}`}>
+                            <td className={`px-3 py-2 text-right font-bold ${'text-[var(--accent-text)]'}`}>
                               {sf.p50_price.toFixed(2)}
                             </td>
                             <td className={`px-3 py-2 text-right ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
