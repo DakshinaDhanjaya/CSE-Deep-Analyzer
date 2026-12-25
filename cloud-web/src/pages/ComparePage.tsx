@@ -32,7 +32,7 @@ export default function ComparePage() {
   const [editTitle, setEditTitle] = useState('');
 
   const selectedSymbols = useMemo(() => {
-    const raw = searchParams.get('s') || '';
+    const raw = searchParams.get('symbols') || searchParams.get('s') || '';
     return Array.from(new Set(raw.split(',').map((x) => x.trim().toUpperCase()).filter(Boolean))).slice(0, 4);
   }, [searchParams]);
 

@@ -2,7 +2,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeftRight, Bookmark, GitCompare, ShieldCheck } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { QuantLongitudinalCard } from '../components/QuantInsights.tsx';
+import { DualConvictionBadges, QuantLongitudinalCard } from '../components/QuantInsights.tsx';
+import {
+  extractQuantInsights,
+  extractScoreDrivers,
+  fmtDecPct,
+  fmtMult,
+  fmtPct,
+  fmtScore,
+} from '../lib/quantInsights.ts';
 import TradingViewChart from '../components/TradingViewChart.tsx';
 import type {
   AnnouncementRow,
@@ -106,6 +114,44 @@ export default function CompanyDetailPage() {
   const finSector = isFinancialSector(company?.sector);
   const curPrice = ratio?.latest_price ?? signal?.close ?? null;
   const playbooks = Array.isArray(score?.playbooks_json) ? score.playbooks_json : [];
+  const quant = useMemo(() => extractQuantInsights(score as any), [score]);
+  const mergedDrivers = useMemo(() => extractScoreDrivers(score as any), [score]);
+  const latestScan = scans[0] || null;
+  const scoreMetrics = useMemo(() => {
+    const raw = score?.drivers_json as unknown;
+    if (!raw) return {} as Record<string, number | string | null>;
+    const obj = typeof raw === 'string'
+      ? (() => {
+          try {
+            return JSON.parse(raw) as Record<string, any>;
+          } catch {
+            return {};
+          }
+        })()
+      : (raw as Record<string, any>);
+    return (obj?.metrics && typeof obj.metrics === 'object' ? obj.metrics : {}) as Record<string, number | string | null>;
+  }, [score]);
+  const numMetric = (k: string): number | null => {
+    const v = scoreMetrics[k];
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  const stopClamped = useMemo(() => {
+    const txt = `${score?.action_reason || ''} ${(score?.flags_json || []).join(' ')}`.toLowerCase();
+    return txt.includes('clamp') || txt.includes('-15%');
+  }, [score]);
+  const verifiedReportsCount = useMemo(
+    () => reports.filter((r) => r.status === 'valid' || r.status === 'verified' || r.verification_method === 'manual' || r.verification_method === 'ai_verified').length || reports.length,
+    [reports],
+  );
+  const avgTurnover60d = useMemo(() => {
+    const slice = prices.slice(-60).map((p) => p.turnover).filter((v): v is number => v !== null && Number.isFinite(v));
+    if (!slice.length) return null;
+    const sorted = [...slice].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+  }, [prices]);
 
   const handleAddWatchlist = async () => {
     if (!user || !supabase) {
@@ -232,6 +278,7 @@ export default function CompanyDetailPage() {
                     {score.smart_money_signal}
                   </span>
                 )}
+                {score && <DualConvictionBadges row={score as any} />}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {playbooks.length > 0 ? playbooks.map((pb) => (
@@ -278,23 +325,29 @@ export default function CompanyDetailPage() {
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <div className="glass-sub p-3 space-y-1.5">
-                  <div className="font-semibold text-emerald-300">Positive Drivers</div>
-                  {(score?.drivers_json?.positive_drivers || []).map((d, i) => (
-                    <div key={i} className="text-slate-200">• {d.label}: <span className="text-emerald-300">{d.detail}</span></div>
+                  <div className="font-semibold text-emerald-700 dark:text-emerald-300">Positive Drivers ({mergedDrivers.positive.length})</div>
+                  {mergedDrivers.positive.map((d, i) => (
+                    <div key={`${d.label}-${i}`} className="text-[var(--text-primary)] leading-snug">
+                      • <span className={d.synthesized ? 'text-emerald-700 dark:text-emerald-300 font-medium' : ''}>{d.label}</span>
+                      {d.detail && <span className="text-emerald-700/90 dark:text-emerald-300/90">: {d.detail}</span>}
+                    </div>
                   ))}
-                  {!(score?.drivers_json?.positive_drivers || []).length && <div className="text-slate-400">None recorded</div>}
+                  {mergedDrivers.positive.length === 0 && <div className="text-[var(--text-muted)]">None recorded</div>}
                 </div>
                 <div className="glass-sub p-3 space-y-1.5">
-                  <div className="font-semibold text-rose-300">Risks / Negative Drivers</div>
-                  {(score?.drivers_json?.negative_drivers || []).map((d, i) => (
-                    <div key={i} className="text-slate-200">• {d.label}: <span className="text-rose-300">{d.detail}</span></div>
+                  <div className="font-semibold text-rose-700 dark:text-rose-300">Risks / Negative Drivers ({mergedDrivers.negative.length})</div>
+                  {mergedDrivers.negative.map((d, i) => (
+                    <div key={`${d.label}-${i}`} className="text-[var(--text-primary)] leading-snug">
+                      • <span className={d.synthesized ? 'text-rose-700 dark:text-rose-300 font-medium' : ''}>{d.label}</span>
+                      {d.detail && <span className="text-rose-700/90 dark:text-rose-300/90">: {d.detail}</span>}
+                    </div>
                   ))}
-                  {!(score?.drivers_json?.negative_drivers || []).length && <div className="text-slate-400">None recorded</div>}
+                  {mergedDrivers.negative.length === 0 && <div className="text-[var(--text-muted)]">None recorded</div>}
                 </div>
               </div>
             </div>
 
-            <div className="glass-card p-4 space-y-2.5 text-xs font-mono">
+            <div className="glass-card p-4 space-y-2 text-xs font-mono">
               <h2 className="text-sm font-sans font-bold text-white">Safety &amp; Macro Context</h2>
               <div className="flex justify-between"><span className="text-slate-400">Safety Tier</span><span className={`px-2 py-0.5 rounded border text-[10px] font-sans ${safetyBadgeClass(score?.safety_tier)}`}>{score?.safety_tier || '—'}</span></div>
               <div className="flex justify-between"><span className="text-slate-400">Confidence</span><span>{score?.confidence || '—'}</span></div>
@@ -302,9 +355,35 @@ export default function CompanyDetailPage() {
               <div className="flex justify-between"><span className="text-slate-400">Report Period</span><span>{score?.report_period_used || '—'}</span></div>
               <div className="flex justify-between"><span className="text-slate-400">Market Cap</span><span>{fmtCompactLkr(ratio?.market_cap ?? company.market_cap)}</span></div>
               <div className="flex justify-between"><span className="text-slate-400">Macro Stance</span><span>{score?.macro_stance || '—'}</span></div>
+              {score?.base_composite != null && score?.composite != null && (
+                <div className="flex justify-between"><span className="text-slate-400">Base → Final</span><span>{fmtNum(score.base_composite, 1)} → {fmtNum(score.composite, 1)} ({fmtSigned(score.macro_impact_score, 1)})</span></div>
+              )}
+              {quant.tbillRfUsed !== null && (
+                <div className="flex justify-between"><span className="text-slate-400">CBSL Rf</span><span>{fmtDecPct(quant.tbillRfUsed, 2)}</span></div>
+              )}
+              {quant.costOfEquity !== null && (
+                <div className="flex justify-between"><span className="text-slate-400">Cost of Equity (Ke)</span><span>{fmtDecPct(quant.costOfEquity, 1)}</span></div>
+              )}
+              {quant.bankJustifiedPb !== null && (
+                <div className="flex justify-between"><span className="text-slate-400">Bank Just. P/B</span><span>{fmtMult(quant.bankJustifiedPb, 2)}</span></div>
+              )}
+              {quant.eySpreadVsTbill !== null && (
+                <div className="flex justify-between"><span className="text-slate-400">EY Spread vs T-Bill</span><span className={quant.eySpreadVsTbill >= 0 ? 'text-emerald-400' : 'text-rose-400'}>{fmtDecPct(quant.eySpreadVsTbill, 1, true)}</span></div>
+              )}
               {score?.macro_drivers && <div className="text-[11px] font-sans text-slate-300 pt-2 border-t border-white/10">{score.macro_drivers}</div>}
+              {latestScan && (
+                <div className="pt-2 border-t border-white/10 space-y-1 font-sans">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="uppercase tracking-wider text-slate-400 font-semibold">Qualitative Scan</span>
+                    <span className={`px-1.5 py-0.5 rounded border uppercase font-semibold ${qualRiskBadgeClass(latestScan.overall_risk_level)}`}>{latestScan.overall_risk_level}</span>
+                  </div>
+                  {latestScan.summary_short && <div className="text-[11px] text-[var(--text-secondary)] leading-snug">{latestScan.summary_short}</div>}
+                </div>
+              )}
             </div>
           </div>
+
+          {score && <QuantLongitudinalCard row={score as any} cardClass="glass-card" />}
         </div>
       )}
 
@@ -314,7 +393,13 @@ export default function CompanyDetailPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-bold text-white">Trader Radar &amp; Signal Snapshot</h2>
+                {score?.market_stage && <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-semibold text-slate-200">{score.market_stage}</span>}
                 {score?.tech_signal && <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${techBadgeClass(score.tech_signal)}`}>{score.tech_signal}</span>}
+                {score?.smart_money_signal && (
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${score.smart_money_signal === 'Accumulation' ? 'bg-emerald-500/20 text-emerald-300' : score.smart_money_signal === 'Distribution' ? 'bg-rose-500/20 text-rose-300' : 'bg-white/10 text-slate-300'}`}>
+                    {score.smart_money_signal}
+                  </span>
+                )}
               </div>
               <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
                 {signal?.signal_golden_cross && <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300">Golden Cross</span>}
@@ -322,6 +407,12 @@ export default function CompanyDetailPage() {
                 {signal?.signal_rsi_oversold && <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">RSI Oversold</span>}
                 {signal?.signal_rsi_overbought && <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300">RSI Overbought</span>}
                 {signal?.signal_volume_spike && <span className="px-2 py-0.5 accent-chip">Volume Spike</span>}
+                {quant.zeroVolRatio60d !== null && quant.zeroVolRatio60d > 0.35 && (
+                  <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300">Thin Trading</span>
+                )}
+                {stopClamped && (
+                  <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300">Stop Clamped at -15%</span>
+                )}
               </div>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5 text-xs font-mono">
@@ -331,6 +422,31 @@ export default function CompanyDetailPage() {
               <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">RSI (14)</div><div className="text-lg font-bold text-white">{fmtNum(signal?.rsi_14, 1)}</div></div>
               <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">MACD / Sig / Hist</div><div className="font-bold text-white">{fmtNum(signal?.macd, 2)} / {fmtNum(signal?.macd_signal, 2)}</div><div className="text-[10px] text-slate-400">Hist: {fmtSigned(signal?.macd_hist, 2)}</div></div>
               <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">ATR / OBV</div><div className="font-bold text-white">{fmtNum(signal?.atr_14, 2)}</div><div className="text-[10px] text-slate-400 truncate">OBV: {signal?.obv != null ? Math.round(signal.obv).toLocaleString() : '—'}</div></div>
+              {(quant.riskAdjustedRs !== null || quant.cmf10d !== null || quant.maxDrawdown252d !== null || quant.ivolAnnualized !== null || quant.zeroVolRatio60d !== null || avgTurnover60d !== null || quant.amihudIlliq60d !== null) && (
+                <>
+                  {quant.riskAdjustedRs !== null && (
+                    <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">Risk-Adj RS</div><div className="font-bold text-white">{fmtNum(quant.riskAdjustedRs, 2)}</div></div>
+                  )}
+                  {quant.cmf10d !== null && (
+                    <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">CMF-10D</div><div className={`font-bold ${quant.cmf10d >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{fmtSigned(quant.cmf10d, 2)}</div></div>
+                  )}
+                  {quant.maxDrawdown252d !== null && (
+                    <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">252D Max DD</div><div className={`font-bold ${quant.maxDrawdown252d >= 50 ? 'text-rose-400' : 'text-white'}`}>{fmtPct(quant.maxDrawdown252d, 1)}</div></div>
+                  )}
+                  {quant.ivolAnnualized !== null && (
+                    <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">Ann. IVOL</div><div className="font-bold text-white">{fmtDecPct(quant.ivolAnnualized, 1)}</div></div>
+                  )}
+                  {quant.zeroVolRatio60d !== null && (
+                    <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">60D Zero-Vol</div><div className={`font-bold ${quant.zeroVolRatio60d > 0.35 ? 'text-rose-400' : 'text-white'}`}>{fmtDecPct(quant.zeroVolRatio60d, 1)}</div></div>
+                  )}
+                  {avgTurnover60d !== null && (
+                    <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">60D Med TOV</div><div className="font-bold text-white">{fmtCompactLkr(avgTurnover60d)}</div></div>
+                  )}
+                  {quant.amihudIlliq60d !== null && (
+                    <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">Amihud (60D)</div><div className="font-bold text-white">{quant.amihudIlliq60d.toFixed(4)}</div></div>
+                  )}
+                </>
+              )}
             </div>
 
             {signal && (
@@ -404,6 +520,33 @@ export default function CompanyDetailPage() {
             </div>
           </div>
 
+          {(quant.timelineTier || verifiedReportsCount > 0 || quant.profitableYearsRatio !== null || quant.ccr5yCum !== null) && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-mono">
+              {quant.timelineTier && (
+                <div className="glass-sub p-2.5">
+                  <div className="text-[10px] text-slate-400">Timeline Tier</div>
+                  <div className="font-bold text-white">{quant.timelineTier}</div>
+                </div>
+              )}
+              <div className="glass-sub p-2.5">
+                <div className="text-[10px] text-slate-400">Verified Reports</div>
+                <div className="font-bold text-white">{verifiedReportsCount}</div>
+              </div>
+              {quant.profitableYearsRatio !== null && (
+                <div className="glass-sub p-2.5">
+                  <div className="text-[10px] text-slate-400">Profitable Years</div>
+                  <div className="font-bold text-emerald-400">{fmtDecPct(quant.profitableYearsRatio, 0)}</div>
+                </div>
+              )}
+              {quant.ccr5yCum !== null && (
+                <div className="glass-sub p-2.5">
+                  <div className="text-[10px] text-slate-400">5Y Cash Conv (CCR)</div>
+                  <div className={`font-bold ${quant.ccr5yCum < 0.6 ? 'text-rose-400' : 'text-emerald-400'}`}>{fmtMult(quant.ccr5yCum, 2)}</div>
+                </div>
+              )}
+            </div>
+          )}
+
           {filteredReports.length === 0 ? (
             <div className="text-sm text-slate-400 py-8 text-center">No {basis} {periodFilter.toLowerCase()} reports available for {company.symbol}.</div>
           ) : (
@@ -428,36 +571,47 @@ export default function CompanyDetailPage() {
                 <table className="w-full text-[11px] font-mono">
                   <thead>
                     <tr className="text-slate-400 border-b border-white/10 text-right">
-                      <th className="py-2 pr-3 text-left">Period</th>
+                      <th className="py-2 pr-3 text-left">Period ({basis})</th>
                       <th className="py-2 pr-3">{finSector ? 'NII / Rev' : 'Revenue'}</th>
+                      {!finSector && <><th className="py-2 pr-3">Gross Profit</th><th className="py-2 pr-3">EBIT</th></>}
                       {finSector && <><th className="py-2 pr-3">NPL%</th><th className="py-2 pr-3">CAR%</th></>}
                       <th className="py-2 pr-3">Net Profit</th>
                       <th className="py-2 pr-3">EPS</th>
                       <th className="py-2 pr-3">Assets</th>
                       <th className="py-2 pr-3">Equity</th>
                       <th className="py-2 pr-3">Total Debt</th>
+                      <th className="py-2 pr-3">Cash</th>
                       <th className="py-2 pr-3">OCF</th>
                       <th className="py-2 pr-3">FCF</th>
                       <th className="py-2 pr-3">CapEx</th>
                       <th className="py-2 pr-3">Div Paid</th>
+                      <th className="py-2 pr-3">DPS</th>
+                      <th className="py-2 pr-3">Shares (Mn)</th>
                       <th className="py-2 text-left">Trust</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredReports.map((r) => (
                       <tr key={r.id} className="border-b border-white/5 hover:bg-white/5 text-right">
-                        <td className="py-2 pr-3 text-left text-white whitespace-nowrap">{r.fiscal_year} {r.period}</td>
+                        <td className="py-2 pr-3 text-left text-white whitespace-nowrap">
+                          <div>{r.fiscal_year} {r.period}</div>
+                          {r.period_end_date && <div className="text-[9px] text-slate-400">{r.period_end_date}</div>}
+                        </td>
                         <td className="py-2 pr-3">{fmtUnitValue(finSector ? r.net_interest_income ?? r.revenue : r.revenue, unit)}</td>
+                        {!finSector && <><td className="py-2 pr-3">{fmtUnitValue(r.gross_profit, unit)}</td><td className="py-2 pr-3">{fmtUnitValue(r.ebit, unit)}</td></>}
                         {finSector && <><td className="py-2 pr-3">{fmtNum(r.npl_ratio, 1)}</td><td className="py-2 pr-3">{fmtNum(r.capital_adequacy_ratio, 1)}</td></>}
                         <td className="py-2 pr-3">{fmtUnitValue(r.net_profit, unit)}</td>
                         <td className="py-2 pr-3">{fmtNum(r.eps)}</td>
                         <td className="py-2 pr-3">{fmtUnitValue(r.total_assets, unit)}</td>
                         <td className="py-2 pr-3">{fmtUnitValue(r.total_equity, unit)}</td>
                         <td className="py-2 pr-3">{fmtUnitValue(r.total_debt, unit)}</td>
+                        <td className="py-2 pr-3">{fmtUnitValue(r.cash_at_end, unit)}</td>
                         <td className="py-2 pr-3">{fmtUnitValue(r.operating_cash_flow, unit)}</td>
                         <td className="py-2 pr-3">{fmtUnitValue(r.free_cash_flow, unit)}</td>
                         <td className="py-2 pr-3">{fmtUnitValue(r.capex, unit)}</td>
                         <td className="py-2 pr-3">{fmtUnitValue(r.dividends_paid, unit)}</td>
+                        <td className="py-2 pr-3">{fmtNum(r.dividends_per_share, 2)}</td>
+                        <td className="py-2 pr-3">{r.shares_outstanding != null ? fmtNum(r.shares_outstanding / 1e6, 1) : '—'}</td>
                         <td className="py-2 text-left whitespace-nowrap">
                           <span title={`units_source=${r.units_source} | profile=${r.profile_used || '—'}`} className={`px-1.5 py-0.5 rounded border text-[9px] ${verificationBadgeInfo(r.verification_method).cls}`}>
                             {r.verification_method}
@@ -477,39 +631,93 @@ export default function CompanyDetailPage() {
 
       {tab === 'ratios' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="glass-card p-4 space-y-2 text-xs font-mono">
-            <h2 className="text-sm font-sans font-bold text-white mb-2">Key Ratios &amp; Missing Explanations</h2>
-            {[
-              ['P/E (TTM)', fmtNum(ratio?.pe_ttm, 1), ratio?.pe_reason],
-              ['P/B', fmtNum(ratio?.pb, 2), ratio?.pb_reason],
-              ['ROE %', fmtNum(ratio?.roe, 1), ratio?.roe_reason],
-              ['ROA % (TV)', fmtNum(merged?.return_on_assets, 1), null],
-              ['EPS TTM (TV)', fmtNum(merged?.earnings_per_share_basic_ttm, 2), null],
-              ['Net Margin %', finSector ? 'N/A — Financial' : fmtNum(ratio?.net_margin, 1), ratio?.net_margin_reason],
-              ['Debt / Equity', finSector ? 'N/A — Financial' : fmtNum(ratio?.debt_to_equity, 2), ratio?.de_reason],
-              ['Dividend Yield %', fmtNum(ratio?.div_yield, 1), ratio?.div_yield_reason],
-              ['Beta', fmtNum(ratio?.beta ?? merged?.beta, 2), null],
-              ['52W High / Low', `${fmtNum(ratio?.week_52_high ?? merged?.week_52_high)} / ${fmtNum(ratio?.week_52_low ?? merged?.week_52_low)}`, null],
-            ].map(([k, v, reason]) => {
-              const displayVal = v === null || v === undefined || String(v).trim() === '' ? '—' : String(v);
-              const isMuted = displayVal === '—';
-              return (
-                <div key={k as string} className="flex justify-between items-start py-1.5 border-b border-[var(--border-subtle)] last:border-b-0 gap-3">
-                  <span className="text-[var(--text-secondary)]">{k as string}</span>
-                  <div className="text-right">
-                    <div className={isMuted ? 'text-[var(--text-muted)]' : 'text-[var(--text-primary)] font-mono-num'}>{displayVal}</div>
-                    {reason && (
-                      <div className="text-[10px] font-sans text-amber-700 dark:text-amber-300/90">
-                        {humanizeSnakeCase(reason as string)}
+          <div className="glass-card p-4 space-y-4 text-xs font-mono">
+            <h2 className="text-sm font-sans font-bold text-white">Key Ratios &amp; Institutional Metrics</h2>
+            {([
+              [
+                'Valuation',
+                [
+                  ['P/E (TTM)', fmtNum(ratio?.pe_ttm, 1), ratio?.pe_reason],
+                  ['P/B', fmtNum(ratio?.pb, 2), ratio?.pb_reason],
+                  ...(numMetric('parent_pb') !== null ? [['Parent P/B', fmtMult(numMetric('parent_pb'), 2), null]] : []),
+                  ...(quant.bankJustifiedPb !== null ? [['Bank Justified P/B', fmtMult(quant.bankJustifiedPb, 2), null]] : []),
+                  ...(quant.eySpreadVsTbill !== null ? [['EY Spread vs T-Bill', fmtDecPct(quant.eySpreadVsTbill, 1, true), null]] : []),
+                  ...(numMetric('ev_ebit') !== null ? [['EV / EBIT', fmtMult(numMetric('ev_ebit'), 1), null]] : []),
+                  ...(numMetric('fcf_yield') !== null ? [['FCF Yield %', fmtPct(numMetric('fcf_yield'), 1), null]] : []),
+                  ['Beta', fmtNum(ratio?.beta ?? merged?.beta, 2), null],
+                  ['52W High / Low', `${fmtNum(ratio?.week_52_high ?? merged?.week_52_high)} / ${fmtNum(ratio?.week_52_low ?? merged?.week_52_low)}`, null],
+                ],
+              ],
+              [
+                'Profitability & Capital Efficiency',
+                [
+                  ['ROE %', fmtNum(ratio?.roe, 1), ratio?.roe_reason],
+                  ...(quant.roe5yMedian !== null ? [['5Y Median ROE', fmtPct(quant.roe5yMedian, 1), null]] : []),
+                  ['ROA % (TV)', fmtNum(merged?.return_on_assets, 1), null],
+                  ...(numMetric('roic') !== null ? [['ROIC %', fmtPct(numMetric('roic'), 1), null]] : []),
+                  ...(quant.roic5yMedian !== null ? [['5Y Median ROIC', fmtPct(quant.roic5yMedian, 1), null]] : []),
+                  ...(numMetric('roce') !== null ? [['ROCE %', fmtPct(numMetric('roce'), 1), null]] : []),
+                  ...(quant.gpToAssets !== null ? [['GP / Assets (Novy-Marx)', quant.gpToAssets.toFixed(2), null]] : []),
+                  ...(quant.roiic5y !== null ? [['5Y ROIIC', fmtDecPct(quant.roiic5y, 1, true), null]] : []),
+                  ['Net Margin %', finSector ? 'N/A — Financial' : fmtNum(ratio?.net_margin, 1), ratio?.net_margin_reason],
+                  ['EPS TTM (TV)', fmtNum(merged?.earnings_per_share_basic_ttm, 2), null],
+                ],
+              ],
+              [
+                'Multi-Year Growth & Stability',
+                [
+                  ...(quant.revCagr5y !== null ? [['5Y Rev CAGR', fmtDecPct(quant.revCagr5y, 1, true), null]] : []),
+                  ...(quant.realRevCagr5y !== null ? [['Real 5Y Rev CAGR', fmtDecPct(quant.realRevCagr5y, 1, true), null]] : []),
+                  ...(quant.epsCagr5y !== null ? [['5Y EPS CAGR', fmtDecPct(quant.epsCagr5y, 1, true), null]] : []),
+                  ...(quant.bvpsCagr5y !== null ? [['5Y BVPS CAGR', fmtDecPct(quant.bvpsCagr5y, 1, true), null]] : []),
+                  ...(quant.qRevYoyPct !== null ? [['Q-YoY Rev %', fmtPct(quant.qRevYoyPct, 1, true), null]] : []),
+                  ...(quant.qNpYoyPct !== null ? [['Q-YoY NP %', fmtPct(quant.qNpYoyPct, 1, true), null]] : []),
+                  ...(quant.earningsStability !== null ? [['Earnings Stability', `${fmtScore(quant.earningsStability, 0)}/100`, null]] : []),
+                  ...(quant.crisisSurvival !== null ? [['Crisis Survival (2020–23)', `${fmtScore(quant.crisisSurvival, 0)}/100`, null]] : []),
+                ],
+              ],
+              [
+                'Solvency & Forensic Quality',
+                [
+                  ['Debt / Equity', finSector ? 'N/A — Financial' : fmtNum(ratio?.debt_to_equity, 2), ratio?.de_reason],
+                  ...(numMetric('interest_coverage') !== null ? [['Interest Coverage', fmtMult(numMetric('interest_coverage'), 1), null]] : []),
+                  ...(numMetric('altman_z2') !== null ? [["Altman Z''", fmtNum(numMetric('altman_z2'), 2), null]] : []),
+                  ...(numMetric('piotroski_f') !== null ? [['Piotroski F-Score', `${fmtScore(numMetric('piotroski_f'), 0)}/9`, null]] : []),
+                  ...(quant.beneishM5 !== null ? [['Beneish M5', quant.beneishM5.toFixed(2), quant.beneishFlag ? 'flagged' : null]] : []),
+                  ...(quant.ccr5yCum !== null ? [['5Y Cash Conv (CCR)', fmtMult(quant.ccr5yCum, 2), null]] : []),
+                ],
+              ],
+              [
+                'Dividends',
+                [
+                  ['Dividend Yield %', fmtNum(ratio?.div_yield, 1), ratio?.div_yield_reason],
+                  ...(quant.dividendYearsPaid5y ? [['Div Streak (5Y)', quant.dividendYearsPaid5y, null]] : []),
+                  ...(quant.dividendAristocrat ? [['Dividend Aristocrat', 'YES', null]] : []),
+                ],
+              ],
+            ] as Array<[string, Array<[string, string | null | undefined, string | null | undefined]>]>).map(([section, rows]) => (
+              <div key={section} className="space-y-1">
+                <div className="text-[10px] font-sans font-bold uppercase tracking-wider text-slate-400 pt-1">{section}</div>
+                {rows.map(([k, v, reason]) => {
+                  const displayVal = v === null || v === undefined || String(v).trim() === '' ? '—' : String(v);
+                  const isMuted = displayVal === '—';
+                  return (
+                    <div key={k} className="flex justify-between items-start py-1.5 border-b border-[var(--border-subtle)] last:border-b-0 gap-3">
+                      <span className="text-[var(--text-secondary)]">{k}</span>
+                      <div className="text-right">
+                        <div className={isMuted ? 'text-[var(--text-muted)]' : 'text-[var(--text-primary)] font-mono-num'}>{displayVal}</div>
+                        {reason && (
+                          <div className="text-[10px] font-sans text-amber-700 dark:text-amber-300/90">
+                            {humanizeSnakeCase(reason)}
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
           </div>
-
-          {score && <QuantLongitudinalCard row={score as any} cardClass="glass-card" />}
 
           <div className="glass-card p-4 space-y-3">
             <h2 className="text-sm font-bold text-[var(--text-primary)]">Qualitative Scans &amp; Announcements</h2>

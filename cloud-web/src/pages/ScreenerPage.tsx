@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  Check,
   ChevronDown,
   ChevronRight,
   Download,
@@ -1079,12 +1081,27 @@ export default function ScreenerPage() {
                     <td className="p-2.5 text-right" onClick={(e) => e.stopPropagation()}>
                       <button
                         type="button"
-                        onClick={() => toggleCompare(it.symbol)}
-                        className={`px-1.5 py-1 rounded-lg border text-[10px] inline-flex items-center gap-0.5 ${
-                          inTray ? 'bg-sky-500/25 border-sky-400 text-sky-200' : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                        aria-pressed={inTray}
+                        title={
+                          inTray
+                            ? `Remove ${it.symbol} from compare`
+                            : compareTray.length >= 4
+                            ? 'Compare tray full (max 4 stocks)'
+                            : `Add ${it.symbol} to compare`
+                        }
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          toggleCompare(it.symbol);
+                        }}
+                        className={`px-1.5 py-1 rounded-lg border text-[10px] font-mono font-semibold inline-flex items-center gap-0.5 transition-colors whitespace-nowrap ${
+                          inTray
+                            ? 'bg-sky-500/20 border-sky-500/60 text-sky-700 dark:text-sky-200'
+                            : 'bg-slate-500/10 border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-slate-500/20'
                         }`}
                       >
-                        {inTray ? <X size={10} /> : <Plus size={10} />}
+                        {inTray ? <Check size={10} /> : <Plus size={10} />}
+                        <span>CMP</span>
                       </button>
                     </td>
                   </tr>
@@ -1144,8 +1161,21 @@ export default function ScreenerPage() {
                             <Link to={`/company/${encodeURIComponent(it.symbol)}`} className="inline-flex items-center gap-1 px-2.5 py-1 btn-primary text-[10px] font-semibold uppercase whitespace-nowrap">
                               Full Report <ExternalLink size={10} />
                             </Link>
-                            <button type="button" onClick={() => toggleCompare(it.symbol)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-[10px] font-semibold uppercase whitespace-nowrap">
-                              <GitCompare size={10} /> Compare
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                toggleCompare(it.symbol);
+                              }}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[var(--radius-control)] border text-[10px] font-semibold uppercase whitespace-nowrap ${
+                                inTray
+                                  ? 'border-sky-500/60 bg-sky-500/20 text-sky-700 dark:text-sky-200'
+                                  : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                              }`}
+                            >
+                              {inTray ? <Check size={10} /> : <GitCompare size={10} />}
+                              {inTray ? 'In Compare' : 'Compare'}
                             </button>
                             <Link to={`/optimizer?symbols=${encodeURIComponent(it.symbol)}`} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[var(--radius-control)] border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-[10px] font-semibold uppercase whitespace-nowrap">
                               <PieChart size={10} /> Optimizer
@@ -1362,35 +1392,79 @@ export default function ScreenerPage() {
               <div><div className="text-slate-400 text-[9px]">RS</div>{it.rs_rating ?? '—'}</div>
               <div><div className="text-slate-400 text-[9px]">RSI</div>{fmtNum(it.tech?.rsi_14, 0)}</div>
             </div>
-            {it.action_status && (
-              <span className={`inline-block px-2 py-0.5 rounded border text-[9px] font-semibold ${actionBadgeClass(it.action_status)}`}>
-                {it.action_status}
-              </span>
-            )}
+            <div className="flex items-center justify-between gap-2">
+              {it.action_status ? (
+                <span className={`inline-block px-2 py-0.5 rounded border text-[9px] font-semibold ${actionBadgeClass(it.action_status)}`}>
+                  {it.action_status}
+                </span>
+              ) : <span />}
+              <button
+                type="button"
+                aria-pressed={compareTray.includes(it.symbol)}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  toggleCompare(it.symbol);
+                }}
+                className={`px-2 py-0.5 rounded-lg border text-[10px] font-mono font-semibold inline-flex items-center gap-1 whitespace-nowrap ${
+                  compareTray.includes(it.symbol)
+                    ? 'bg-sky-500/20 border-sky-500/60 text-sky-700 dark:text-sky-200'
+                    : 'bg-slate-500/10 border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {compareTray.includes(it.symbol) ? <Check size={10} /> : <Plus size={10} />}
+                CMP
+              </button>
+            </div>
           </div>
         ))}
       </div>
 
-      {compareTray.length > 0 && (
-        <div className="compare-tray-wrap fixed bottom-20 md:bottom-4 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-1.5rem)] glass-card px-4 py-2.5 flex flex-wrap items-center justify-center gap-3 shadow-2xl border-[var(--accent)]/40">
-          <div className="flex flex-wrap gap-1.5">
-            {compareTray.map((s) => (
-              <span key={s} className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 text-xs font-mono flex items-center gap-1">
-                {s}
-                <button type="button" onClick={() => toggleCompare(s)}><X size={11} /></button>
-              </span>
-            ))}
-          </div>
-          <button
-            type="button"
-            disabled={compareTray.length < 2}
-            onClick={() => navigate(`/compare?s=${encodeURIComponent(compareTray.join(','))}`)}
-            className="px-3 py-1.5 btn-primary font-semibold text-xs flex items-center gap-1 disabled:opacity-40 whitespace-nowrap"
-          >
-            <GitCompare size={13} /> Compare ({compareTray.length}/4)
-          </button>
-        </div>
-      )}
+      {compareTray.length > 0 &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="compare-tray-wrap fixed bottom-20 md:bottom-4 left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-1.5rem)] glass-card px-4 py-2.5 flex flex-wrap items-center justify-center gap-2.5 shadow-2xl border border-sky-500/40 bg-[var(--bg-surface)]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {compareTray.map((s) => (
+                <span
+                  key={s}
+                  className="px-2 py-0.5 rounded-full border border-sky-500/35 bg-sky-500/15 text-sky-800 dark:text-sky-200 text-xs font-mono font-semibold inline-flex items-center gap-1"
+                >
+                  {s}
+                  <button
+                    type="button"
+                    aria-label={`Remove ${s} from compare`}
+                    onClick={() => toggleCompare(s)}
+                    className="hover:text-rose-500"
+                  >
+                    <X size={11} />
+                  </button>
+                </span>
+              ))}
+              {compareTray.length === 1 && (
+                <span className="text-[10px] font-sans text-[var(--text-muted)] px-1">Pick 1 more</span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setCompareTray([])}
+                className="px-2.5 py-1.5 rounded-[var(--radius-control)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-slate-500/10 whitespace-nowrap"
+              >
+                Clear
+              </button>
+              <button
+                type="button"
+                disabled={compareTray.length < 2}
+                onClick={() => navigate(`/compare?symbols=${encodeURIComponent(compareTray.join(','))}`)}
+                className="px-3 py-1.5 btn-primary font-semibold text-xs flex items-center gap-1 disabled:opacity-40 whitespace-nowrap"
+              >
+                <GitCompare size={13} /> Compare ({compareTray.length})
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
