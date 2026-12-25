@@ -13,6 +13,7 @@ from ..extraction.qualitative_scanner import (
 router = APIRouter(prefix='/api/qualitative')
 
 _qual_lock = threading.Lock()
+_qual_stop_event = threading.Event()
 _qual_status: Dict[str, Any] = {
     'state': 'idle',
     'running': False,
@@ -24,6 +25,15 @@ _qual_status: Dict[str, Any] = {
     'last_error': None,
     'updated_at': None,
 }
+
+
+def stop_qualitative_batch() -> Dict[str, Any]:
+    _qual_stop_event.set()
+    with _qual_lock:
+        if _qual_status['running']:
+            _qual_status['state'] = 'stopping'
+            _qual_status['updated_at'] = _now_iso()
+        return dict(_qual_status)
 
 
 def _now_iso() -> str:
@@ -62,6 +72,11 @@ def _run_qual_top_worker(limit: int, force: bool) -> None:
             _qual_status['updated_at'] = _now_iso()
 
         for idx, sym in enumerate(tickers, 1):
+            if _qual_stop_event.is_set():
+                with _qual_lock:
+                    _qual_status['state'] = 'stopped'
+                    _qual_status['updated_at'] = _now_iso()
+                break
             with _qual_lock:
                 _qual_status['current_ticker'] = sym
                 _qual_status['updated_at'] = _now_iso()
@@ -82,16 +97,28 @@ def _run_qual_top_worker(limit: int, force: bool) -> None:
             _qual_status['errors'] += 1
             _qual_status['last_error'] = str(exc)[:180]
     finally:
+        was_stopped = _qual_stop_event.is_set()
         with _qual_lock:
             _qual_status['running'] = False
-            _qual_status['state'] = 'completed'
+            _qual_status['state'] = 'stopped' if was_stopped else 'completed'
             _qual_status['current_ticker'] = None
             _qual_status['updated_at'] = _now_iso()
+        if not was_stopped:
+            try:
+                from ..services.sync_scheduler import notify_data_updated
+                notify_data_updated('qual_scan_top25')
+            except Exception:
+                pass
 
 
 @router.get('/status')
 async def qualitative_status():
     return get_qualitative_batch_status()
+
+
+@router.post('/stop')
+async def qualitative_stop():
+    return {'ok': True, 'status': stop_qualitative_batch()}
 
 
 @router.post('/scan-top')
@@ -108,6 +135,7 @@ async def qualitative_scan_top(
     with _qual_lock:
         if _qual_status['running']:
             return {'started': False, 'status': dict(_qual_status)}
+        _qual_stop_event.clear()
         _qual_status.update(
             {
                 'state': 'running',

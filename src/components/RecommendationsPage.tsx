@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useState } from 'react';
-import { Activity, AlertTriangle, Award, ChevronDown, ChevronRight, Download, ExternalLink, Info, RefreshCw, Search, ShieldAlert, Sparkles } from 'lucide-react';
+import { Activity, AlertTriangle, Award, ChevronDown, ChevronRight, Database, Download, ExternalLink, Info, RefreshCw, Search, ShieldAlert, Sparkles } from 'lucide-react';
 import type { ScreenerRow } from '../types.js';
 import DisclaimerBanner from './DisclaimerBanner.js';
 import CompanySearchInput from './CompanySearchInput.js';
+import DataSyncHubModal from './DataSyncHubModal.js';
 import { DualConvictionBadges, QuantInsightsStrip } from './QuantInsights.js';
 import { getBadgeClass, useThemeTokens } from '../theme.js';
 import { actionTagClass, stageTagClass } from '../lib/utils.js';
@@ -72,6 +73,7 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
   >('ALL');
   const [expandedSymbol, setExpandedSymbol] = useState<string | null>(null);
   const [showDisclaimer, setShowDisclaimer] = useState(false);
+  const [syncHubOpen, setSyncHubOpen] = useState(false);
 
   const setTableViewMode = (mode: 'overview' | 'fundamentals' | 'trader') => {
     setScreenerTableMode(mode);
@@ -396,27 +398,19 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
               <span>Model Notes {showDisclaimer ? '▲' : '▼'}</span>
             </button>
             <button
-              onClick={async () => {
-                setScanningQual(true);
-                setError(null);
-                try {
-                  const res = await fetch('/api/qualitative/scan-top?limit=25', { method: 'POST' });
-                  const d = await res.json();
-                  if (!res.ok || d.error) throw new Error(d.error || 'Failed to start qualitative scan');
-                  if (d.status) setQualStatus(d.status);
-                } catch (err: any) {
-                  setError(err.message || 'Failed to start qualitative scan');
-                } finally {
-                  setScanningQual(false);
-                }
-              }}
-              disabled={scanningQual || qualStatus?.running}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] uppercase tracking-wider disabled:opacity-50 ${t.aiBtn}`}
+              type="button"
+              onClick={() => setSyncHubOpen(true)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] uppercase tracking-wider ${
+                qualStatus?.running ? t.aiBtn : t.secondaryBtn
+              }`}
+              title="Open unified Data & Sync Hub (TV Ratios, Macro, Qualitative AI, Mute, Auto-Refresh & Verified Quick Sync)"
             >
-              <Sparkles size={13} className={qualStatus?.running ? 'animate-pulse' : ''} />
-              {qualStatus?.running
-                ? `Scanning ${qualStatus.processed}/${qualStatus.total || 25}${qualStatus.current_ticker ? ` (${qualStatus.current_ticker})` : ''}...`
-                : 'Scan Top 25 (AI)'}
+              <Database size={13} className={qualStatus?.running ? 'animate-pulse' : ''} />
+              <span>
+                {qualStatus?.running
+                  ? `Hub (${qualStatus.processed}/${qualStatus.total || 25})`
+                  : 'Data & Sync Hub'}
+              </span>
             </button>
             <button
               onClick={exportCsv}
@@ -425,14 +419,6 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
             >
               <Download size={13} />
               Export CSV
-            </button>
-            <button
-              onClick={handleSyncTv}
-              disabled={syncingTv || syncing}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] uppercase tracking-wider disabled:opacity-50 ${t.secondaryBtn}`}
-            >
-              <RefreshCw size={13} className={syncingTv ? 'animate-spin' : ''} />
-              {syncingTv ? 'Syncing TV...' : 'Sync TV Ratios'}
             </button>
             <button
               onClick={handleSyncAndRecompute}
@@ -1228,11 +1214,13 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                         <div className="flex items-center gap-2">
                           <span
                             className={`text-xs font-bold w-8 shrink-0 ${
-                              (r.composite ?? 0) >= 65
-                                ? isDark ? 'text-emerald-400' : 'text-emerald-700'
-                                : (r.composite ?? 0) >= 45
-                                  ? t.heading
-                                  : isDark ? 'text-rose-400' : 'text-rose-700'
+                              r.composite == null
+                                ? t.muted
+                                : r.composite >= 65
+                                  ? isDark ? 'text-emerald-400' : 'text-emerald-700'
+                                  : r.composite >= 45
+                                    ? isDark ? 'text-amber-400' : 'text-amber-700'
+                                    : isDark ? 'text-rose-400' : 'text-rose-700'
                             }`}
                           >
                             {r.composite != null ? r.composite.toFixed(1) : '-'}
@@ -1240,11 +1228,13 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                           <div className={`flex-1 h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-slate-800' : 'bg-slate-200'}`}>
                             <div
                               className={`h-full rounded-full ${
-                                (r.composite ?? 0) >= 65
-                                  ? 'bg-emerald-500'
-                                  : (r.composite ?? 0) >= 45
-                                    ? 'bg-blue-500'
-                                    : 'bg-rose-500'
+                                r.composite == null
+                                  ? 'bg-slate-500'
+                                  : r.composite >= 65
+                                    ? 'bg-emerald-500'
+                                    : r.composite >= 45
+                                      ? 'bg-amber-500'
+                                      : 'bg-rose-500'
                               }`}
                               style={{ width: `${Math.max(0, Math.min(100, r.composite ?? 0))}%` }}
                             />
@@ -1257,11 +1247,11 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                               className={
                                 p.v == null
                                   ? t.muted
-                                  : p.v >= 70
+                                  : p.v >= 65
                                     ? isDark ? 'text-emerald-400' : 'text-emerald-700'
-                                    : p.v < 45
-                                      ? isDark ? 'text-rose-400' : 'text-rose-700'
-                                      : isDark ? 'text-slate-300' : 'text-slate-600'
+                                    : p.v >= 45
+                                      ? isDark ? 'text-amber-400' : 'text-amber-700'
+                                      : isDark ? 'text-rose-400' : 'text-rose-700'
                               }
                             >
                               {p.k}{p.v != null ? Math.round(p.v) : '-'}
@@ -1819,6 +1809,18 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
       })()}
       </>
       )}
+      <DataSyncHubModal
+        open={syncHubOpen}
+        onClose={() => setSyncHubOpen(false)}
+        onDataChanged={() => {
+          void fetchScreener();
+          fetch('/api/pipelines/reconciliation')
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => setReconciliation(d))
+            .catch(() => null);
+        }}
+        onOpenCloudSync={() => window.dispatchEvent(new CustomEvent('cse-open-cloud-sync'))}
+      />
     </PageShell>
   );
 }

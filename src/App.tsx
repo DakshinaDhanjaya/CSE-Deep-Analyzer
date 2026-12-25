@@ -228,6 +228,7 @@ export default function App() {
     void fetchSyncStatus();
     const timer = window.setInterval(() => void fetchSyncStatus(), 30_000);
     const onDirty = () => void fetchSyncStatus();
+    const onOpenCloudSync = () => setSyncModalOpen(true);
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (document.activeElement?.tagName || '').toLowerCase();
       const isEditable =
@@ -257,10 +258,12 @@ export default function App() {
       }
     };
     window.addEventListener('cse:sync-dirty', onDirty);
+    window.addEventListener('cse-open-cloud-sync', onOpenCloudSync);
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('cse:sync-dirty', onDirty);
+      window.removeEventListener('cse-open-cloud-sync', onOpenCloudSync);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [fetchSyncStatus]);

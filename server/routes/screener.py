@@ -425,6 +425,11 @@ async def screener_sync():
             refresh_stale_technical_signals()
         except Exception:
             pass
+        try:
+            from ..services.sync_scheduler import notify_data_updated
+            notify_data_updated('screener_sync')
+        except Exception:
+            pass
         return {'success': True, **result}
     except OfflineModeError as err:
         return JSONResponse(status_code=400, content={'error': str(err)})
@@ -434,6 +439,11 @@ async def screener_sync():
 async def screener_recompute_all():
     recompute_sector_benchmarks()
     result = recompute_all_scores()
+    try:
+        from ..services.sync_scheduler import notify_data_updated
+        notify_data_updated('recompute')
+    except Exception:
+        pass
     return {
         'success': True,
         'count': result['count'],

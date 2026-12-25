@@ -228,11 +228,39 @@ def _select_rows_for_sync(
     if meta:
         sync_map = _get_row_sync_map(db, meta[0], pk_col)
 
+    # Precompute report verification map per symbol when enforcing verified_only on scores
+    unverified_only_symbols: Set[str] = set()
+    if sb_table == 'scores' and verified_only and _table_exists(db, 'reports'):
+        rep_rows = db.execute(
+            """
+            SELECT symbol,
+                   SUM(CASE WHEN status = 'valid' AND extraction_status = 'auto_verified' THEN 1 ELSE 0 END) AS verified_cnt,
+                   COUNT(*) AS total_cnt
+            FROM reports
+            GROUP BY symbol
+            """
+        ).fetchall()
+        for rr in rep_rows:
+            if int(rr['total_cnt'] or 0) > 0 and int(rr['verified_cnt'] or 0) == 0:
+                unverified_only_symbols.add(str(rr['symbol'] or '').upper())
+
     selected: List[Dict[str, Any]] = []
     for row in raw_rows:
-        # Optional verified-only guard for reports
+        # Strict verified-only guards for reports and scores
         if sb_table == 'reports' and verified_only:
             if str(row.get('status') or '') != 'valid' or str(row.get('extraction_status') or '') != 'auto_verified':
+                skipped += 1
+                continue
+        elif sb_table == 'scores' and verified_only:
+            sym_upper = str(row.get('symbol') or '').upper()
+            if sym_upper in unverified_only_symbols:
+                skipped += 1
+                continue
+            drv_raw = row.get('drivers_json')
+            if isinstance(drv_raw, dict) and drv_raw.get('rating_eligible') is False:
+                skipped += 1
+                continue
+            elif isinstance(drv_raw, str) and '"rating_eligible": false' in drv_raw.lower():
                 skipped += 1
                 continue
 

@@ -714,7 +714,19 @@ export default function SignalView({ symbol, onOpenMethodology }: SignalViewProp
                       })()}
                     </div>
                     <span className="shrink-0">
-                      <strong className={t.isDark ? 'text-blue-400' : 'text-blue-600'}>
+                      <strong
+                        className={
+                          p.score === null
+                            ? t.textMuted
+                            : isRiskModifier
+                              ? t.isDark ? 'text-slate-300' : 'text-slate-700'
+                              : p.score >= 65
+                                ? t.isDark ? 'text-emerald-400' : 'text-emerald-700'
+                                : p.score >= 45
+                                  ? t.isDark ? 'text-amber-400' : 'text-amber-700'
+                                  : t.isDark ? 'text-rose-400' : 'text-rose-700'
+                        }
+                      >
                         {p.score !== null ? p.score.toFixed(1) : 'N/A'}
                       </strong>{' '}
                       <span className={t.textMuted}>
@@ -731,8 +743,16 @@ export default function SignalView({ symbol, onOpenMethodology }: SignalViewProp
                   >
                     {p.score !== null ? (
                       <div
-                        className={`h-full ${isRiskModifier ? 'bg-slate-500' : isLowCoverage ? 'bg-amber-500' : 'bg-blue-500'}`}
-                        style={{ width: `${p.score}%` }}
+                        className={`h-full ${
+                          isRiskModifier
+                            ? 'bg-slate-500'
+                            : p.score >= 65
+                              ? 'bg-emerald-500'
+                              : p.score >= 45
+                                ? 'bg-amber-500'
+                                : 'bg-rose-500'
+                        }`}
+                        style={{ width: `${Math.max(0, Math.min(100, p.score))}%` }}
                       />
                     ) : tvReference && (p.key === 'valuation' || p.key === 'quality' || p.key === 'growth') ? (
                       (() => {

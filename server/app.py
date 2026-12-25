@@ -11,9 +11,10 @@ from pydantic import ValidationError
 from .db.connection import close_db, get_db
 from .db.downloader import reset_stale_download_jobs
 from .db.ingestion import reset_stale_running_jobs
-from .routes import audit, backtest, downloader, extraction_tier3, financials, ingestion, label_review, macro_regime, pipelines, portfolio, portfolio_optimizer, proxy, qualitative, screener, settings, signals, sync, system
+from .routes import audit, backtest, downloader, extraction_tier3, financials, ingestion, label_review, macro_regime, pipelines, portfolio, portfolio_optimizer, proxy, qualitative, screener, settings, signals, sync, sync_hub, system
 from .services.symbols import repair_orphan_symbols
 from .services.job_runtime import stop_all_jobs
+from .services.sync_scheduler import start_scheduler, stop_scheduler
 
 
 def find_free_port(host: str = '127.0.0.1') -> int:
@@ -28,9 +29,11 @@ async def _lifespan(_app: FastAPI):
     repair_orphan_symbols()
     reset_stale_running_jobs()
     reset_stale_download_jobs()
+    start_scheduler()
     try:
         yield
     finally:
+        stop_scheduler(timeout_sec=2.0)
         stop_all_jobs(timeout_sec=5.0)
         from .services.worker_pool import shutdown_pdf_worker_pool
         shutdown_pdf_worker_pool()
@@ -89,6 +92,7 @@ def create_app(serve_static: bool = False) -> FastAPI:
     app.include_router(extraction_tier3.keys_router)
     app.include_router(qualitative.router)
     app.include_router(sync.router)
+    app.include_router(sync_hub.router)
     app.include_router(audit.router)
 
     if serve_static or os.environ.get('CSE_SERVE_STATIC') == '1':
