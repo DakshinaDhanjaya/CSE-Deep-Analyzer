@@ -19,6 +19,7 @@ from .math_utils import clamp, to_fixed
 from .macro_regime import (
     apply_ephemeral_macro_override,
     compute_stock_macro_overlay,
+    compute_stock_macro_price_band,
     get_current_macro_regime,
     normalize_sector as _normalize_sector,
 )
@@ -226,6 +227,12 @@ class _CandidateStock:
     macro_stance: str = 'Neutral'
     macro_return_adj_pct: float = 0.0
     macro_drivers: str = ''
+    macro_downside_risk_pct: Optional[float] = None
+    macro_risk_level: Optional[str] = None
+    macro_price_bear: Optional[float] = None
+    macro_price_base: Optional[float] = None
+    macro_price_bull: Optional[float] = None
+    macro_risk_reward_ratio: Optional[float] = None
     safety_tier: str = 'Moderate'
     market_stage: str = ''
 
@@ -447,13 +454,35 @@ def _apply_macro_overlay_to_universe(
     macro_snap: Dict[str, Any],
 ) -> None:
     for c in universe.values():
-        impact_score, stance, ret_adj_pct, drivers = _compute_stock_macro_overlay(c, macro_snap)
+        band = compute_stock_macro_price_band(
+            price=c.price,
+            sector=c.sector,
+            macro_snap=macro_snap,
+            mos_pct=c.mos_pct,
+            debt_to_equity=c.debt_to_equity,
+            interest_coverage=c.interest_coverage,
+            is_net_cash=c.is_net_cash,
+            roe_pct=c.roe_pct,
+            flags=c.flags,
+            symbol=c.symbol,
+        )
+        impact_score = float(band['macro_impact_score'])
+        stance = str(band['macro_stance'])
+        ret_adj_pct = float(band['macro_return_shift_pct'])
+        drivers = str(band['macro_drivers'])
         c.macro_impact_score = impact_score
         c.macro_stance = stance
         c.macro_return_adj_pct = ret_adj_pct
         c.macro_drivers = drivers
+        c.macro_downside_risk_pct = band['macro_downside_risk_pct']
+        c.macro_risk_level = band['macro_risk_level']
+        c.macro_price_bear = band['macro_price_bear']
+        c.macro_price_base = band['macro_price_base']
+        c.macro_price_bull = band['macro_price_bull']
+        c.macro_risk_reward_ratio = band['macro_risk_reward_ratio']
         macro_norm = clamp((impact_score + 100.0) / 2.0, 0.0, 100.0)
-        c.investability_score = round(clamp(0.87 * c.investability_score + 0.13 * macro_norm, 0.0, 100.0), 1)
+        risk_penalty = 3.5 if c.macro_risk_level == 'High' else (1.5 if c.macro_risk_level == 'Elevated' else 0.0)
+        c.investability_score = round(clamp(0.87 * c.investability_score + 0.13 * macro_norm - risk_penalty, 0.0, 100.0), 1)
         c.expected_annual_return = round(clamp(c.expected_annual_return + (ret_adj_pct / 100.0), -0.08, 0.30), 4)
 
 
@@ -1720,6 +1749,12 @@ def optimize_portfolio(
                 'macro_stance': c.macro_stance if enable_macro_overlay else 'Neutral',
                 'macro_return_adj_pct': c.macro_return_adj_pct if enable_macro_overlay else 0.0,
                 'macro_drivers': c.macro_drivers if enable_macro_overlay else '',
+                'macro_downside_risk_pct': c.macro_downside_risk_pct if enable_macro_overlay else None,
+                'macro_risk_level': c.macro_risk_level if enable_macro_overlay else None,
+                'macro_price_bear': c.macro_price_bear if enable_macro_overlay else None,
+                'macro_price_base': c.macro_price_base if enable_macro_overlay else None,
+                'macro_price_bull': c.macro_price_bull if enable_macro_overlay else None,
+                'macro_risk_reward_ratio': c.macro_risk_reward_ratio if enable_macro_overlay else None,
                 'rationale': ' | '.join(rationale_parts),
             }
         )
@@ -1792,5 +1827,14 @@ def optimize_portfolio(
             'summary': macro_snap.get('summary'),
             'catalysts': macro_snap.get('catalysts') or [],
             'factors': macro_snap.get('factors') or [],
+            'macro_regime_version': macro_snap.get('macro_regime_version'),
+            'macro_coverage': macro_snap.get('macro_coverage'),
+            'top10_macro': macro_snap.get('top10_macro'),
+            'interactions': macro_snap.get('interactions'),
+            'sector_macro_impacts': macro_snap.get('sector_macro_impacts'),
+            'calibration_meta': macro_snap.get('calibration_meta'),
+            'degraded_sources': macro_snap.get('degraded_sources'),
+            'freshness_summary': macro_snap.get('freshness_summary'),
+            'active_event_overlays': macro_snap.get('active_event_overlays'),
         },
     }

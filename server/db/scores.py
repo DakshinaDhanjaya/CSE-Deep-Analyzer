@@ -13,6 +13,30 @@ def ensure_scores_macro_columns(db) -> None:
         db.execute('ALTER TABLE scores ADD COLUMN macro_stance TEXT')
     if 'macro_drivers' not in cols:
         db.execute('ALTER TABLE scores ADD COLUMN macro_drivers TEXT')
+    if 'macro_regime_version' not in cols:
+        db.execute('ALTER TABLE scores ADD COLUMN macro_regime_version TEXT')
+    if 'macro_coverage' not in cols:
+        db.execute('ALTER TABLE scores ADD COLUMN macro_coverage REAL')
+    if 'macro_adjustment_pts' not in cols:
+        db.execute('ALTER TABLE scores ADD COLUMN macro_adjustment_pts REAL')
+    if 'macro_return_shift_pct' not in cols:
+        db.execute('ALTER TABLE scores ADD COLUMN macro_return_shift_pct REAL')
+    if 'macro_price_bear' not in cols:
+        db.execute('ALTER TABLE scores ADD COLUMN macro_price_bear REAL')
+    if 'macro_price_base' not in cols:
+        db.execute('ALTER TABLE scores ADD COLUMN macro_price_base REAL')
+    if 'macro_price_bull' not in cols:
+        db.execute('ALTER TABLE scores ADD COLUMN macro_price_bull REAL')
+    if 'macro_upside_pct' not in cols:
+        db.execute('ALTER TABLE scores ADD COLUMN macro_upside_pct REAL')
+    if 'macro_downside_pct' not in cols:
+        db.execute('ALTER TABLE scores ADD COLUMN macro_downside_pct REAL')
+    if 'macro_downside_risk_pct' not in cols:
+        db.execute('ALTER TABLE scores ADD COLUMN macro_downside_risk_pct REAL')
+    if 'macro_risk_level' not in cols:
+        db.execute('ALTER TABLE scores ADD COLUMN macro_risk_level TEXT')
+    if 'macro_risk_reward_ratio' not in cols:
+        db.execute('ALTER TABLE scores ADD COLUMN macro_risk_reward_ratio REAL')
     if 'base_composite' not in cols:
         db.execute('ALTER TABLE scores ADD COLUMN base_composite REAL')
     if 'base_rating' not in cols:
@@ -84,6 +108,18 @@ def _hydrate_score(row) -> ScoreRecord:
         macro_impact_score=row['macro_impact_score'] if 'macro_impact_score' in keys else None,
         macro_stance=row['macro_stance'] if 'macro_stance' in keys else None,
         macro_drivers=row['macro_drivers'] if 'macro_drivers' in keys else None,
+        macro_regime_version=row['macro_regime_version'] if 'macro_regime_version' in keys else None,
+        macro_coverage=row['macro_coverage'] if 'macro_coverage' in keys else None,
+        macro_adjustment_pts=row['macro_adjustment_pts'] if 'macro_adjustment_pts' in keys else None,
+        macro_return_shift_pct=row['macro_return_shift_pct'] if 'macro_return_shift_pct' in keys else None,
+        macro_price_bear=row['macro_price_bear'] if 'macro_price_bear' in keys else None,
+        macro_price_base=row['macro_price_base'] if 'macro_price_base' in keys else None,
+        macro_price_bull=row['macro_price_bull'] if 'macro_price_bull' in keys else None,
+        macro_upside_pct=row['macro_upside_pct'] if 'macro_upside_pct' in keys else None,
+        macro_downside_pct=row['macro_downside_pct'] if 'macro_downside_pct' in keys else None,
+        macro_downside_risk_pct=row['macro_downside_risk_pct'] if 'macro_downside_risk_pct' in keys else None,
+        macro_risk_level=row['macro_risk_level'] if 'macro_risk_level' in keys else None,
+        macro_risk_reward_ratio=row['macro_risk_reward_ratio'] if 'macro_risk_reward_ratio' in keys else None,
         base_composite=row['base_composite'] if 'base_composite' in keys else None,
         base_rating=row['base_rating'] if 'base_rating' in keys else None,
         base_mos_pct=row['base_mos_pct'] if 'base_mos_pct' in keys else None,
@@ -119,7 +155,7 @@ def get_score_by_symbol(symbol: str) -> Optional[ScoreRecord]:
     ensure_scores_macro_columns(db)
     canon = canonicalize_symbol(symbol)
     row = db.execute(
-        'SELECT symbol, composite, rating, confidence, pillars_json, drivers_json, flags_json, report_period_used, computed_at, macro_impact_score, macro_stance, macro_drivers, base_composite, base_rating, base_mos_pct, data_source, fair_value, mos_pct, safety_tier, tech_signal, rating_note, rs_rating, rs_vs_aspi_63d_pct, rvol_20d, accum_ratio_10d, smart_money_signal, market_stage, pct_from_52w_high, vcp_tightness, action_status, action_reason, playbooks_json, entry_zone_low, entry_zone_high, stop_loss, target_price, net_rr_ratio, net_upside_pct, net_risk_pct FROM scores WHERE symbol = ?',
+        'SELECT symbol, composite, rating, confidence, pillars_json, drivers_json, flags_json, report_period_used, computed_at, macro_impact_score, macro_stance, macro_drivers, macro_regime_version, macro_coverage, macro_adjustment_pts, macro_return_shift_pct, macro_price_bear, macro_price_base, macro_price_bull, macro_upside_pct, macro_downside_pct, macro_downside_risk_pct, macro_risk_level, macro_risk_reward_ratio, base_composite, base_rating, base_mos_pct, data_source, fair_value, mos_pct, safety_tier, tech_signal, rating_note, rs_rating, rs_vs_aspi_63d_pct, rvol_20d, accum_ratio_10d, smart_money_signal, market_stage, pct_from_52w_high, vcp_tightness, action_status, action_reason, playbooks_json, entry_zone_low, entry_zone_high, stop_loss, target_price, net_rr_ratio, net_upside_pct, net_risk_pct FROM scores WHERE symbol = ?',
         (canon,),
     ).fetchone()
     return _hydrate_score(row) if row else None
@@ -129,7 +165,7 @@ def list_all_scores() -> List[ScoreRecord]:
     db = get_db()
     ensure_scores_macro_columns(db)
     rows = db.execute(
-        'SELECT symbol, composite, rating, confidence, pillars_json, drivers_json, flags_json, report_period_used, computed_at, macro_impact_score, macro_stance, macro_drivers, base_composite, base_rating, base_mos_pct, data_source, fair_value, mos_pct, safety_tier, tech_signal, rating_note, rs_rating, rs_vs_aspi_63d_pct, rvol_20d, accum_ratio_10d, smart_money_signal, market_stage, pct_from_52w_high, vcp_tightness, action_status, action_reason, playbooks_json, entry_zone_low, entry_zone_high, stop_loss, target_price, net_rr_ratio, net_upside_pct, net_risk_pct FROM scores ORDER BY COALESCE(composite, -1) DESC'
+        'SELECT symbol, composite, rating, confidence, pillars_json, drivers_json, flags_json, report_period_used, computed_at, macro_impact_score, macro_stance, macro_drivers, macro_regime_version, macro_coverage, macro_adjustment_pts, macro_return_shift_pct, macro_price_bear, macro_price_base, macro_price_bull, macro_upside_pct, macro_downside_pct, macro_downside_risk_pct, macro_risk_level, macro_risk_reward_ratio, base_composite, base_rating, base_mos_pct, data_source, fair_value, mos_pct, safety_tier, tech_signal, rating_note, rs_rating, rs_vs_aspi_63d_pct, rvol_20d, accum_ratio_10d, smart_money_signal, market_stage, pct_from_52w_high, vcp_tightness, action_status, action_reason, playbooks_json, entry_zone_low, entry_zone_high, stop_loss, target_price, net_rr_ratio, net_upside_pct, net_risk_pct FROM scores ORDER BY COALESCE(composite, -1) DESC'
     ).fetchall()
     return [_hydrate_score(r) for r in rows]
 
@@ -149,8 +185,8 @@ def upsert_score(score: ScoreRecord) -> None:
     canon = canonicalize_symbol(score.symbol)
     with transaction(db):
         db.execute(
-            """INSERT INTO scores (symbol, composite, rating, confidence, pillars_json, drivers_json, flags_json, report_period_used, computed_at, macro_impact_score, macro_stance, macro_drivers, base_composite, base_rating, base_mos_pct, data_source, fair_value, mos_pct, safety_tier, tech_signal, rating_note, rs_rating, rs_vs_aspi_63d_pct, rvol_20d, accum_ratio_10d, smart_money_signal, market_stage, pct_from_52w_high, vcp_tightness, action_status, action_reason, playbooks_json, entry_zone_low, entry_zone_high, stop_loss, target_price, net_rr_ratio, net_upside_pct, net_risk_pct)
-               VALUES (:symbol, :composite, :rating, :confidence, :pillars_json, :drivers_json, :flags_json, :report_period_used, :computed_at, :macro_impact_score, :macro_stance, :macro_drivers, :base_composite, :base_rating, :base_mos_pct, :data_source, :fair_value, :mos_pct, :safety_tier, :tech_signal, :rating_note, :rs_rating, :rs_vs_aspi_63d_pct, :rvol_20d, :accum_ratio_10d, :smart_money_signal, :market_stage, :pct_from_52w_high, :vcp_tightness, :action_status, :action_reason, :playbooks_json, :entry_zone_low, :entry_zone_high, :stop_loss, :target_price, :net_rr_ratio, :net_upside_pct, :net_risk_pct)
+            """INSERT INTO scores (symbol, composite, rating, confidence, pillars_json, drivers_json, flags_json, report_period_used, computed_at, macro_impact_score, macro_stance, macro_drivers, macro_regime_version, macro_coverage, macro_adjustment_pts, macro_return_shift_pct, macro_price_bear, macro_price_base, macro_price_bull, macro_upside_pct, macro_downside_pct, macro_downside_risk_pct, macro_risk_level, macro_risk_reward_ratio, base_composite, base_rating, base_mos_pct, data_source, fair_value, mos_pct, safety_tier, tech_signal, rating_note, rs_rating, rs_vs_aspi_63d_pct, rvol_20d, accum_ratio_10d, smart_money_signal, market_stage, pct_from_52w_high, vcp_tightness, action_status, action_reason, playbooks_json, entry_zone_low, entry_zone_high, stop_loss, target_price, net_rr_ratio, net_upside_pct, net_risk_pct)
+               VALUES (:symbol, :composite, :rating, :confidence, :pillars_json, :drivers_json, :flags_json, :report_period_used, :computed_at, :macro_impact_score, :macro_stance, :macro_drivers, :macro_regime_version, :macro_coverage, :macro_adjustment_pts, :macro_return_shift_pct, :macro_price_bear, :macro_price_base, :macro_price_bull, :macro_upside_pct, :macro_downside_pct, :macro_downside_risk_pct, :macro_risk_level, :macro_risk_reward_ratio, :base_composite, :base_rating, :base_mos_pct, :data_source, :fair_value, :mos_pct, :safety_tier, :tech_signal, :rating_note, :rs_rating, :rs_vs_aspi_63d_pct, :rvol_20d, :accum_ratio_10d, :smart_money_signal, :market_stage, :pct_from_52w_high, :vcp_tightness, :action_status, :action_reason, :playbooks_json, :entry_zone_low, :entry_zone_high, :stop_loss, :target_price, :net_rr_ratio, :net_upside_pct, :net_risk_pct)
                ON CONFLICT(symbol) DO UPDATE SET
                  composite = excluded.composite,
                  rating = excluded.rating,
@@ -163,6 +199,18 @@ def upsert_score(score: ScoreRecord) -> None:
                  macro_impact_score = excluded.macro_impact_score,
                  macro_stance = excluded.macro_stance,
                  macro_drivers = excluded.macro_drivers,
+                 macro_regime_version = excluded.macro_regime_version,
+                 macro_coverage = excluded.macro_coverage,
+                 macro_adjustment_pts = excluded.macro_adjustment_pts,
+                 macro_return_shift_pct = excluded.macro_return_shift_pct,
+                 macro_price_bear = excluded.macro_price_bear,
+                 macro_price_base = excluded.macro_price_base,
+                 macro_price_bull = excluded.macro_price_bull,
+                 macro_upside_pct = excluded.macro_upside_pct,
+                 macro_downside_pct = excluded.macro_downside_pct,
+                 macro_downside_risk_pct = excluded.macro_downside_risk_pct,
+                 macro_risk_level = excluded.macro_risk_level,
+                 macro_risk_reward_ratio = excluded.macro_risk_reward_ratio,
                  base_composite = excluded.base_composite,
                  base_rating = excluded.base_rating,
                  base_mos_pct = excluded.base_mos_pct,
@@ -203,6 +251,18 @@ def upsert_score(score: ScoreRecord) -> None:
                 'macro_impact_score': score.macro_impact_score,
                 'macro_stance': score.macro_stance,
                 'macro_drivers': score.macro_drivers,
+                'macro_regime_version': score.macro_regime_version,
+                'macro_coverage': score.macro_coverage,
+                'macro_adjustment_pts': score.macro_adjustment_pts,
+                'macro_return_shift_pct': score.macro_return_shift_pct,
+                'macro_price_bear': score.macro_price_bear,
+                'macro_price_base': score.macro_price_base,
+                'macro_price_bull': score.macro_price_bull,
+                'macro_upside_pct': score.macro_upside_pct,
+                'macro_downside_pct': score.macro_downside_pct,
+                'macro_downside_risk_pct': score.macro_downside_risk_pct,
+                'macro_risk_level': score.macro_risk_level,
+                'macro_risk_reward_ratio': score.macro_risk_reward_ratio,
                 'base_composite': score.base_composite,
                 'base_rating': score.base_rating,
                 'base_mos_pct': score.base_mos_pct,
@@ -248,8 +308,8 @@ def upsert_scores_bulk(
         with transaction(db):
             for score in batch:
                 db.execute(
-                    """INSERT INTO scores (symbol, composite, rating, confidence, pillars_json, drivers_json, flags_json, report_period_used, computed_at, macro_impact_score, macro_stance, macro_drivers, base_composite, base_rating, base_mos_pct, data_source, fair_value, mos_pct, safety_tier, tech_signal, rating_note, rs_rating, rs_vs_aspi_63d_pct, rvol_20d, accum_ratio_10d, smart_money_signal, market_stage, pct_from_52w_high, vcp_tightness, action_status, action_reason, playbooks_json, entry_zone_low, entry_zone_high, stop_loss, target_price, net_rr_ratio, net_upside_pct, net_risk_pct)
-                       VALUES (:symbol, :composite, :rating, :confidence, :pillars_json, :drivers_json, :flags_json, :report_period_used, :computed_at, :macro_impact_score, :macro_stance, :macro_drivers, :base_composite, :base_rating, :base_mos_pct, :data_source, :fair_value, :mos_pct, :safety_tier, :tech_signal, :rating_note, :rs_rating, :rs_vs_aspi_63d_pct, :rvol_20d, :accum_ratio_10d, :smart_money_signal, :market_stage, :pct_from_52w_high, :vcp_tightness, :action_status, :action_reason, :playbooks_json, :entry_zone_low, :entry_zone_high, :stop_loss, :target_price, :net_rr_ratio, :net_upside_pct, :net_risk_pct)
+                    """INSERT INTO scores (symbol, composite, rating, confidence, pillars_json, drivers_json, flags_json, report_period_used, computed_at, macro_impact_score, macro_stance, macro_drivers, macro_regime_version, macro_coverage, macro_adjustment_pts, macro_return_shift_pct, macro_price_bear, macro_price_base, macro_price_bull, macro_upside_pct, macro_downside_pct, macro_downside_risk_pct, macro_risk_level, macro_risk_reward_ratio, base_composite, base_rating, base_mos_pct, data_source, fair_value, mos_pct, safety_tier, tech_signal, rating_note, rs_rating, rs_vs_aspi_63d_pct, rvol_20d, accum_ratio_10d, smart_money_signal, market_stage, pct_from_52w_high, vcp_tightness, action_status, action_reason, playbooks_json, entry_zone_low, entry_zone_high, stop_loss, target_price, net_rr_ratio, net_upside_pct, net_risk_pct)
+                       VALUES (:symbol, :composite, :rating, :confidence, :pillars_json, :drivers_json, :flags_json, :report_period_used, :computed_at, :macro_impact_score, :macro_stance, :macro_drivers, :macro_regime_version, :macro_coverage, :macro_adjustment_pts, :macro_return_shift_pct, :macro_price_bear, :macro_price_base, :macro_price_bull, :macro_upside_pct, :macro_downside_pct, :macro_downside_risk_pct, :macro_risk_level, :macro_risk_reward_ratio, :base_composite, :base_rating, :base_mos_pct, :data_source, :fair_value, :mos_pct, :safety_tier, :tech_signal, :rating_note, :rs_rating, :rs_vs_aspi_63d_pct, :rvol_20d, :accum_ratio_10d, :smart_money_signal, :market_stage, :pct_from_52w_high, :vcp_tightness, :action_status, :action_reason, :playbooks_json, :entry_zone_low, :entry_zone_high, :stop_loss, :target_price, :net_rr_ratio, :net_upside_pct, :net_risk_pct)
                        ON CONFLICT(symbol) DO UPDATE SET
                          composite = excluded.composite,
                          rating = excluded.rating,
@@ -262,6 +322,18 @@ def upsert_scores_bulk(
                          macro_impact_score = excluded.macro_impact_score,
                          macro_stance = excluded.macro_stance,
                          macro_drivers = excluded.macro_drivers,
+                         macro_regime_version = excluded.macro_regime_version,
+                         macro_coverage = excluded.macro_coverage,
+                         macro_adjustment_pts = excluded.macro_adjustment_pts,
+                         macro_return_shift_pct = excluded.macro_return_shift_pct,
+                         macro_price_bear = excluded.macro_price_bear,
+                         macro_price_base = excluded.macro_price_base,
+                         macro_price_bull = excluded.macro_price_bull,
+                         macro_upside_pct = excluded.macro_upside_pct,
+                         macro_downside_pct = excluded.macro_downside_pct,
+                         macro_downside_risk_pct = excluded.macro_downside_risk_pct,
+                         macro_risk_level = excluded.macro_risk_level,
+                         macro_risk_reward_ratio = excluded.macro_risk_reward_ratio,
                          base_composite = excluded.base_composite,
                          base_rating = excluded.base_rating,
                          base_mos_pct = excluded.base_mos_pct,
@@ -302,6 +374,18 @@ def upsert_scores_bulk(
                         'macro_impact_score': score.macro_impact_score,
                         'macro_stance': score.macro_stance,
                         'macro_drivers': score.macro_drivers,
+                        'macro_regime_version': score.macro_regime_version,
+                        'macro_coverage': score.macro_coverage,
+                        'macro_adjustment_pts': score.macro_adjustment_pts,
+                        'macro_return_shift_pct': score.macro_return_shift_pct,
+                        'macro_price_bear': score.macro_price_bear,
+                        'macro_price_base': score.macro_price_base,
+                        'macro_price_bull': score.macro_price_bull,
+                        'macro_upside_pct': score.macro_upside_pct,
+                        'macro_downside_pct': score.macro_downside_pct,
+                        'macro_downside_risk_pct': score.macro_downside_risk_pct,
+                        'macro_risk_level': score.macro_risk_level,
+                        'macro_risk_reward_ratio': score.macro_risk_reward_ratio,
                         'base_composite': score.base_composite,
                         'base_rating': score.base_rating,
                         'base_mos_pct': score.base_mos_pct,

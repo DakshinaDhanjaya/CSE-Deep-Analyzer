@@ -141,12 +141,180 @@ def test_shrinkage_calibration_walk_forward_and_api_meta():
         r = client.get('/api/macro-regime/current')
         assert r.status_code == 200
         body = r.json()
-        assert body['macro_regime_version'] == 'top10_v1'
+        assert body['macro_regime_version'] == 'top10_v2_calibrated'
         assert 'top10_macro' in body
+        assert 'interactions' in body
         assert 'calibration_meta' in body
         assert 'sector_macro_impacts' in body
     finally:
         set_db_for_tests(None)
         conn.close()
+
+
+def test_macro_interactions_all_four_regimes():
+    from server.services.macro_regime import compute_macro_interactions
+
+    def _snap(scores):
+        return {
+            'top10_macro': {
+                'categories': [{'key': k, 'score': v} for k, v in scores.items()],
+            }
+        }
+
+    # Stagflation + FX Import Shock + Sovereign Stress
+    stress = compute_macro_interactions(
+        _snap({
+            'rates_curve': -0.5,
+            'inflation': -0.6,
+            'fx_usd_lkr': -0.7,
+            'reserves_cover': -0.4,
+            'imf_debt': -0.5,
+            'fiscal_tax': -0.6,
+            'gdp_credit': -0.3,
+        })
+    )
+    assert stress['stagflation_squeeze']['active'] is True
+    assert stress['stagflation_squeeze']['intensity'] > 0.0
+    assert stress['fx_import_shock']['active'] is True
+    assert stress['sovereign_fiscal_stress']['active'] is True
+    assert stress['credit_easing_tailwind']['active'] is False
+
+    # Credit Easing Tailwind
+    ease = compute_macro_interactions(
+        _snap({
+            'rates_curve': 0.6,
+            'gdp_credit': 0.5,
+            'inflation': 0.3,
+            'fx_usd_lkr': 0.2,
+            'reserves_cover': 0.4,
+            'imf_debt': 0.2,
+            'fiscal_tax': 0.1,
+        })
+    )
+    assert ease['credit_easing_tailwind']['active'] is True
+    assert ease['credit_easing_tailwind']['intensity'] > 0.0
+    assert ease['stagflation_squeeze']['active'] is False
+    assert ease['fx_import_shock']['active'] is False
+    assert ease['sovereign_fiscal_stress']['active'] is False
+
+
+def test_asymmetric_price_band_quality_gate_and_downgrade():
+    from server.services.macro_regime import (
+        apply_bounded_macro_rating_adjustment,
+        compute_stock_macro_price_band,
+    )
+
+    stress_snap = {
+        'factors': [
+            {'key': 'interest_rates_cbsl', 'score': -0.8, 'confidence': 0.9},
+            {'key': 'inflation_purchasing_power', 'score': -0.7, 'confidence': 0.9},
+            {'key': 'fx_lkr_stability', 'score': -0.8, 'confidence': 0.9},
+            {'key': 'fiscal_imf_tax_policy', 'score': -0.6, 'confidence': 0.9},
+            {'key': 'political_stability', 'score': -0.5, 'confidence': 0.9},
+            {'key': 'external_tourism_commodities', 'score': -0.4, 'confidence': 0.9},
+        ],
+        'top10_macro': {
+            'categories': [
+                {'key': 'rates_curve', 'score': -0.8},
+                {'key': 'inflation', 'score': -0.7},
+                {'key': 'fx_usd_lkr', 'score': -0.8},
+                {'key': 'reserves_cover', 'score': -0.6},
+                {'key': 'imf_debt', 'score': -0.6},
+                {'key': 'fiscal_tax', 'score': -0.6},
+            ]
+        },
+        'active_event_overlays': [],
+    }
+    relief_snap = {
+        'factors': [
+            {'key': 'interest_rates_cbsl', 'score': 0.8, 'confidence': 0.9},
+            {'key': 'inflation_purchasing_power', 'score': 0.7, 'confidence': 0.9},
+            {'key': 'fx_lkr_stability', 'score': 0.8, 'confidence': 0.9},
+            {'key': 'fiscal_imf_tax_policy', 'score': 0.6, 'confidence': 0.9},
+            {'key': 'political_stability', 'score': 0.5, 'confidence': 0.9},
+            {'key': 'external_tourism_commodities', 'score': 0.4, 'confidence': 0.9},
+        ],
+        'top10_macro': {
+            'categories': [
+                {'key': 'rates_curve', 'score': 0.8},
+                {'key': 'gdp_credit', 'score': 0.7},
+            ]
+        },
+        'active_event_overlays': [],
+    }
+
+    band_stress = compute_stock_macro_price_band(
+        price=100.0,
+        sector='Retailing',
+        macro_snap=stress_snap,
+        fair_value=110.0,
+        base_annual_vol=0.25,
+        debt_to_equity=1.5,
+        interest_coverage=1.8,
+        roe_pct=12.0,
+    )
+    band_relief = compute_stock_macro_price_band(
+        price=100.0,
+        sector='Retailing',
+        macro_snap=relief_snap,
+        fair_value=110.0,
+        base_annual_vol=0.25,
+        debt_to_equity=0.3,
+        interest_coverage=8.0,
+        roe_pct=18.0,
+    )
+
+    assert band_stress['macro_price_bear'] < band_stress['macro_price_base'] < band_stress['macro_price_bull']
+    assert band_stress['downside_vol_mult'] > band_stress['upside_vol_mult']
+    assert band_stress['macro_downside_risk_pct'] > band_relief['macro_downside_risk_pct']
+    assert -6.0 <= band_stress['macro_return_shift_pct'] <= 4.5
+    assert -6.0 <= band_relief['macro_return_shift_pct'] <= 4.5
+
+    # Research Prior #5 Quality Gate: negative ROE / severe distress caps positive tailwind <= 25%
+    band_distressed = compute_stock_macro_price_band(
+        price=100.0,
+        sector='Retailing',
+        macro_snap=relief_snap,
+        fair_value=110.0,
+        base_annual_vol=0.25,
+        roe_pct=-12.0,
+        flags=['Negative Equity'],
+    )
+    assert band_distressed['quality_gated'] is True
+    assert band_distressed['macro_impact_score'] <= band_relief['macro_impact_score'] * 0.25 + 0.2
+
+    # Downgrade gate: Strong Buy -> Buy on High risk OR R:R < 0.85
+    _, r_high = apply_bounded_macro_rating_adjustment(
+        82.0, 'Strong Buy', True, [], -5.0, macro_risk_level='High', macro_risk_reward_ratio=1.5
+    )
+    assert r_high == 'Buy'
+    _, r_rr = apply_bounded_macro_rating_adjustment(
+        82.0, 'Strong Buy', True, [], -5.0, macro_risk_level='Moderate', macro_risk_reward_ratio=0.70
+    )
+    assert r_rr == 'Buy'
+
+
+def test_calibrate_sector_betas_small_sample_shrinkage_and_sign_guard():
+    from server.services.macro_regime import DEFAULT_SECTOR_MACRO_BETAS, calibrate_sector_betas_from_history
+
+    # Small sample n=12 (<24) with noisy opposite-signed returns
+    features = [{'interest_rates_cbsl': (0.6 if i % 2 == 0 else -0.6)} for i in range(12)]
+    targets = [(-0.20 if i % 2 == 0 else 0.20) for i in range(12)]
+    res = calibrate_sector_betas_from_history(
+        DEFAULT_SECTOR_MACRO_BETAS,
+        features,
+        targets,
+        shrinkage_alpha=0.40,  # should be raised to >= 0.75 for n < 24
+        realized_downside_vols=[0.22 + 0.01 * (i % 3) for i in range(12)],
+    )
+    meta = res['calibration_meta']
+    assert meta['calibration_version'] == 'top10_v2_calibrated'
+    assert meta['shrinkage_alpha'] >= 0.75
+    assert 'oos_rank_ic' in meta
+    assert 'oos_directional_hit_rate' in meta
+    assert 'oos_vol_calibration_error' in meta
+    # Sign guard keeps beta positive matching economic prior
+    assert res['calibrated_betas']['interest_rates_cbsl'] > 0.0
+
 
 

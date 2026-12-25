@@ -192,6 +192,7 @@ def _finalize_scored_record(
 ) -> ScoreRecord:
     from .macro_regime import (
         apply_bounded_macro_rating_adjustment,
+        compute_stock_macro_price_band,
         compute_symbol_macro_impact,
     )
 
@@ -760,6 +761,89 @@ def _finalize_scored_record(
     weak_5y_ccr_flag = 'Weak 5Y Cash Conversion (<0.60x)' in (longi.get('red_flags') or ())
     q_det_flag = bool(longi.get('quarterly_deterioration_flag'))
 
+    # Phase 2 & 3: Stock-level Top-10 v2 calibrated macro price levels & asymmetric risk
+    import math as _math
+    _sorted_closes = [
+        float(getattr(b, 'close', 0) if not isinstance(b, dict) else (b.get('close') or 0))
+        for b in sorted(
+            prices,
+            key=lambda b: str(getattr(b, 'date', '') if not isinstance(b, dict) else b.get('date', '')),
+        )
+        if (getattr(b, 'close', 0) if not isinstance(b, dict) else (b.get('close') or 0)) > 0
+    ]
+    _base_ann_vol: Optional[float] = None
+    if len(_sorted_closes) >= 21:
+        _lrs = [
+            max(-0.25, min(0.25, _math.log(_sorted_closes[i] / _sorted_closes[i - 1])))
+            for i in range(1, len(_sorted_closes))
+        ]
+        _mean_lr = sum(_lrs) / len(_lrs)
+        _var_lr = sum((x - _mean_lr) ** 2 for x in _lrs) / max(1, len(_lrs) - 1)
+        _daily_vol = _math.sqrt(max(0.0, _var_lr))
+        if _daily_vol > 0.0:
+            _base_ann_vol = _daily_vol * _math.sqrt(252.0)
+
+    _de_val = sc.drivers.metrics.debt_equity
+    _ic_val = sc.drivers.metrics.interest_coverage
+    _is_net_cash = (_de_val is not None and float(_de_val) <= 0.10) or ('Net Cash' in sc.drivers.green_flags)
+    macro_band = compute_stock_macro_price_band(
+        price=price,
+        sector=canon_sector,
+        macro_snap=macro_snap,
+        fair_value=sc.fair_value,
+        mos_pct=sc.mos_pct,
+        base_annual_vol=_base_ann_vol,
+        debt_to_equity=float(_de_val) if _de_val is not None else None,
+        interest_coverage=float(_ic_val) if _ic_val is not None else None,
+        is_net_cash=_is_net_cash,
+        roe_pct=float(sc.drivers.metrics.roe) if sc.drivers.metrics.roe is not None else None,
+        flags=list(sc.flags),
+        symbol=sc.symbol,
+        risk_free_rate=tbill_rf,
+    )
+    sc.macro_regime_version = macro_snap.get('macro_regime_version') or 'top10_v2_calibrated'
+    sc.macro_coverage = macro_snap.get('macro_coverage')
+    sc.macro_impact_score = macro_band['macro_impact_score']
+    sc.macro_stance = macro_band['macro_stance']
+    sc.macro_drivers = macro_band['macro_drivers']
+    sc.macro_return_shift_pct = macro_band['macro_return_shift_pct']
+    sc.macro_price_bear = macro_band['macro_price_bear']
+    sc.macro_price_base = macro_band['macro_price_base']
+    sc.macro_price_bull = macro_band['macro_price_bull']
+    sc.macro_upside_pct = macro_band['macro_upside_pct']
+    sc.macro_downside_pct = macro_band['macro_downside_pct']
+    sc.macro_downside_risk_pct = macro_band['macro_downside_risk_pct']
+    sc.macro_risk_level = macro_band['macro_risk_level']
+    sc.macro_risk_reward_ratio = macro_band['macro_risk_reward_ratio']
+
+    if sc.drivers.rating_eligible and sc.base_composite is not None:
+        _adj_c, _ = apply_bounded_macro_rating_adjustment(
+            sc.base_composite,
+            sc.rating,
+            True,
+            list(sc.flags),
+            float(macro_band['macro_impact_score']),
+            macro_risk_level=macro_band['macro_risk_level'],
+            macro_risk_reward_ratio=macro_band['macro_risk_reward_ratio'],
+        )
+        sc.composite = _adj_c
+        sc.macro_adjustment_pts = (
+            round(float(_adj_c) - float(sc.base_composite), 1)
+            if _adj_c is not None
+            else None
+        )
+    else:
+        sc.macro_adjustment_pts = None
+
+    macro_downgrade_triggered = (
+        float(macro_band['macro_impact_score']) <= -35.0
+        or macro_band['macro_risk_level'] == 'High'
+        or (
+            macro_band['macro_risk_reward_ratio'] is not None
+            and float(macro_band['macro_risk_reward_ratio']) < 0.85
+        )
+    )
+
     # Re-apply institutional gates with full radar/forensic context (IVOL, Beneish, Value Trap, base_composite)
     if sc.drivers.rating_eligible and sc.composite is not None:
         scored_pillars_list = [
@@ -802,6 +886,13 @@ def _finalize_scored_record(
         elif sc.rating in ('Buy', 'Strong Buy') and sc.rating_note and 'insufficient margin of safety' in sc.rating_note.lower():
             # Clear obsolete pre-blend MoS cap note when post-blend FV cleanly upgraded rating
             sc.rating_note = None
+        if sc.rating == 'Strong Buy' and macro_downgrade_triggered:
+            sc.rating = 'Buy'
+            _mw_msg = 'Macro Headwind / High Downside Risk'
+            if sc.rating_note and _mw_msg not in sc.rating_note:
+                sc.rating_note = f'{sc.rating_note} | {_mw_msg}'
+            elif not sc.rating_note:
+                sc.rating_note = _mw_msg
         if value_trap_flag and sc.action_status not in ('AVOID / EXIT', 'WATCHLIST'):
             sc.action_status = 'WATCHLIST'
             sc.action_reason = f"Value Trap Risk: {', '.join(vt_res['triggers'])}"

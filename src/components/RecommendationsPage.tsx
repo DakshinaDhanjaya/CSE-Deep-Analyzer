@@ -35,6 +35,28 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
     overall_macro_score?: number;
     as_of_date?: string;
     source?: string;
+    macro_regime_version?: string;
+    macro_coverage?: number;
+    top10_macro?: {
+      overall_score: number;
+      base_score: number;
+      coverage: number;
+      low_confidence: boolean;
+    };
+    interactions?: Record<
+      string,
+      { active: boolean; label: string; intensity: number; sectors: string[] }
+    >;
+    sector_macro_impacts?: Array<{
+      sector: string;
+      macro_impact_score: number;
+      macro_stance: string;
+    }>;
+    calibration_meta?: {
+      calibration_version?: string;
+      shrinkage_alpha?: number;
+      mode?: string;
+    };
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -373,21 +395,25 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
         subtitle="5-Pillar Quantitative CSE Screener, Safety Calibration & Sri Lanka Macro Overlay"
         actions={
           <>
-            {macroContext?.regime_label && (
-              <StatusBadge
-                variant={
-                  (macroContext.overall_macro_score ?? 0) >= 10
-                    ? 'emerald'
-                    : (macroContext.overall_macro_score ?? 0) <= -10
-                      ? 'rose'
-                      : 'slate'
-                }
-                title={`Active SL Macro Regime (${macroContext.as_of_date || ''} | ${macroContext.source || ''})`}
-              >
-                SL Macro: {macroContext.regime_label} ({(macroContext.overall_macro_score ?? 0) >= 0 ? '+' : ''}
-                {macroContext.overall_macro_score ?? 0})
-              </StatusBadge>
-            )}
+            {macroContext?.regime_label && (() => {
+              const effMacro = macroContext.top10_macro?.overall_score ?? macroContext.overall_macro_score ?? 0;
+              const covPct =
+                macroContext.top10_macro?.coverage != null
+                  ? Math.round(macroContext.top10_macro.coverage * 100)
+                  : macroContext.macro_coverage != null
+                    ? Math.round(macroContext.macro_coverage * 100)
+                    : null;
+              return (
+                <StatusBadge
+                  variant={effMacro >= 10 ? 'emerald' : effMacro <= -10 ? 'rose' : 'slate'}
+                  title={`Active SL Macro Regime (${macroContext.macro_regime_version || 'top10_v2_calibrated'} | ${macroContext.as_of_date || ''} | ${macroContext.source || ''})`}
+                >
+                  SL Macro: {macroContext.regime_label} ({effMacro >= 0 ? '+' : ''}
+                  {effMacro}
+                  {covPct != null ? ` · Cov ${covPct}%` : ''})
+                </StatusBadge>
+              );
+            })()}
             <button
               type="button"
               onClick={() => setShowDisclaimer((v) => !v)}
@@ -966,6 +992,63 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
           );
         })}
       </div>
+
+      {(macroContext?.sector_macro_impacts?.length || macroContext?.interactions) ? (() => {
+        const secs = [...(macroContext.sector_macro_impacts || [])].sort(
+          (a, b) => b.macro_impact_score - a.macro_impact_score
+        );
+        const topRes = secs.slice(0, 3);
+        const botHead = secs.slice(-3).reverse();
+        const activeInters = macroContext.interactions
+          ? (Object.entries(macroContext.interactions) as Array<
+              [string, { active: boolean; label: string; intensity: number; sectors: string[] }]
+            >).filter(([, v]) => v?.active)
+          : [];
+        if (topRes.length === 0 && activeInters.length === 0) return null;
+        return (
+          <div className={`${t.card} px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono`}>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className={`font-bold uppercase tracking-wider ${t.muted}`}>
+                Sector Macro Alignment:
+              </span>
+              {topRes.map((s) => (
+                <StatusBadge
+                  key={`res-${s.sector}`}
+                  variant={s.macro_impact_score >= 0 ? 'emerald' : 'slate'}
+                  title={`Macro stance: ${s.macro_stance}`}
+                >
+                  {s.sector} {s.macro_impact_score >= 0 ? '+' : ''}{s.macro_impact_score.toFixed(0)}
+                </StatusBadge>
+              ))}
+              {botHead.map((s) => (
+                <StatusBadge
+                  key={`hd-${s.sector}`}
+                  variant={s.macro_impact_score <= -15 ? 'rose' : 'amber'}
+                  title={`Macro stance: ${s.macro_stance}`}
+                >
+                  {s.sector} {s.macro_impact_score >= 0 ? '+' : ''}{s.macro_impact_score.toFixed(0)}
+                </StatusBadge>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeInters.map(([k, inter]) => (
+                <StatusBadge
+                  key={k}
+                  variant={k === 'credit_easing_tailwind' ? 'emerald' : 'rose'}
+                  title={`Active Interaction: ${inter.label} (${Math.round(inter.intensity * 100)}%)`}
+                >
+                  {inter.label}
+                </StatusBadge>
+              ))}
+              {macroContext.top10_macro?.low_confidence && (
+                <StatusBadge variant="amber" title="Fewer than 60% of Top-10 macro weights populated">
+                  Low Macro Coverage
+                </StatusBadge>
+              )}
+            </div>
+          </div>
+        );
+      })() : null}
 
       <div className={`${t.card} overflow-x-auto lg:overflow-x-visible w-full`}>
         <table className="table-fixed w-full min-w-[980px] lg:min-w-0 text-left border-collapse tabular-nums">
@@ -1755,6 +1838,66 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                           </div>
                         </div>
                         <QuantInsightsStrip row={r as any} />
+                        {(r.macro_price_bear != null || r.macro_price_base != null || r.macro_price_bull != null || r.macro_risk_level) && (
+                          <div className={`mt-2 pt-2 border-t ${isDark ? 'border-white/10' : 'border-slate-200'} flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums`}>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className={`font-bold uppercase tracking-wider ${t.muted}`}>
+                                Macro Price Band (1Y)
+                              </span>
+                              <span className={isDark ? 'text-rose-400 font-semibold' : 'text-rose-700 font-semibold'}>
+                                Bear {r.macro_price_bear != null ? `Rs. ${r.macro_price_bear.toFixed(2)}` : '-'}
+                              </span>
+                              <span className={`font-bold ${t.heading}`}>
+                                Base {r.macro_price_base != null ? `Rs. ${r.macro_price_base.toFixed(2)}` : '-'}
+                              </span>
+                              <span className={isDark ? 'text-emerald-400 font-semibold' : 'text-emerald-700 font-semibold'}>
+                                Bull {r.macro_price_bull != null ? `Rs. ${r.macro_price_bull.toFixed(2)}` : '-'}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              {r.macro_downside_risk_pct != null && (
+                                <span className={t.muted}>
+                                  95% Downside Risk:{' '}
+                                  <strong className={isDark ? 'text-rose-400' : 'text-rose-700'}>
+                                    -{r.macro_downside_risk_pct.toFixed(1)}%
+                                  </strong>
+                                </span>
+                              )}
+                              {r.macro_risk_reward_ratio != null && (
+                                <span className={t.muted}>
+                                  Macro R:R:{' '}
+                                  <strong className={t.heading}>{r.macro_risk_reward_ratio.toFixed(2)}x</strong>
+                                </span>
+                              )}
+                              {r.base_composite != null && r.composite != null && (
+                                <span className={t.muted}>
+                                  Composite:{' '}
+                                  <strong className={t.heading}>
+                                    {r.base_composite.toFixed(1)} → {r.composite.toFixed(1)}
+                                  </strong>
+                                  {r.macro_adjustment_pts != null
+                                    ? ` (${r.macro_adjustment_pts >= 0 ? '+' : ''}${r.macro_adjustment_pts.toFixed(1)})`
+                                    : ''}
+                                </span>
+                              )}
+                              {r.macro_risk_level && (
+                                <StatusBadge
+                                  variant={
+                                    r.macro_risk_level === 'Low'
+                                      ? 'emerald'
+                                      : r.macro_risk_level === 'Moderate'
+                                        ? 'blue'
+                                        : r.macro_risk_level === 'Elevated'
+                                          ? 'amber'
+                                          : 'rose'
+                                  }
+                                >
+                                  Risk: {r.macro_risk_level}
+                                </StatusBadge>
+                              )}
+                            </div>
+                          </div>
+                        )}
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-2.5">

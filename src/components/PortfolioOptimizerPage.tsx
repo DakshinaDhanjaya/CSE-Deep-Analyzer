@@ -167,13 +167,35 @@ interface MacroContext {
   }>;
   macro_regime_version?: string;
   macro_coverage?: number;
+  interactions?: Record<
+    string,
+    { active: boolean; label: string; intensity: number; sectors: string[] }
+  >;
+  calibration_meta?: {
+    calibration_version?: string;
+    mode?: string;
+    shrinkage_alpha?: number;
+    n_periods?: number;
+    oos_directional_hit_rate?: number | null;
+    oos_rank_ic?: number | null;
+    oos_vol_calibration_error?: number | null;
+    asymmetric_leverage_split?: boolean;
+  };
+  sector_macro_impacts?: Array<{
+    sector: string;
+    macro_impact_score: number;
+    macro_stance: string;
+  }>;
   top10_macro?: {
     overall_score: number;
     base_score: number;
     coverage: number;
     low_confidence: boolean;
+    event_overlay_pts?: number;
+    active_global_events?: number;
     categories: Array<{
       key: string;
+      label?: string;
       weight: number;
       score: number | null;
       freshness_mult: number;
@@ -546,8 +568,13 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
   const handleRefreshMacro = async (force = false) => {
     setMacroLoading(true);
     setMacroNotice(null);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 60000);
     try {
-      const res = await fetch(`/api/macro-regime/refresh?force=${force ? 'true' : 'false'}`, { method: 'POST' });
+      const res = await fetch(`/api/macro-regime/refresh?force=${force ? 'true' : 'false'}`, {
+        method: 'POST',
+        signal: controller.signal,
+      });
       const rawText = await res.text();
       let data: any = null;
       try {
@@ -564,8 +591,13 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
       if (data?.message) setMacroNotice(data.message);
       await runAnalysis(false, null, enableMacroOverlay, undefined, true);
     } catch (err: any) {
-      setMacroNotice(err?.message || 'Failed to refresh live Sri Lanka macro regime.');
+      if (err?.name === 'AbortError') {
+        setMacroNotice('Macro refresh timed out after 60s. Existing cached macro data remains active.');
+      } else {
+        setMacroNotice(err?.message || 'Failed to refresh live Sri Lanka macro regime.');
+      }
     } finally {
+      window.clearTimeout(timer);
       setMacroLoading(false);
     }
   };
@@ -1044,40 +1076,95 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
               <span className="text-xs font-bold uppercase">
                 Sri Lanka Macro &amp; Political Regime Overlay
               </span>
-              <span
-                className={`px-2 py-0.5 text-[10px] font-mono font-bold border rounded ${
-                  (result?.macro_context?.overall_macro_score ?? macroSnapshot.overall_macro_score) >= 10
-                    ? isDark
-                      ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60'
-                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : (result?.macro_context?.overall_macro_score ?? macroSnapshot.overall_macro_score) <= -10
-                      ? isDark
-                        ? 'bg-red-950/60 text-red-300 border-red-700/60'
-                        : 'bg-red-50 text-red-700 border-red-200'
-                      : isDark
-                        ? 'bg-amber-950/60 text-amber-300 border-amber-700/60'
-                        : 'bg-amber-50 text-amber-800 border-amber-200'
-                }`}
-              >
-                {result?.macro_context?.regime_label ?? macroSnapshot.regime_label} (
-                {(result?.macro_context?.overall_macro_score ?? macroSnapshot.overall_macro_score) >= 0 ? '+' : ''}
-                {result?.macro_context?.overall_macro_score ?? macroSnapshot.overall_macro_score}/100)
-              </span>
-              <span className={`text-[10px] font-mono ${mutedCls}`}>
-                Updated: {macroSnapshot.as_of_date} ({macroWhatIf ? 'what_if_scenario' : macroSnapshot.source}) | VolMult{' '}
-                {(result?.macro_context?.volatility_multiplier ?? macroSnapshot.volatility_multiplier).toFixed(2)}x
-                {macroSnapshot.top10_macro ? ` | Top-10: ${macroSnapshot.top10_macro.overall_score >= 0 ? '+' : ''}${macroSnapshot.top10_macro.overall_score} (Cov ${(macroSnapshot.top10_macro.coverage * 100).toFixed(0)}%)` : ''}
-                {macroSnapshot.top10_macro?.low_confidence ? ' | LOW CONF' : ''}
-                {macroSnapshot.freshness_summary?.median_staleness_days != null
-                  ? ` | MedAge ${macroSnapshot.freshness_summary.median_staleness_days}d`
-                  : ''}
-                {Array.isArray(macroSnapshot.active_event_overlays) && macroSnapshot.active_event_overlays.length > 0
-                  ? ` | ${macroSnapshot.active_event_overlays.length} event${macroSnapshot.active_event_overlays.length > 1 ? 's' : ''}`
-                  : ''}
-                {Array.isArray(macroSnapshot.degraded_sources) && macroSnapshot.degraded_sources.length > 0
-                  ? ` | ${macroSnapshot.degraded_sources.length} stale`
-                  : ''}
-              </span>
+              {(() => {
+                const liveTop10 = result?.macro_context?.top10_macro ?? macroSnapshot.top10_macro;
+                const displayScore =
+                  macroWhatIf || liveTop10 == null
+                    ? (result?.macro_context?.overall_macro_score ?? macroSnapshot.overall_macro_score)
+                    : liveTop10.overall_score;
+                const displayVersion =
+                  result?.macro_context?.macro_regime_version ?? macroSnapshot.macro_regime_version ?? 'top10_v2_calibrated';
+                const calMeta = result?.macro_context?.calibration_meta ?? macroSnapshot.calibration_meta;
+                const calTip = calMeta
+                  ? `Engine: ${displayVersion} | Alpha: ${calMeta.shrinkage_alpha ?? '-'} | Mode: ${calMeta.mode ?? 'prior_anchored'}${calMeta.oos_rank_ic != null ? ` | OOS Rank IC: ${calMeta.oos_rank_ic}` : ''}`
+                  : `Engine: ${displayVersion}`;
+                const interactions = result?.macro_context?.interactions ?? macroSnapshot.interactions;
+                const activeInteractions = interactions
+                  ? (Object.entries(interactions) as Array<
+                      [string, { active: boolean; label: string; intensity: number; sectors: string[] }]
+                    >).filter(([, v]) => v?.active)
+                  : [];
+                return (
+                  <>
+                    <span
+                      title={calTip}
+                      className={`px-2 py-0.5 text-[10px] font-mono font-bold border rounded ${
+                        displayScore >= 10
+                          ? isDark
+                            ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : displayScore <= -10
+                            ? isDark
+                              ? 'bg-red-950/60 text-red-300 border-red-700/60'
+                              : 'bg-red-50 text-red-700 border-red-200'
+                            : isDark
+                              ? 'bg-amber-950/60 text-amber-300 border-amber-700/60'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                      }`}
+                    >
+                      {result?.macro_context?.regime_label ?? macroSnapshot.regime_label} (
+                      {displayScore >= 0 ? '+' : ''}
+                      {displayScore}/100)
+                    </span>
+                    {liveTop10 && (
+                      <span
+                        title={calTip}
+                        className={`px-1.5 py-0.5 text-[10px] font-mono font-bold border rounded ${
+                          liveTop10.low_confidence
+                            ? isDark
+                              ? 'bg-amber-950/60 text-amber-300 border-amber-700/60'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                            : isDark
+                              ? 'bg-slate-800 text-slate-300 border-slate-700'
+                              : 'bg-white text-slate-700 border-slate-300'
+                        }`}
+                      >
+                        Cov {(liveTop10.coverage * 100).toFixed(0)}%{liveTop10.low_confidence ? ' · LOW CONF' : ''}
+                      </span>
+                    )}
+                    {activeInteractions.map(([k, inter]) => (
+                      <span
+                        key={k}
+                        title={`Active Interaction Regime (${inter.label}): intensity ${(inter.intensity * 100).toFixed(0)}% | Sectors: ${inter.sectors.join(', ')}`}
+                        className={`px-1.5 py-0.5 text-[10px] font-mono font-bold border rounded ${
+                          k === 'credit_easing_tailwind'
+                            ? isDark
+                              ? 'bg-emerald-950/50 text-emerald-300 border-emerald-700/50'
+                              : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : isDark
+                              ? 'bg-red-950/50 text-red-300 border-red-700/50'
+                              : 'bg-red-50 text-red-700 border-red-200'
+                        }`}
+                      >
+                        {inter.label}
+                      </span>
+                    ))}
+                    <span className={`text-[10px] font-mono ${mutedCls}`}>
+                      Updated: {macroSnapshot.as_of_date} ({macroWhatIf ? 'what_if_scenario' : displayVersion}) | VolMult{' '}
+                      {(result?.macro_context?.volatility_multiplier ?? macroSnapshot.volatility_multiplier).toFixed(2)}x
+                      {macroSnapshot.freshness_summary?.median_staleness_days != null
+                        ? ` | MedAge ${macroSnapshot.freshness_summary.median_staleness_days}d`
+                        : ''}
+                      {Array.isArray(macroSnapshot.active_event_overlays) && macroSnapshot.active_event_overlays.length > 0
+                        ? ` | ${macroSnapshot.active_event_overlays.length} event${macroSnapshot.active_event_overlays.length > 1 ? 's' : ''}`
+                        : ''}
+                      {Array.isArray(macroSnapshot.degraded_sources) && macroSnapshot.degraded_sources.length > 0
+                        ? ` | ${macroSnapshot.degraded_sources.length} stale`
+                        : ''}
+                    </span>
+                  </>
+                );
+              })()}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -1197,6 +1284,68 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                 </div>
               )}
               <p className={`text-xs ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>{macroSnapshot.summary}</p>
+              {(result?.macro_context?.top10_macro ?? macroSnapshot.top10_macro)?.categories && (
+                <div className={`p-3 rounded space-y-2 ${subCardCls}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className={`text-[10px] font-bold uppercase ${mutedCls}`}>
+                      Top-10 CSE Macro Categories (Calibrated Engine)
+                    </span>
+                    {(() => {
+                      const t10 = result?.macro_context?.top10_macro ?? macroSnapshot.top10_macro;
+                      if (!t10) return null;
+                      return (
+                        <span className={`text-[10px] font-mono ${mutedCls}`}>
+                          Base {t10.base_score >= 0 ? '+' : ''}{t10.base_score}
+                          {t10.event_overlay_pts ? ` | Events ${t10.event_overlay_pts >= 0 ? '+' : ''}${t10.event_overlay_pts}` : ''}
+                          {' '}| Overall {t10.overall_score >= 0 ? '+' : ''}{t10.overall_score} | Coverage {(t10.coverage * 100).toFixed(0)}%
+                        </span>
+                      );
+                    })()}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 text-[10px] font-mono">
+                    {((result?.macro_context?.top10_macro ?? macroSnapshot.top10_macro)?.categories || []).map((cat) => {
+                      const isMissing = cat.status === 'missing' || cat.score == null;
+                      const catLabel = cat.label || cat.key.replace(/_/g, ' ');
+                      return (
+                        <div
+                          key={cat.key}
+                          title={cat.note || `${catLabel} (${Math.round(cat.weight * 100)}% wt)`}
+                          className={`p-2 border rounded space-y-1 ${
+                            isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className={`font-sans font-bold capitalize truncate ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                              {catLabel}
+                            </span>
+                            <span className={mutedCls}>{Math.round(cat.weight * 100)}%</span>
+                          </div>
+                          {isMissing ? (
+                            <div className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                              Missing (Skipped)
+                            </div>
+                          ) : (
+                            <div
+                              className={`text-xs font-bold ${
+                                (cat.score ?? 0) > 0.1
+                                  ? isDark ? 'text-emerald-400' : 'text-emerald-700'
+                                  : (cat.score ?? 0) < -0.1
+                                    ? isDark ? 'text-red-400' : 'text-red-700'
+                                    : mutedCls
+                              }`}
+                            >
+                              {(cat.score ?? 0) >= 0 ? `+${Number(cat.score).toFixed(2)}` : Number(cat.score).toFixed(2)}
+                            </div>
+                          )}
+                          <div className={`text-[9px] ${mutedCls}`}>
+                            {cat.age_days != null ? `${cat.age_days}d old` : 'No date'} · {Math.round((cat.freshness_mult ?? 1) * 100)}% fresh
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                 {macroSnapshot.factors.map((f) => {
                   const val = macroWhatIf && macroWhatIf[f.key] !== undefined ? macroWhatIf[f.key] : f.score;

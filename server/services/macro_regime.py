@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
+import math
 import re
 import sqlite3
 from datetime import datetime, timezone
@@ -473,14 +474,316 @@ def compute_symbol_macro_impact(
     )
 
 
+SECTOR_MEDIAN_VOL_FALLBACK: Dict[str, float] = {
+    'Banks': 0.23,
+    'Diversified Financials': 0.29,
+    'Insurance': 0.24,
+    'Food, Beverage & Tobacco': 0.22,
+    'Materials': 0.26,
+    'Capital Goods': 0.26,
+    'Consumer Services': 0.30,
+    'Retailing': 0.26,
+    'Telecommunication Services': 0.24,
+    'Utilities': 0.22,
+    'Energy': 0.27,
+    'Health Care Equipment & Services': 0.24,
+    'Real Estate': 0.26,
+    'Transportation': 0.28,
+    'Automobiles & Components': 0.28,
+}
+
+
+def _extract_top10_factor_map(macro_snap: Dict[str, Any]) -> Dict[str, Optional[float]]:
+    """Map Top-10 category scores cleanly from top10_macro, falling back to 6-factor vector."""
+    out: Dict[str, Optional[float]] = {
+        'rates_curve': None,
+        'inflation': None,
+        'fx_usd_lkr': None,
+        'reserves_cover': None,
+        'fiscal_tax': None,
+        'imf_debt': None,
+        'gdp_credit': None,
+        'remittances_tourism': None,
+        'commodities_freight': None,
+        'political_regulatory': None,
+    }
+    t10 = macro_snap.get('top10_macro')
+    if isinstance(t10, dict) and isinstance(t10.get('categories'), list):
+        for cat in t10['categories']:
+            if isinstance(cat, dict) and cat.get('key') in out and cat.get('score') is not None:
+                out[str(cat['key'])] = clamp(float(cat['score']), -1.0, 1.0)
+    fmap = {
+        str(f['key']): clamp(float(f.get('score') or 0.0), -1.0, 1.0)
+        for f in (macro_snap.get('factors') or [])
+        if isinstance(f, dict) and 'key' in f and f.get('score') is not None
+    }
+    if out['rates_curve'] is None and 'interest_rates_cbsl' in fmap:
+        out['rates_curve'] = fmap['interest_rates_cbsl']
+    if out['inflation'] is None and 'inflation_purchasing_power' in fmap:
+        out['inflation'] = fmap['inflation_purchasing_power']
+    if out['fx_usd_lkr'] is None and 'fx_lkr_stability' in fmap:
+        out['fx_usd_lkr'] = fmap['fx_lkr_stability']
+    if out['fiscal_tax'] is None and 'fiscal_imf_tax_policy' in fmap:
+        out['fiscal_tax'] = fmap['fiscal_imf_tax_policy']
+    if out['political_regulatory'] is None and 'political_stability' in fmap:
+        out['political_regulatory'] = fmap['political_stability']
+    if out['remittances_tourism'] is None and 'external_tourism_commodities' in fmap:
+        out['remittances_tourism'] = fmap['external_tourism_commodities']
+    return out
+
+
+def compute_macro_interactions(macro_snap: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """Compute non-linear CSE factor-combination interaction regimes."""
+    fv = _extract_top10_factor_map(macro_snap)
+    rates = fv['rates_curve']
+    infl = fv['inflation']
+    fx = fv['fx_usd_lkr']
+    res = fv['reserves_cover']
+    comm = fv['commodities_freight']
+    gdp = fv['gdp_credit']
+    debt = fv['imf_debt']
+    fiscal = fv['fiscal_tax']
+    pol = fv['political_regulatory']
+
+    # 1. Stagflation Squeeze: rates < 0 AND inflation < 0
+    stag_active = (rates is not None and rates < 0.0) and (infl is not None and infl < 0.0)
+    stag_int = round(clamp(math.sqrt(abs(rates) * abs(infl)), 0.0, 1.0), 3) if stag_active else 0.0
+
+    # 2. FX Import Shock: fx < 0 AND (reserves < 0 OR commodities < 0)
+    aux_neg = min(
+        v for v in [res if (res is not None and res < 0.0) else 0.0, comm if (comm is not None and comm < 0.0) else 0.0]
+    )
+    fx_shock_active = (fx is not None and fx < 0.0) and (aux_neg < 0.0)
+    fx_shock_int = round(clamp(math.sqrt(abs(fx) * abs(aux_neg)), 0.0, 1.0), 3) if fx_shock_active else 0.0
+
+    # 3. Credit Easing Tailwind: rates > 0 AND gdp_credit > 0
+    ease_active = (rates is not None and rates > 0.0) and (gdp is not None and gdp > 0.0)
+    ease_int = round(clamp(math.sqrt(rates * gdp), 0.0, 1.0), 3) if ease_active else 0.0
+
+    # 4. Sovereign / Fiscal Stress: imf_debt < 0 AND (fiscal < 0 OR political < 0)
+    sov_aux = min(
+        v for v in [fiscal if (fiscal is not None and fiscal < 0.0) else 0.0, pol if (pol is not None and pol < 0.0) else 0.0]
+    )
+    sov_active = (debt is not None and debt < 0.0) and (sov_aux < 0.0)
+    sov_int = round(clamp(math.sqrt(abs(debt) * abs(sov_aux)), 0.0, 1.0), 3) if sov_active else 0.0
+
+    return {
+        'stagflation_squeeze': {
+            'active': stag_active,
+            'label': 'Stagflation Squeeze',
+            'intensity': stag_int,
+            'sectors': ['Retailing', 'Materials', 'Capital Goods', 'Diversified Financials', 'Automobiles & Components'],
+        },
+        'fx_import_shock': {
+            'active': fx_shock_active,
+            'label': 'FX Import Shock',
+            'intensity': fx_shock_int,
+            'sectors': ['Retailing', 'Energy', 'Automobiles & Components', 'Health Care Equipment & Services'],
+        },
+        'credit_easing_tailwind': {
+            'active': ease_active,
+            'label': 'Credit Easing Tailwind',
+            'intensity': ease_int,
+            'sectors': ['Banks', 'Diversified Financials', 'Real Estate', 'Capital Goods'],
+        },
+        'sovereign_fiscal_stress': {
+            'active': sov_active,
+            'label': 'Sovereign / Fiscal Stress',
+            'intensity': sov_int,
+            'sectors': ['Banks', 'Diversified Financials', 'Utilities', 'Insurance'],
+        },
+    }
+
+
+def compute_stock_macro_price_band(
+    *,
+    price: Optional[float],
+    sector: Optional[str],
+    macro_snap: Dict[str, Any],
+    fair_value: Optional[float] = None,
+    mos_pct: Optional[float] = None,
+    base_annual_vol: Optional[float] = None,
+    debt_to_equity: Optional[float] = None,
+    interest_coverage: Optional[float] = None,
+    is_net_cash: bool = False,
+    roe_pct: Optional[float] = None,
+    flags: Optional[List[str]] = None,
+    symbol: Optional[str] = None,
+    event_overlays: Optional[List[Dict[str, Any]]] = None,
+    horizon_years: float = 1.0,
+    risk_free_rate: float = 0.095,
+) -> Dict[str, Any]:
+    """Compute stock-level Bear/Base/Bull macro price levels and GJR-GARCH-inspired asymmetric risk."""
+    canon_sec = normalize_sector(sector)
+    flag_set = set(flags or [])
+    m_score, m_stance, _, m_drivers = compute_stock_macro_overlay(
+        sector=canon_sec,
+        macro_snap=macro_snap,
+        debt_to_equity=debt_to_equity,
+        interest_coverage=interest_coverage,
+        is_net_cash=is_net_cash,
+        mos_pct=float(mos_pct or 0.0),
+        roe_pct=float(roe_pct or 0.0),
+        symbol=symbol,
+        event_overlays=event_overlays,
+    )
+
+    interactions = macro_snap.get('interactions') or compute_macro_interactions(macro_snap)
+    inter_adj = 0.0
+    inter_labels: List[str] = []
+    if interactions['stagflation_squeeze']['active'] and canon_sec in interactions['stagflation_squeeze']['sectors']:
+        inter_adj -= 8.0 * interactions['stagflation_squeeze']['intensity']
+        inter_labels.append('Stagflation Squeeze')
+    if interactions['fx_import_shock']['active']:
+        if canon_sec in interactions['fx_import_shock']['sectors']:
+            inter_adj -= 7.0 * interactions['fx_import_shock']['intensity']
+            inter_labels.append('FX Import Shock')
+        elif canon_sec in ('Consumer Services', 'Materials', 'Transportation'):
+            inter_adj += 3.0 * interactions['fx_import_shock']['intensity']
+    if interactions['credit_easing_tailwind']['active'] and canon_sec in interactions['credit_easing_tailwind']['sectors']:
+        inter_adj += 7.5 * interactions['credit_easing_tailwind']['intensity']
+        inter_labels.append('Credit Easing')
+    if interactions['sovereign_fiscal_stress']['active']:
+        pen = 6.0 if canon_sec in interactions['sovereign_fiscal_stress']['sectors'] else 3.0
+        inter_adj -= pen * interactions['sovereign_fiscal_stress']['intensity']
+        inter_labels.append('Sovereign Stress')
+
+    raw_impact = clamp(m_score + inter_adj, -100.0, 100.0)
+
+    # Research Prior #5 Quality Gate: cap positive macro tailwinds <= 25% on loss-making/distressed firms
+    severe_distress = {'Negative Equity', 'Going Concern / Audit Flag', 'Altman Distress Zone', 'Paper-Profit Trap'}
+    weak_fundamentals = (roe_pct is not None and roe_pct < 0.0) or bool(flag_set & severe_distress)
+    if weak_fundamentals and raw_impact > 0.0:
+        raw_impact *= 0.25
+        inter_labels.append('Quality-gated tailwind')
+
+    eff_impact = round(raw_impact, 1)
+    if eff_impact >= 35.0:
+        stance = 'Strong Tailwind'
+    elif eff_impact >= 12.0:
+        stance = 'Tailwind'
+    elif eff_impact > -12.0:
+        stance = 'Neutral'
+    elif eff_impact > -35.0:
+        stance = 'Headwind'
+    else:
+        stance = 'Strong Headwind'
+
+    # Bounded annualized expected return/drift shift in [-6.0%, +4.5%]
+    delta_mu_pct = round(clamp((eff_impact / 100.0) * 6.0, -6.0, 4.5), 2)
+    delta_mu = delta_mu_pct / 100.0
+
+    # GJR-GARCH / TGARCH-inspired asymmetric volatility split
+    sigma_0 = (
+        clamp(float(base_annual_vol), 0.12, 0.85)
+        if (base_annual_vol is not None and math.isfinite(float(base_annual_vol)) and float(base_annual_vol) > 0.0)
+        else SECTOR_MEDIAN_VOL_FALLBACK.get(canon_sec, 0.25)
+    )
+    high_lev = (debt_to_equity is not None and debt_to_equity >= 1.2) or (
+        interest_coverage is not None and interest_coverage < 2.5
+    )
+    is_fin_high_beta = canon_sec in ('Diversified Financials', 'Banks')
+    sov_int = float(interactions['sovereign_fiscal_stress']['intensity']) if interactions['sovereign_fiscal_stress']['active'] else 0.0
+
+    if eff_impact < 0.0 or sov_int > 0.0:
+        stress = abs(min(0.0, eff_impact)) / 100.0
+        extra_amp = (0.10 if high_lev else 0.0) + (0.06 if is_fin_high_beta else 0.0)
+        downside_mult = clamp(1.0 + stress * (0.45 + extra_amp) + sov_int * 0.18, 1.0, 1.45)
+        upside_mult = clamp(1.0 + stress * 0.06, 0.95, 1.10)
+    else:
+        relief = eff_impact / 100.0
+        downside_mult = clamp(1.0 - relief * 0.15, 0.85, 1.0)
+        upside_mult = clamp(1.0 + relief * 0.10, 1.0, 1.12)
+
+    sigma_down = sigma_0 * downside_mult
+    sigma_up = sigma_0 * upside_mult
+    macro_vol_annual_pct = round((0.60 * sigma_down + 0.40 * sigma_up) * 100.0, 2)
+
+    # Heavy-tailed Student-t 95% tail factor (~1.85 vs Gaussian 1.645)
+    t_sqrt = math.sqrt(max(0.25, float(horizon_years)))
+    z_down_95 = 1.85
+    z_up_80 = 1.05
+    z_down_80 = 1.15
+
+    # Fundamental pull (strictly bounded so distressed/unanchored stocks cannot project absurd upside)
+    fv_pull = 0.0
+    if price and price > 0 and fair_value and fair_value > 0:
+        fv_gap = (fair_value - price) / price
+        fv_pull = clamp(fv_gap * 0.25, -0.15, 0.22)
+    mu_base = clamp(float(risk_free_rate) * 0.65 + fv_pull + delta_mu, -0.25, 0.28)
+    mu_env = clamp(mu_base, -0.18, 0.20)
+
+    downside_risk_95 = clamp(1.0 - math.exp(min(0.0, delta_mu * horizon_years) - z_down_95 * sigma_down * t_sqrt), 0.02, 0.85)
+    stress_dd = clamp(downside_risk_95 * 1.18, 0.03, 0.90)
+    macro_downside_risk_pct = round(downside_risk_95 * 100.0, 2)
+    macro_stress_drawdown_pct = round(stress_dd * 100.0, 2)
+
+    if macro_downside_risk_pct >= 45.0 or (eff_impact <= -35.0 and high_lev):
+        risk_level = 'High'
+    elif macro_downside_risk_pct >= 34.0 or eff_impact <= -20.0:
+        risk_level = 'Elevated'
+    elif macro_downside_risk_pct >= 24.0:
+        risk_level = 'Moderate'
+    else:
+        risk_level = 'Low'
+
+    p_bear: Optional[float] = None
+    p_base: Optional[float] = None
+    p_bull: Optional[float] = None
+    upside_pct: Optional[float] = None
+    base_upside_pct: Optional[float] = None
+    downside_pct: Optional[float] = None
+    rr_ratio: Optional[float] = None
+
+    if price is not None and math.isfinite(float(price)) and float(price) > 0.0:
+        p0 = float(price)
+        p_base_raw = p0 * math.exp(mu_base * horizon_years)
+        p_bear_raw = p0 * math.exp(mu_env * horizon_years - z_down_80 * sigma_down * t_sqrt)
+        p_bull_raw = p0 * math.exp(mu_env * horizon_years + z_up_80 * sigma_up * t_sqrt)
+        # Ensure strict ordering bear < base < bull
+        p_bear_raw = min(p_bear_raw, p_base_raw * 0.96)
+        p_bull_raw = max(p_bull_raw, p_base_raw * 1.04)
+        p_bear = round(max(0.01, p_bear_raw), 2)
+        p_base = round(max(0.01, p_base_raw), 2)
+        p_bull = round(max(0.01, p_bull_raw), 2)
+        upside_pct = round(((p_bull - p0) / p0) * 100.0, 2)
+        base_upside_pct = round(((p_base - p0) / p0) * 100.0, 2)
+        downside_pct = round(((p_bear - p0) / p0) * 100.0, 2)
+        rr_ratio = round(max(0.0, base_upside_pct) / max(1.0, abs(downside_pct)), 2)
+
+    combined_drivers = ', '.join(dict.fromkeys([d for d in ([m_drivers] + inter_labels) if d]))[:240]
+    return {
+        'macro_impact_score': eff_impact,
+        'macro_stance': stance,
+        'macro_drivers': combined_drivers,
+        'macro_return_shift_pct': delta_mu_pct,
+        'macro_vol_annual_pct': macro_vol_annual_pct,
+        'downside_vol_mult': round(downside_mult, 3),
+        'upside_vol_mult': round(upside_mult, 3),
+        'macro_downside_risk_pct': macro_downside_risk_pct,
+        'macro_stress_drawdown_pct': macro_stress_drawdown_pct,
+        'macro_risk_level': risk_level,
+        'macro_price_bear': p_bear,
+        'macro_price_base': p_base,
+        'macro_price_bull': p_bull,
+        'macro_upside_pct': upside_pct,
+        'macro_base_upside_pct': base_upside_pct,
+        'macro_downside_pct': downside_pct,
+        'macro_risk_reward_ratio': rr_ratio,
+        'quality_gated': bool(weak_fundamentals),
+    }
+
+
 def apply_bounded_macro_rating_adjustment(
     composite: Optional[float],
     rating: str,
     rating_eligible: bool,
     flags: List[str],
     macro_impact_score: float,
+    macro_risk_level: Optional[str] = None,
+    macro_risk_reward_ratio: Optional[float] = None,
 ) -> Tuple[Optional[float], str]:
-    """Bounded [-6.0, +6.0] composite adjustment; harmonized with calibration.py gates."""
+    """Bounded [-6.0, +6.0] composite adjustment with asymmetric macro risk downgrade gate."""
     if composite is None:
         return None, rating
     macro_pts = round(clamp(macro_impact_score * 0.06, -6.0, 6.0), 1)
@@ -491,7 +794,12 @@ def apply_bounded_macro_rating_adjustment(
     if any(f in severe for f in flags):
         return adjusted_comp, rating
     next_rating = rating
-    if macro_impact_score <= -35.0 and rating == 'Strong Buy':
+    risk_downgrade = (
+        macro_impact_score <= -35.0
+        or macro_risk_level == 'High'
+        or (macro_risk_reward_ratio is not None and macro_risk_reward_ratio < 0.85)
+    )
+    if risk_downgrade and rating == 'Strong Buy':
         next_rating = 'Buy'
     return adjusted_comp, next_rating
 
@@ -888,37 +1196,66 @@ def compute_sector_macro_impacts(
     return results
 
 
-def compute_shrinkage_calibrated_betas(
+def _spearman_rank_ic(xs: List[float], ys: List[float]) -> Optional[float]:
+    n = len(xs)
+    if n < 2:
+        return None
+
+    def _ranks(vals: List[float]) -> List[float]:
+        order = sorted(range(n), key=lambda i: vals[i])
+        ranks = [0.0] * n
+        for r_idx, orig_idx in enumerate(order):
+            ranks[orig_idx] = float(r_idx + 1)
+        return ranks
+
+    rx, ry = _ranks(xs), _ranks(ys)
+    mx, my = sum(rx) / n, sum(ry) / n
+    cov = sum((a - mx) * (b - my) for a, b in zip(rx, ry))
+    vx = sum((a - mx) ** 2 for a in rx) ** 0.5
+    vy = sum((b - my) ** 2 for b in ry) ** 0.5
+    if vx <= 1e-9 or vy <= 1e-9:
+        return None
+    return round(cov / (vx * vy), 3)
+
+
+def calibrate_sector_betas_from_history(
     prior_betas: Dict[str, float],
     feature_rows: List[Dict[str, float]],
     target_returns: List[float],
     *,
-    shrinkage_alpha: float = 0.70,
+    realized_downside_vols: Optional[List[float]] = None,
+    shrinkage_alpha: float = 0.75,
     ridge_lambda: float = 1.0,
     train_ratio: float = 0.70,
 ) -> Dict[str, Any]:
-    """Walk-forward ridge-regularized sector beta shrinkage toward economic priors.
+    """Walk-forward ridge calibration with Bayesian shrinkage toward CSE empirical priors.
 
-    Uses a strict chronological train/test split (no lookahead bias) and preserves
-    prior economic signs when sample estimates flip sign on noisy data.
+    When n_periods < 24, enforces shrinkage_alpha >= 0.75 (empirical shift capped <= 25%)
+    and economic sign-guards so noisy small samples cannot flip established signs.
     """
     n = min(len(feature_rows), len(target_returns))
     keys = list(prior_betas.keys())
     alpha = clamp(float(shrinkage_alpha), 0.0, 1.0)
+    if n < 24:
+        alpha = max(0.75, alpha)
     lam = max(0.05, float(ridge_lambda))
 
     if n < 6 or not keys:
         return {
             'calibrated_betas': dict(prior_betas),
             'calibration_meta': {
-                'calibration_version': 'top10_shrinkage_v1',
+                'calibration_version': 'top10_v2_calibrated',
+                'n_periods': n,
                 'sample_count': n,
                 'train_count': 0,
                 'test_count': 0,
                 'shrinkage_alpha': 1.0,
                 'ridge_lambda': lam,
                 'out_of_sample_ic': None,
+                'oos_rank_ic': None,
+                'oos_directional_hit_rate': None,
                 'directional_hit_rate': None,
+                'oos_vol_calibration_error': None,
                 'mae': None,
                 'calibrated_at': datetime.now(timezone.utc).isoformat(),
                 'status': 'insufficient_history_prior_only',
@@ -929,7 +1266,6 @@ def compute_shrinkage_calibrated_betas(
     train_x, train_y = feature_rows[:split], target_returns[:split]
     test_x, test_y = feature_rows[split:n], target_returns[split:n]
 
-    # Simple univariate ridge slope per factor shrunk toward economic prior (stable on small CSE histories)
     calibrated: Dict[str, float] = {}
     for k in keys:
         prior_b = float(prior_betas[k])
@@ -937,7 +1273,7 @@ def compute_shrinkage_calibrated_betas(
         denom = sum(x * x for x in xs) + lam
         numer = sum(x * float(y) for x, y in zip(xs, train_y))
         emp_b = numer / denom if denom > 1e-9 else prior_b
-        # Sign guard: reject noisy sign flips opposite to strong economic priors
+        # Economic sign-guard: block noisy sign flips opposite to established CSE priors
         if prior_b != 0.0 and (emp_b * prior_b) < 0.0:
             emp_b = prior_b * 0.25
         blended = alpha * prior_b + (1.0 - alpha) * emp_b
@@ -947,8 +1283,8 @@ def compute_shrinkage_calibrated_betas(
     mae = sum(abs(p - y) for p, y in zip(preds, test_y)) / max(1, len(test_y))
     hits = sum(1 for p, y in zip(preds, test_y) if (p >= 0 and y >= 0) or (p < 0 and y < 0))
     hit_rate = hits / max(1, len(test_y))
+    rank_ic = _spearman_rank_ic(preds, test_y)
 
-    # Pearson IC on out-of-sample window
     ic_val: Optional[float] = None
     if len(test_y) >= 2:
         mp = sum(preds) / len(preds)
@@ -959,22 +1295,52 @@ def compute_shrinkage_calibrated_betas(
         if vp > 1e-9 and vy > 1e-9:
             ic_val = round(cov / (vp * vy), 3)
 
+    vol_err: Optional[float] = None
+    if realized_downside_vols and len(realized_downside_vols) >= n:
+        test_vols = [float(v) for v in realized_downside_vols[split:n]]
+        pred_vol = sum(float(v) for v in realized_downside_vols[:split]) / max(1, split)
+        vol_err = round(sum(abs(pred_vol - v) for v in test_vols) / max(1, len(test_vols)), 4)
+
     return {
         'calibrated_betas': calibrated,
         'calibration_meta': {
-            'calibration_version': 'top10_shrinkage_v1',
+            'calibration_version': 'top10_v2_calibrated',
+            'n_periods': n,
             'sample_count': n,
             'train_count': len(train_y),
             'test_count': len(test_y),
-            'shrinkage_alpha': alpha,
+            'shrinkage_alpha': round(alpha, 3),
             'ridge_lambda': lam,
             'out_of_sample_ic': ic_val,
+            'oos_rank_ic': rank_ic,
+            'oos_directional_hit_rate': round(hit_rate, 3),
             'directional_hit_rate': round(hit_rate, 3),
+            'oos_vol_calibration_error': vol_err,
             'mae': round(mae, 4),
             'calibrated_at': datetime.now(timezone.utc).isoformat(),
             'status': 'calibrated',
         },
     }
+
+
+def compute_shrinkage_calibrated_betas(
+    prior_betas: Dict[str, float],
+    feature_rows: List[Dict[str, float]],
+    target_returns: List[float],
+    *,
+    shrinkage_alpha: float = 0.70,
+    ridge_lambda: float = 1.0,
+    train_ratio: float = 0.70,
+) -> Dict[str, Any]:
+    """Backward-compatible wrapper around calibrate_sector_betas_from_history."""
+    return calibrate_sector_betas_from_history(
+        prior_betas,
+        feature_rows,
+        target_returns,
+        shrinkage_alpha=shrinkage_alpha,
+        ridge_lambda=ridge_lambda,
+        train_ratio=train_ratio,
+    )
 
 
 def get_current_macro_regime() -> Dict[str, Any]:
@@ -994,13 +1360,15 @@ def get_current_macro_regime() -> Dict[str, Any]:
     snap['active_event_overlays'] = active_events
     top10 = compute_top10_macro_score(enriched_inds, event_overlays=active_events)
     snap['top10_macro'] = top10
-    snap['macro_regime_version'] = 'top10_v1'
+    snap['interactions'] = compute_macro_interactions(snap)
+    snap['macro_regime_version'] = 'top10_v2_calibrated'
     snap['macro_coverage'] = top10.get('coverage')
     snap['sector_macro_impacts'] = compute_sector_macro_impacts(snap, event_overlays=active_events)
     snap['calibration_meta'] = {
-        'calibration_version': 'top10_shrinkage_v1',
-        'mode': 'prior_anchored',
-        'shrinkage_alpha': 0.70,
+        'calibration_version': 'top10_v2_calibrated',
+        'mode': 'prior_anchored_bayesian_shrinkage',
+        'shrinkage_alpha': 0.75,
+        'asymmetric_leverage_split': True,
     }
     return snap
 
