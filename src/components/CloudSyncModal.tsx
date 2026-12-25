@@ -373,7 +373,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                     type="button"
                     onClick={handleQuickSyncPending}
                     disabled={pushing || previewing || !status?.configured}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-bold transition-colors disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 btn-primary text-[11px] font-semibold disabled:opacity-50"
                   >
                     {pushing && <Loader2 size={12} className="animate-spin" />}
                     {pushing ? 'Syncing...' : `Quick Sync Pending (${totalPendingOrFailed})`}
@@ -712,7 +712,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                       ? 'Click Preview Changes first'
                       : undefined
                 }
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-colors disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 btn-primary text-xs font-semibold disabled:opacity-40"
               >
                 {pushing && <Loader2 size={13} className="animate-spin" />}
                 {pushing ? 'Syncing...' : 'Sync Now'}

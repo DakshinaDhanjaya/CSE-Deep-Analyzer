@@ -823,7 +823,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
             type="button"
             onClick={() => runAnalysis(false)}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-5 py-2 bg-[#1A73E8] text-white text-xs font-bold uppercase rounded-md shadow-sm hover:bg-blue-700 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 px-5 py-2 btn-primary text-xs font-bold uppercase disabled:opacity-60"
           >
             <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
             {loading ? 'Generating...' : 'Generate Plan'}
@@ -1365,7 +1365,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                   <button
                     type="button"
                     onClick={() => runAnalysis(false)}
-                    className="px-3 py-1 bg-[#1A73E8] text-white text-[10px] font-bold uppercase rounded hover:bg-blue-700"
+                    className="px-3 py-1 btn-primary text-[10px] font-bold uppercase"
                   >
                     Apply What-If Scenario
                   </button>
@@ -1551,7 +1551,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                   <button
                     type="button"
                     onClick={handleExportOrderCsv}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#1A73E8] text-white text-[10px] font-bold uppercase rounded hover:bg-blue-700"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 btn-primary text-[10px] font-bold uppercase"
                   >
                     <Download size={11} />
                     Export CSV

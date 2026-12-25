@@ -914,7 +914,7 @@ export default function LabelReviewPage() {
                         type="button"
                         disabled={busyKey === 'list_bulk_approve'}
                         onClick={() => void handleBulkApproveList()}
-                        className="px-3 py-1 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
+                        className="px-3 py-1 text-xs font-semibold btn-primary disabled:opacity-50"
                       >
                         {busyKey === 'list_bulk_approve'
                           ? 'Approving...'
@@ -975,7 +975,7 @@ export default function LabelReviewPage() {
                             <button
                               type="button"
                               onClick={() => void handleDecision(item, 'confirm', topHint.field_name)}
-                              className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+                              className="px-2.5 py-1 text-xs font-semibold btn-primary"
                             >
                               Accept
                             </button>
@@ -1270,10 +1270,10 @@ export default function LabelReviewPage() {
                     <button
                       onClick={() => void handleDecision(currentItem, 'confirm')}
                       disabled={!canConfirm || busyKey === currentKey}
-                      className="px-4 py-3 text-sm font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40 flex items-center justify-between"
+                      className="px-4 py-3 text-sm font-semibold btn-primary disabled:opacity-40 flex items-center justify-between"
                     >
                       <span>Yes, that&apos;s right</span>
-                      <kbd className="px-1.5 py-0.5 text-[10px] rounded bg-emerald-800/40">Y</kbd>
+                      <kbd className="px-1.5 py-0.5 text-[10px] rounded bg-white/20">Y</kbd>
                     </button>
                     <button
                       onClick={() => setPickingOther((p) => !p)}
@@ -1324,7 +1324,7 @@ export default function LabelReviewPage() {
                 <button
                   onClick={() => void handleConfirmSelectedQuick()}
                   disabled={!quickItems || quickItems.length === 0 || busyKey === 'quick_confirm'}
-                  className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40"
+                  className="px-4 py-1.5 text-xs font-semibold btn-primary disabled:opacity-40"
                 >
                   Confirm selected
                 </button>

@@ -19,17 +19,22 @@
   /* Studio (Light) */
   --bg-canvas: #F2F2F7;
   --bg-surface: #FFFFFF;
+  --bg-surface-elevated: #FFFFFF;
+  --bg-elevated: #FFFFFF;
   --bg-inset: #F7F7FA;
   --bg-hover: #ECECF1;
   --bg-overlay: #FFFFFF;
+  --border-hairline: rgba(60, 60, 67, 0.10);
   --border-subtle: rgba(60, 60, 67, 0.10);
   --border-strong: rgba(60, 60, 67, 0.18);
+  --border-default: rgba(60, 60, 67, 0.16);
   --text-primary: #000000;
   --text-secondary: rgba(60, 60, 67, 0.65);
   --text-muted: rgba(60, 60, 67, 0.42);
   --accent: #007AFF;
   --accent-hover: #0062CC;
   --accent-text: #0062CC;
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
 
   /* Local app compatibility aliases */
   --bg: var(--bg-canvas);
@@ -49,17 +54,22 @@ html.dark {
   /* Studio (Dark) */
   --bg-canvas: #06070A;
   --bg-surface: #14161B;
+  --bg-surface-elevated: #1A1D24;
+  --bg-elevated: #1A1D24;
   --bg-inset: #1C1F26;
   --bg-hover: #242832;
   --bg-overlay: #1A1D24;
+  --border-hairline: rgba(255, 255, 255, 0.08);
   --border-subtle: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.14);
+  --border-default: rgba(255, 255, 255, 0.12);
   --text-primary: #F5F5F7;
   --text-secondary: rgba(235, 235, 245, 0.62);
   --text-muted: rgba(235, 235, 245, 0.40);
   --accent: #0A84FF;
   --accent-hover: #409CFF;
   --accent-text: #409CFF;
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
 
   --bg: var(--bg-canvas);
   --surface: var(--bg-surface);
@@ -84,33 +94,43 @@ html[data-ui-theme="classic"] {
 
   --bg-canvas: #F8FAFC;
   --bg-surface: #FFFFFF;
+  --bg-surface-elevated: #FFFFFF;
+  --bg-elevated: #FFFFFF;
   --bg-inset: #F1F5F9;
   --bg-hover: #E2E8F0;
   --bg-overlay: #FFFFFF;
+  --border-hairline: #E2E8F0;
   --border-subtle: #E2E8F0;
   --border-strong: #CBD5E1;
+  --border-default: #CBD5E1;
   --text-primary: #0F172A;
   --text-secondary: #334155;
   --text-muted: #64748B;
   --accent: #2563EB;
   --accent-hover: #1D4ED8;
   --accent-text: #1D4ED8;
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 html.dark[data-ui-theme="classic"] {
   --bg-canvas: #0B0F19;
   --bg-surface: #0F172A;
+  --bg-surface-elevated: #1E293B;
+  --bg-elevated: #1E293B;
   --bg-inset: #1E293B;
   --bg-hover: #1E293B;
   --bg-overlay: #0F172A;
+  --border-hairline: #334155;
   --border-subtle: #334155;
   --border-strong: rgba(255, 255, 255, 0.14);
+  --border-default: rgba(255, 255, 255, 0.14);
   --text-primary: #F1F5F9;
   --text-secondary: #CBD5E1;
   --text-muted: #94A3B8;
   --accent: #3B82F6;
   --accent-hover: #2563EB;
   --accent-text: #60A5FA;
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 html {
@@ -328,6 +348,19 @@ html.dark .segmented-thumb-active {
 }
 .btn-destructive:hover {
   background-color: rgba(244, 63, 94, 0.20);
+}
+
+.btn-ghost {
+  background-color: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  border-radius: var(--radius-control);
+  corner-shape: squircle;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.btn-ghost:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 .accent-soft-btn {

@@ -715,7 +715,7 @@ export default function ReportDownloaderPage() {
               <button
                 onClick={handleStartLocalExtract}
                 disabled={localExtPending !== null}
-                className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider hover:bg-emerald-700 disabled:opacity-50 flex items-center gap-1"
+                className="px-3 py-1.5 btn-primary text-[10px] font-bold uppercase tracking-wider disabled:opacity-50 flex items-center gap-1"
               >
                 <Play size={12} /> Run Local Extraction (0 API)
               </button>
@@ -822,7 +822,7 @@ export default function ReportDownloaderPage() {
                 <button
                   onClick={() => handleRunPresetNow(p)}
                   disabled={busy !== null}
-                  className="px-2 py-0.5 bg-emerald-600 text-white rounded text-[10px] font-bold uppercase hover:bg-emerald-700"
+                  className="px-2 py-0.5 btn-primary text-[10px] font-bold uppercase"
                 >
                   Run preset now
                 </button>
@@ -1456,7 +1456,7 @@ export default function ReportDownloaderPage() {
                     type="button"
                     onClick={() => runJobControl(job.id, 'resume')}
                     disabled={jobControlPending !== null}
-                    className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold uppercase hover:bg-emerald-500 disabled:opacity-50"
+                    className="px-2 py-0.5 btn-primary text-[10px] font-bold uppercase disabled:opacity-50"
                   >
                     {jobControlPending === 'resume' ? 'Resuming...' : 'Resume'}
                   </button>

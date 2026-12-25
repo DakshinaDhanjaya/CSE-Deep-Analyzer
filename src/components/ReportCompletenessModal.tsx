@@ -517,7 +517,7 @@ export default function ReportCompletenessModal({
                 type="button"
                 disabled={confirmingUnit}
                 onClick={handleConfirmUnitClick}
-                className="px-3 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white font-semibold disabled:opacity-50"
+                className="px-3 py-1 btn-secondary font-semibold disabled:opacity-50"
               >
                 {confirmingUnit ? 'Confirming...' : 'Confirm Units'}
               </button>
@@ -671,7 +671,7 @@ export default function ReportCompletenessModal({
                 type="button"
                 onClick={() => handleSave(true)}
                 disabled={saving || aiLoading}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white disabled:opacity-50 transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 btn-secondary text-xs font-semibold disabled:opacity-50"
               >
                 {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                 Accept All &amp; Save
@@ -681,7 +681,7 @@ export default function ReportCompletenessModal({
               type="button"
               onClick={() => handleSave(false)}
               disabled={saving || aiLoading || dirtyFields.size === 0}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 btn-primary text-xs font-semibold disabled:opacity-50"
             >
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
               Save Changes{dirtyFields.size > 0 ? ` (${dirtyFields.size})` : ''}

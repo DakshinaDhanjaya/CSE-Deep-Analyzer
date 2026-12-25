@@ -870,7 +870,7 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
                         type="button"
                         onClick={() => handleBatchControl('resume')}
                         disabled={controlPending !== null}
-                        className="flex-1 px-3 py-1.5 bg-emerald-600 text-white text-[10px] font-bold uppercase rounded-lg hover:bg-emerald-700 disabled:opacity-50 flex items-center justify-center gap-1"
+                        className="flex-1 px-3 py-1.5 btn-primary text-[10px] font-bold uppercase disabled:opacity-50 flex items-center justify-center gap-1"
                       >
                         <Play size={12} /> {controlPending === 'resume' ? 'Resuming...' : 'Resume'}
                       </button>
@@ -879,7 +879,7 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
                         type="button"
                         onClick={() => handleBatchControl('pause')}
                         disabled={controlPending !== null || tier3Status.state === 'stopping'}
-                        className="flex-1 px-3 py-1.5 bg-amber-600 text-white text-[10px] font-bold uppercase rounded-lg hover:bg-amber-700 disabled:opacity-50 flex items-center justify-center gap-1"
+                        className="flex-1 px-3 py-1.5 btn-secondary text-[10px] font-bold uppercase disabled:opacity-50 flex items-center justify-center gap-1"
                       >
                         <Pause size={12} /> {controlPending === 'pause' ? 'Pausing...' : 'Pause'}
                       </button>
@@ -908,7 +908,7 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
                     type="button"
                     onClick={() => handleBatchControl('resume')}
                     disabled={controlPending !== null}
-                    className="px-2.5 py-1 rounded bg-emerald-600 text-white text-[10px] font-bold uppercase hover:bg-emerald-500 disabled:opacity-50"
+                    className="px-2.5 py-1 btn-primary text-[10px] font-bold uppercase disabled:opacity-50"
                   >
                     {controlPending === 'resume' ? 'Resuming...' : 'Resume'}
                   </button>
