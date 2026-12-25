@@ -368,7 +368,7 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
   return (
     <PageShell>
       <PageHeader
-        icon={<Award size={18} className="text-blue-500" />}
+        icon={<Award size={18} className="text-[var(--text-secondary)]" />}
         title="Recommendations Screener"
         subtitle="5-Pillar Quantitative CSE Screener, Safety Calibration & Sri Lanka Macro Overlay"
         actions={
@@ -380,7 +380,7 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                     ? 'emerald'
                     : (macroContext.overall_macro_score ?? 0) <= -10
                       ? 'rose'
-                      : 'amber'
+                      : 'slate'
                 }
                 title={`Active SL Macro Regime (${macroContext.as_of_date || ''} | ${macroContext.source || ''})`}
               >
@@ -391,7 +391,7 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
             <button
               type="button"
               onClick={() => setShowDisclaimer((v) => !v)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-mono border rounded-lg transition-colors ${getBadgeClass('amber', isDark)}`}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-mono btn-secondary whitespace-nowrap"
               title="View research disclaimer & model notes"
             >
               <Info size={12} />
