@@ -110,6 +110,332 @@ def enrich_indicator_freshness(
     }
     return enriched, sorted(degraded), summary
 
+
+# ==========================================================================
+# Top-10 CSE Macro & Political Regime Taxonomy (Zero-Quota First + TTL Cache)
+# ==========================================================================
+TOP10_MACRO_WEIGHTS: Dict[str, float] = {
+    'rates_curve': 0.18,
+    'inflation': 0.14,
+    'fx_usd_lkr': 0.13,
+    'reserves_cover': 0.10,
+    'fiscal_tax': 0.10,
+    'imf_debt': 0.09,
+    'gdp_credit': 0.08,
+    'remittances_tourism': 0.07,
+    'commodities_freight': 0.06,
+    'political_regulatory': 0.05,  # Strictly capped at 0.05
+}
+
+# (grace_days, decay_lambda_per_day) — daily=3d, monthly=45d, annual=180d
+TOP10_DECAY_PARAMS: Dict[str, Tuple[int, float]] = {
+    'rates_curve': (14, 0.004),
+    'inflation': (45, 0.003),
+    'fx_usd_lkr': (3, 0.010),
+    'reserves_cover': (45, 0.004),
+    'fiscal_tax': (180, 0.002),
+    'imf_debt': (180, 0.002),
+    'gdp_credit': (180, 0.002),
+    'remittances_tourism': (45, 0.004),
+    'commodities_freight': (14, 0.006),
+    'political_regulatory': (21, 0.005),
+}
+
+TOP10_PRIMARY_SOURCES: Dict[str, List[str]] = {
+    'rates_curve': [
+        'https://www.cbsl.gov.lk/en/rates-and-indicators/policy-rates',
+        'https://www.cbsl.gov.lk/en/rates-and-indicators',
+    ],
+    'inflation': [
+        'https://www.statistics.gov.lk/InflationAndPrices/StaticalInformation',
+        'https://www.cbsl.gov.lk/en/rates-and-indicators',
+    ],
+    'fx_usd_lkr': [
+        'https://www.cbsl.gov.lk/en/rates-and-indicators',
+        'https://open.er-api.com/v6/latest/USD',
+    ],
+    'reserves_cover': [
+        'https://www.cbsl.gov.lk/en/rates-and-indicators',
+        'https://www.imf.org/external/datamapper/api/help',
+    ],
+    'fiscal_tax': ['https://www.imf.org/external/datamapper/profile/LKA'],
+    'imf_debt': [
+        'https://www.imf.org/external/datamapper/api/help',
+        'https://www.imf.org/external/datamapper/profile/LKA',
+    ],
+    'gdp_credit': [
+        'https://data.worldbank.org/country/sri-lanka',
+        'https://api.worldbank.org/v2/country/LKA/indicator/',
+    ],
+    'remittances_tourism': [
+        'https://www.cbsl.gov.lk/en/rates-and-indicators',
+        'https://www.sltda.gov.lk',
+    ],
+    'commodities_freight': ['https://economynext.com/feed/'],
+    'political_regulatory': [
+        'https://www.fitchratings.com',
+        'https://www.moodys.com',
+        'https://www.spglobal.com',
+        'https://www.adb.org',
+    ],
+}
+
+
+def compute_top10_freshness_mult(category_key: str, age_days: Optional[int]) -> float:
+    """Exponential decay multiplier in [0.20, 1.00] from as_of_date age."""
+    if age_days is None:
+        return 0.50
+    grace, lam = TOP10_DECAY_PARAMS.get(category_key, (45, 0.004))
+    excess = max(0, int(age_days) - grace)
+    return round(max(0.20, math.exp(-lam * excess)), 3)
+
+
+def should_skip_ttl_fetch(
+    cached_row: Optional[Dict[str, Any]],
+    *,
+    ttl_hours: int = 24,
+    force: bool = False,
+    now_dt: Optional[datetime] = None,
+) -> bool:
+    """Return True when cached indicator is still within TTL window."""
+    if force or not cached_row:
+        return False
+    fetched_raw = str(cached_row.get('fetched_at') or '').strip()
+    if not fetched_raw:
+        return False
+    now = now_dt or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    try:
+        norm = fetched_raw[:-1] + '+00:00' if fetched_raw.endswith('Z') else fetched_raw
+        ft = datetime.fromisoformat(norm)
+        if ft.tzinfo is None:
+            ft = ft.replace(tzinfo=timezone.utc)
+        elapsed_hrs = (now - ft).total_seconds() / 3600.0
+        return 0.0 <= elapsed_hrs < max(1, int(ttl_hours))
+    except Exception:
+        return False
+
+
+def compute_top10_macro_score(
+    indicators: Dict[str, Dict[str, Any]],
+    *,
+    event_overlays: Optional[List[Dict[str, Any]]] = None,
+    now_dt: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    """Deterministic Top-10 CSE Macro Score (0 AI quota).
+
+    Missing indicators are skipped (never assigned fake 0.0 certainty).
+    """
+    now = now_dt or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+
+    def _ind(k: str) -> Optional[Dict[str, Any]]:
+        obj = indicators.get(k)
+        return obj if isinstance(obj, dict) and obj.get('value') is not None else None
+
+    def _combine(parts: List[Tuple[float, float, Optional[int], str]]) -> Tuple[Optional[float], float, Optional[int], str]:
+        if not parts:
+            return None, 0.0, None, 'Missing live indicator data'
+        sc = sum(p[0] for p in parts) / len(parts)
+        cf = sum(p[1] for p in parts) / len(parts)
+        ages = [p[2] for p in parts if p[2] is not None]
+        age = min(ages) if ages else None
+        note = ', '.join(p[3] for p in parts)
+        return round(clamp(sc, -1.0, 1.0), 3), round(clamp(cf, 0.1, 1.0), 3), age, note
+
+    cat_raw: Dict[str, Tuple[Optional[float], float, Optional[int], str]] = {}
+
+    # 1. rates_curve
+    rp: List[Tuple[float, float, Optional[int], str]] = []
+    opr = _ind('cbsl_opr_pct')
+    if opr:
+        v = float(opr['value'])
+        rp.append((_piecewise_linear(v, [(6.5, 0.75), (7.75, 0.45), (8.5, 0.05), (9.0, -0.20), (11.0, -0.55), (15.0, -0.90)]), 0.90, compute_staleness_days(opr.get('as_of_date'), now), f'OPR {v:.2f}%'))
+    srr = _ind('cbsl_srr_pct')
+    if srr:
+        v = float(srr['value'])
+        rp.append((_piecewise_linear(v, [(2.0, 0.15), (3.0, -0.35), (4.5, -0.75)]), 0.85, compute_staleness_days(srr.get('as_of_date'), now), f'SRR {v:.2f}%'))
+    awpr = _ind('cbsl_awpr_pct')
+    if awpr:
+        v = float(awpr['value'])
+        rp.append((_piecewise_linear(v, [(8.5, 0.65), (10.5, 0.25), (12.5, -0.15), (16.0, -0.55), (22.0, -0.90)]), 0.90, compute_staleness_days(awpr.get('as_of_date'), now), f'AWPR {v:.2f}%'))
+    tbill = _ind('cbsl_tbill_364d_pct')
+    if tbill:
+        v = float(tbill['value'])
+        rp.append((_piecewise_linear(v, [(7.5, 0.65), (9.5, 0.25), (11.5, -0.15), (14.5, -0.55), (20.0, -0.90)]), 0.92, compute_staleness_days(tbill.get('as_of_date'), now), f'364D T-Bill {v:.2f}%'))
+    cat_raw['rates_curve'] = _combine(rp)
+
+    # 2. inflation (prefer DCS/CBSL monthly CCPI over lagging annual IMF/WB CPI)
+    ccpi = _ind('ccpi_yoy_pct') or _ind('cbsl_ccpi_yoy_pct')
+    imf_cpi = _ind('imf_cpi_yoy_pct')
+    wb_cpi = _ind('wb_cpi_yoy_pct')
+    chosen_cpi = ccpi or imf_cpi or wb_cpi
+    if chosen_cpi:
+        cv = float(chosen_cpi['value'])
+        c_score = _piecewise_linear(cv, [(-3.0, 0.10), (1.5, 0.40), (4.8, 0.55), (6.0, 0.10), (7.5, -0.35), (10.0, -0.65), (15.0, -0.90), (25.0, -1.0)])
+        c_conf = 0.92 if ccpi else (0.72 if imf_cpi else 0.55)
+        cat_raw['inflation'] = (round(clamp(c_score, -1.0, 1.0), 3), c_conf, compute_staleness_days(chosen_cpi.get('as_of_date'), now), f'CPI {cv:.2f}%')
+    else:
+        cat_raw['inflation'] = (None, 0.0, None, 'Missing CPI/CCPI data')
+
+    # 3. fx_usd_lkr
+    fx = _ind('usd_lkr_spot') or _ind('cbsl_usd_lkr')
+    if fx:
+        fv = float(fx['value'])
+        f_score = _piecewise_linear(fv, [(285.0, 0.40), (305.0, 0.20), (320.0, -0.10), (340.0, -0.50), (370.0, -0.85)])
+        cat_raw['fx_usd_lkr'] = (round(clamp(f_score, -1.0, 1.0), 3), 0.88, compute_staleness_days(fx.get('as_of_date'), now), f'USD/LKR {fv:.2f}')
+    else:
+        cat_raw['fx_usd_lkr'] = (None, 0.0, None, 'Missing USD/LKR spot')
+
+    # 4. reserves_cover
+    res_parts: List[Tuple[float, float, Optional[int], str]] = []
+    res_bn = _ind('gross_reserves_usd_bn')
+    if res_bn:
+        rv = float(res_bn['value'])
+        res_parts.append((_piecewise_linear(rv, [(1.5, -0.85), (3.0, -0.25), (5.0, 0.25), (6.5, 0.55), (9.0, 0.85)]), 0.90, compute_staleness_days(res_bn.get('as_of_date'), now), f'Reserves ${rv:.2f}B'))
+    else:
+        wb_res = _ind('wb_fx_reserves_usd')
+        if wb_res:
+            rv = float(wb_res['value']) / 1e9
+            res_parts.append((_piecewise_linear(rv, [(1.5, -0.85), (3.0, -0.25), (5.0, 0.25), (6.5, 0.55), (9.0, 0.85)]), 0.60, compute_staleness_days(wb_res.get('as_of_date'), now), f'WB Reserves ${rv:.2f}B'))
+    ca = _ind('wb_current_account_pct')
+    if ca:
+        cv = float(ca['value'])
+        res_parts.append((_piecewise_linear(cv, [(-6.0, -0.75), (-2.0, -0.25), (0.0, 0.10), (2.0, 0.45), (5.0, 0.70)]), 0.62, compute_staleness_days(ca.get('as_of_date'), now), f'CA {cv:+.2f}% GDP'))
+    cat_raw['reserves_cover'] = _combine(res_parts)
+
+    # 5. fiscal_tax
+    fb = _ind('imf_fiscal_balance_gdp_pct')
+    if fb:
+        fv = float(fb['value'])
+        cat_raw['fiscal_tax'] = (round(clamp(_piecewise_linear(fv, [(-12.0, -0.90), (-8.0, -0.50), (-5.0, -0.10), (-2.0, 0.35), (0.0, 0.65)]), -1.0, 1.0), 3), 0.72, compute_staleness_days(fb.get('as_of_date'), now), f'Fiscal {fv:+.1f}% GDP')
+    else:
+        cat_raw['fiscal_tax'] = (None, 0.0, None, 'Missing fiscal balance')
+
+    # 6. imf_debt
+    dg = _ind('imf_gross_debt_gdp_pct')
+    if dg:
+        dv = float(dg['value'])
+        cat_raw['imf_debt'] = (round(clamp(_piecewise_linear(dv, [(70.0, 0.60), (90.0, 0.10), (105.0, -0.35), (125.0, -0.80)]), -1.0, 1.0), 3), 0.72, compute_staleness_days(dg.get('as_of_date'), now), f'Debt/GDP {dv:.1f}%')
+    else:
+        cat_raw['imf_debt'] = (None, 0.0, None, 'Missing gross debt/GDP')
+
+    # 7. gdp_credit
+    gp: List[Tuple[float, float, Optional[int], str]] = []
+    gdp = _ind('imf_gdp_growth_pct') or _ind('wb_gdp_growth_pct')
+    if gdp:
+        gv = float(gdp['value'])
+        gp.append((_piecewise_linear(gv, [(-5.0, -0.90), (0.0, -0.20), (3.0, 0.35), (5.0, 0.65), (7.0, 0.85)]), 0.75 if gdp is _ind('imf_gdp_growth_pct') else 0.60, compute_staleness_days(gdp.get('as_of_date'), now), f'GDP {gv:+.1f}%'))
+    aspi = _ind('cse_aspi_30d_pct')
+    if aspi:
+        av = float(aspi['value'])
+        gp.append((_piecewise_linear(av, [(-15.0, -0.75), (-5.0, -0.30), (0.0, 0.0), (5.0, 0.35), (12.0, 0.70)]), 0.85, compute_staleness_days(aspi.get('as_of_date'), now), f'ASPI 30D {av:+.1f}%'))
+    cat_raw['gdp_credit'] = _combine(gp)
+
+    # 8. remittances_tourism
+    rtp: List[Tuple[float, float, Optional[int], str]] = []
+    rem = _ind('remittances_yoy_pct')
+    if rem:
+        rv = float(rem['value'])
+        rtp.append((_piecewise_linear(rv, [(-15.0, -0.60), (0.0, 0.0), (12.0, 0.40), (25.0, 0.70)]), 0.85, compute_staleness_days(rem.get('as_of_date'), now), f'Remit {rv:+.1f}%'))
+    tour = _ind('tourism_revenue_yoy_pct')
+    if tour:
+        tv = float(tour['value'])
+        rtp.append((_piecewise_linear(tv, [(-20.0, -0.70), (0.0, 0.0), (15.0, 0.40), (40.0, 0.75)]), 0.85, compute_staleness_days(tour.get('as_of_date'), now), f'Tourism {tv:+.1f}%'))
+    cat_raw['remittances_tourism'] = _combine(rtp)
+
+    # 9. commodities_freight
+    fuel = _ind('fuel_import_shock')
+    if fuel:
+        fv = float(fuel['value'])
+        cat_raw['commodities_freight'] = (round(clamp(fv, -1.0, 1.0), 3), 0.75, compute_staleness_days(fuel.get('as_of_date'), now), f'Fuel Shock {fv:+.2f}')
+    else:
+        cat_raw['commodities_freight'] = (None, 0.0, None, 'Missing commodity/freight proxy')
+
+    # 10. political_regulatory (capped at 0.05 weight; only populated when verified score supplied)
+    pol = _ind('political_regulatory_score')
+    if pol:
+        pv = float(pol['value'])
+        cat_raw['political_regulatory'] = (round(clamp(pv, -1.0, 1.0), 3), 0.70, compute_staleness_days(pol.get('as_of_date'), now), f'Pol/Reg {pv:+.2f}')
+    else:
+        cat_raw['political_regulatory'] = (None, 0.0, None, 'No verified political/regulatory override')
+
+    weighted_sum = 0.0
+    eff_weight_sum = 0.0
+    cov_num = 0.0
+    categories: List[Dict[str, Any]] = []
+
+    for key, w in TOP10_MACRO_WEIGHTS.items():
+        sc, cf, age, note = cat_raw[key]
+        fm = compute_top10_freshness_mult(key, age) if sc is not None else 0.0
+        ei = (w * fm * cf) if (sc is not None and cf > 0.0) else 0.0
+        if ei > 0.0 and sc is not None:
+            weighted_sum += ei * sc
+            eff_weight_sum += ei
+            cov_num += w * fm
+        categories.append(
+            {
+                'key': key,
+                'weight': w,
+                'score': sc,
+                'confidence': cf,
+                'age_days': age,
+                'freshness_mult': fm,
+                'effective_weight': round(ei, 4),
+                'status': 'ok' if sc is not None else 'missing',
+                'note': note,
+                'sources': TOP10_PRIMARY_SOURCES.get(key, []),
+            }
+        )
+
+    base_score = round(clamp(100.0 * (weighted_sum / eff_weight_sum), -100.0, 100.0), 1) if eff_weight_sum > 0 else 0.0
+    coverage = round(clamp(cov_num / sum(TOP10_MACRO_WEIGHTS.values()), 0.0, 1.0), 3)
+
+    # Time-boxed global event overlay clamped to [-15, +15]
+    event_pts = 0.0
+    active_events = 0
+    for ev in (event_overlays or []):
+        if not isinstance(ev, dict):
+            continue
+        if ev.get('symbols') or ev.get('sectors'):
+            continue  # Stock/sector-scoped events apply at overlay layer, never double-counted globally
+        exp_raw = str(ev.get('expires_at') or '').strip()
+        if not exp_raw:
+            continue
+        try:
+            exp_dt = datetime.strptime(exp_raw[:10], '%Y-%m-%d').replace(tzinfo=timezone.utc)
+            if now > exp_dt:
+                continue
+        except Exception:
+            continue
+        eff_raw = str(ev.get('effective_from') or '').strip()
+        if eff_raw:
+            try:
+                eff_dt = datetime.strptime(eff_raw[:10], '%Y-%m-%d').replace(tzinfo=timezone.utc)
+                if now < eff_dt:
+                    continue
+            except Exception:
+                continue
+        d = clamp(float(ev.get('score_delta') or 0.0), -10.0, 10.0)
+        c = clamp(float(ev.get('confidence') if ev.get('confidence') is not None else 0.75), 0.1, 1.0)
+        event_pts += d * c
+        active_events += 1
+    event_pts = round(clamp(event_pts, -15.0, 15.0), 1)
+    overall_score = round(clamp(base_score + event_pts, -100.0, 100.0), 1)
+
+    return {
+        'weights_sum': round(sum(TOP10_MACRO_WEIGHTS.values()), 4),
+        'base_score': base_score,
+        'event_overlay_pts': event_pts,
+        'active_global_events': active_events,
+        'overall_score': overall_score,
+        'coverage': coverage,
+        'low_confidence': bool(coverage < 0.60),
+        'categories': categories,
+    }
+
 TIER1_OFFICIAL = ('cbsl.gov.lk', 'treasury.gov.lk', 'statistics.gov.lk', 'cse.lk', 'sltda.gov.lk', 'open.er-api.com', 'currency-api')
 TIER2_MULTILATERAL = ('imf.org', 'worldbank.org', 'fitchratings.com', 'moodys.com', 'spglobal.com', 'adb.org')
 TIER3_VERIFIED_FINANCE = ('economynext.com', 'tradingeconomics.com', 'reuters.com', 'bloomberg.com', 'kpmg.com')
@@ -162,6 +488,14 @@ def ensure_official_indicators_table(conn: sqlite3.Connection) -> None:
         conn.execute('ALTER TABLE macro_official_indicators ADD COLUMN text_value TEXT')
     if 'source_tier' not in cols:
         conn.execute("ALTER TABLE macro_official_indicators ADD COLUMN source_tier TEXT NOT NULL DEFAULT 'Tier 2'")
+    for col_name, col_def in (
+        ('etag', 'TEXT'),
+        ('last_modified', 'TEXT'),
+        ('checksum', 'TEXT'),
+        ('ttl_hours', 'INTEGER'),
+    ):
+        if col_name not in cols:
+            conn.execute(f'ALTER TABLE macro_official_indicators ADD COLUMN {col_name} {col_def}')
 
 
 def save_official_indicator(

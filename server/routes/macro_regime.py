@@ -87,3 +87,9 @@ async def list_macro_events_endpoint():
 async def upsert_macro_event_endpoint(req: MacroEventOverlayRequest):
     saved = upsert_event_overlay(get_db(), req.model_dump())
     return {'ok': True, 'event': saved}
+
+
+@router.get('/top10')
+async def get_macro_top10_endpoint():
+    snap = get_current_macro_regime()
+    return snap.get('top10_macro') or {}

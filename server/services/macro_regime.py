@@ -16,6 +16,7 @@ from .macro_sources import (
     compute_deterministic_macro_factors,
     compute_freshness_multiplier,
     compute_staleness_days,
+    compute_top10_macro_score,
     enrich_indicator_freshness,
     fetch_all_official_indicators,
     fetch_live_sl_official_evidence,
@@ -857,7 +858,9 @@ def get_current_macro_regime() -> Dict[str, Any]:
     snap['degraded_sources'] = degraded
     snap['freshness_summary'] = fresh_summary
     snap['category_weights'] = dict(MACRO_CATEGORY_WEIGHTS)
-    snap['active_event_overlays'] = list_active_event_overlays(conn)
+    active_events = list_active_event_overlays(conn)
+    snap['active_event_overlays'] = active_events
+    snap['top10_macro'] = compute_top10_macro_score(enriched_inds, event_overlays=active_events)
     return snap
 
 
