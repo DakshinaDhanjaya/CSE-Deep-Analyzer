@@ -325,8 +325,30 @@ def _build_candidate_universe(
             100.0,
         )
 
+        # Institutional Phase 1-7 shields & unified conviction blend from persisted drivers_json
+        drv = sc.drivers
+        beneish_flag = bool(getattr(drv, 'beneish_flag', False))
+        value_trap_flag = bool(getattr(drv, 'value_trap_flag', False))
+        q_det_flag = bool(getattr(drv, 'quarterly_deterioration_flag', False))
+        zv60 = getattr(drv, 'zero_vol_ratio_60d', None)
+        mdd252 = getattr(drv, 'max_drawdown_252d', None)
+        ivol_ann = getattr(drv, 'ivol_annualized', None)
+        inv_conv = getattr(drv, 'investor_conviction_score', None)
+        crisis_s = getattr(drv, 'crisis_survival_score', None)
+        div_arist = bool(getattr(drv, 'dividend_aristocrat', False))
+        rating_note_low = str(getattr(sc, 'rating_note', '') or '').lower()
+        is_severely_stale = (
+            'Severely stale filing (>18m)' in flags
+            or 'severely stale filing' in rating_note_low
+        )
+
         is_trap = (
             safety_grade == 'High Risk'
+            or beneish_flag
+            or value_trap_flag
+            or is_severely_stale
+            or (zv60 is not None and float(zv60) > 0.35)
+            or (mdd252 is not None and float(mdd252) >= 75.0)
             or any(f in SEVERE_TRAP_FLAGS for f in flags)
             or any(f in SEVERE_TRAP_FLAGS for f in red_flags)
         )
@@ -334,13 +356,24 @@ def _build_candidate_universe(
         mos_score = clamp(((mos_pct + 30.0) / 80.0) * 100.0, 0.0, 100.0)
         tech_norm = clamp(((tech_score + 100.0) / 200.0) * 100.0, 0.0, 100.0)
         liq_norm = clamp(100.0 - liq_pen * 6.5, 0.0, 100.0)
+        eff_inv_conv = float(inv_conv) if inv_conv is not None else composite
         investability = (
-            0.38 * composite
-            + 0.22 * mos_score
-            + 0.22 * stock_safety
+            0.26 * composite
+            + 0.16 * eff_inv_conv
+            + 0.20 * mos_score
+            + 0.20 * stock_safety
             + 0.10 * tech_norm
             + 0.08 * liq_norm
         )
+        if q_det_flag:
+            investability -= 8.0
+        if ivol_ann is not None and float(ivol_ann) > 0.45:
+            investability -= 6.0
+        if crisis_s is not None and float(crisis_s) >= 80.0:
+            investability += 2.0
+        if div_arist:
+            investability += 2.0
+        investability = clamp(investability, 0.0, 100.0)
 
         div_comp = clamp(div_yield_pct / 100.0, 0.0, 0.12)
         roe_dec = clamp(roe_pct / 100.0, -0.10, 0.30)

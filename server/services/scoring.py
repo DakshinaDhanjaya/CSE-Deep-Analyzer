@@ -497,6 +497,22 @@ def compute_stock_score(inp: ScoringInput) -> ScoreRecord:
             dividend_coverage = fcf_val / abs(latest.dividends_paid)
             valuation_metrics['dividend_coverage'] = to_fixed(dividend_coverage, 2)
 
+        # Unified pre-scoring quant_context (only when explicitly supplied; preserves parity tests when None)
+        q_ctx = inp.quant_context or {}
+        if q_ctx:
+            tbill_rf = q_ctx.get('tbill_rf')
+            if pe is not None and pe > 0 and tbill_rf is not None:
+                ey_spread = (1.0 / pe) - float(tbill_rf)
+                sub_metrics.append(
+                    _SubMetricResult(
+                        key='ey_spread_tbill',
+                        label='Earnings Yield Spread vs T-Bill',
+                        pillar='valuation',
+                        score=linear_score(ey_spread, -0.06, 0.12),
+                        detail=f'EY spread {ey_spread * 100:.1f}% vs {float(tbill_rf) * 100:.1f}% T-Bill',
+                    )
+                )
+
     quality_metrics: Dict[str, Optional[Union[float, str]]] = {}
     if latest is not None:
         parent_eq = _derive_parent_equity(latest)
@@ -920,6 +936,78 @@ def compute_stock_score(inp: ScoringInput) -> ScoreRecord:
                 )
             )
 
+    # Unified longitudinal Quality & Growth integration (only when quant_context supplied; parity-safe)
+    q_ctx_long = inp.quant_context or {}
+    longi_ctx = q_ctx_long.get('longitudinal') if isinstance(q_ctx_long, dict) else None
+    if isinstance(longi_ctx, dict):
+        if not financial_sector:
+            gp_ta = longi_ctx.get('gross_profit_to_assets')
+            if gp_ta is not None:
+                sub_metrics.append(
+                    _SubMetricResult(
+                        key='gross_profit_to_assets',
+                        label='Novy-Marx GP / Assets',
+                        pillar='quality',
+                        score=linear_score(float(gp_ta), 0.05, 0.35),
+                        detail=f'GP/Assets {float(gp_ta):.2f}',
+                    )
+                )
+            ccr_5y = longi_ctx.get('ccr_5y_cum')
+            if ccr_5y is not None:
+                sub_metrics.append(
+                    _SubMetricResult(
+                        key='ccr_5y_cum',
+                        label='5Y Cumulative Cash Conversion',
+                        pillar='quality',
+                        score=linear_score(float(ccr_5y), 0.40, 1.20),
+                        detail=f'5Y OCF/NP {float(ccr_5y):.2f}x',
+                    )
+                )
+        stab_s = longi_ctx.get('earnings_stability_score')
+        if stab_s is not None:
+            sub_metrics.append(
+                _SubMetricResult(
+                    key='earnings_stability_5y',
+                    label='5Y Earnings Stability',
+                    pillar='quality',
+                    score=clamp(float(stab_s), 0.0, 100.0),
+                    detail=f'Earnings stability {float(stab_s):.0f}/100',
+                )
+            )
+        crisis_s = longi_ctx.get('crisis_survival_score')
+        if crisis_s is not None:
+            sub_metrics.append(
+                _SubMetricResult(
+                    key='crisis_survival_2020_2023',
+                    label='SL Crisis Survival (2020-2023)',
+                    pillar='quality',
+                    score=clamp(float(crisis_s), 0.0, 100.0),
+                    detail=f'Crisis survival {float(crisis_s):.0f}/100',
+                )
+            )
+        rev_cagr_5y = longi_ctx.get('revenue_cagr_5y')
+        if rev_cagr_5y is not None:
+            sub_metrics.append(
+                _SubMetricResult(
+                    key='revenue_cagr_5y',
+                    label='5Y Revenue CAGR',
+                    pillar='growth',
+                    score=linear_score(float(rev_cagr_5y), -0.05, 0.25),
+                    detail=f'5Y Rev CAGR {float(rev_cagr_5y) * 100:.1f}%',
+                )
+            )
+        eps_cagr_5y = longi_ctx.get('eps_cagr_5y')
+        if eps_cagr_5y is not None:
+            sub_metrics.append(
+                _SubMetricResult(
+                    key='eps_cagr_5y',
+                    label='5Y EPS CAGR',
+                    pillar='growth',
+                    score=linear_score(float(eps_cagr_5y), -0.05, 0.25),
+                    detail=f'5Y EPS CAGR {float(eps_cagr_5y) * 100:.1f}%',
+                )
+            )
+
     momentum_metrics: Dict[str, Optional[Union[float, str]]] = {}
     sma50_val: Optional[float] = None
     sma200_val: Optional[float] = None
@@ -1161,6 +1249,24 @@ def compute_stock_score(inp: ScoringInput) -> ScoreRecord:
             'coverage_weight': to_fixed(coverage_weight, 2),
             'anchor_present': anchor_present,
         }
+
+    # Apply bounded upstream quant_context blends (Valuation <=15%, Quality <=25%, Growth <=35%)
+    # Only executed when inp.quant_context is provided; preserves bit-for-bit parity when None.
+    if inp.quant_context:
+        ey_items = [m.score for m in sub_metrics if m.key == 'ey_spread_tbill']
+        if ey_items and computed_pillars.get('valuation', {}).get('score') is not None:
+            v_base = float(computed_pillars['valuation']['score'])
+            computed_pillars['valuation']['score'] = to_fixed(clamp(0.85 * v_base + 0.15 * ey_items[0], 0.0, 100.0), 1)
+        q_long_keys = ('gross_profit_to_assets', 'ccr_5y_cum', 'earnings_stability_5y', 'crisis_survival_2020_2023')
+        q_long_scores = [m.score for m in sub_metrics if m.key in q_long_keys]
+        if q_long_scores and computed_pillars.get('quality', {}).get('score') is not None:
+            q_base = float(computed_pillars['quality']['score'])
+            computed_pillars['quality']['score'] = to_fixed(clamp(0.75 * q_base + 0.25 * mean(q_long_scores), 0.0, 100.0), 1)
+        g_long_keys = ('revenue_cagr_5y', 'eps_cagr_5y')
+        g_long_scores = [m.score for m in sub_metrics if m.key in g_long_keys]
+        if g_long_scores and computed_pillars.get('growth', {}).get('score') is not None:
+            g_base = float(computed_pillars['growth']['score'])
+            computed_pillars['growth']['score'] = to_fixed(clamp(0.65 * g_base + 0.35 * mean(g_long_scores), 0.0, 100.0), 1)
 
     computable_composite = [
         d

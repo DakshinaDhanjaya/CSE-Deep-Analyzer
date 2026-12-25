@@ -272,10 +272,14 @@ async def get_screener(
                     'solvency': factors['solvency'],
                     'trend': factors['trend'],
                 },
-                'fair_value': _r2(fv['fair_value']),
+                'fair_value': _r2(score.fair_value if (score and score.fair_value is not None) else fv['fair_value']),
                 'fair_value_source': fv['fair_value_source'],
-                'margin_of_safety_pct': _r2(fv['margin_of_safety_pct']),
-                'upside_pct': _r2(fv['upside_pct']),
+                'margin_of_safety_pct': _r2(score.mos_pct if (score and score.mos_pct is not None) else fv['margin_of_safety_pct']),
+                'upside_pct': _r2(
+                    (((score.fair_value - latest_price.close) / latest_price.close) * 100.0)
+                    if (score and score.fair_value is not None and latest_price and latest_price.close and latest_price.close > 0)
+                    else fv['upside_pct']
+                ),
                 'valuation_status': fv['valuation_status'],
                 'valuation_models': fv['valuation_models'],
                 'stop_loss_atr': fv['stop_loss_atr'],
@@ -295,10 +299,27 @@ async def get_screener(
                 'rating_cap_reason': rating_cap_reason,
                 'valuation_method_label': fv.get('valuation_method_label'),
                 'non_voting_discount_applied': bool(fv.get('non_voting_discount_applied')),
-                'macro_impact_score': _r2(m_score),
-                'macro_stance': m_stance,
+                'macro_impact_score': _r2(score.macro_impact_score if (score and score.macro_impact_score is not None) else m_score),
+                'macro_stance': (score.macro_stance if (score and score.macro_stance) else m_stance),
                 'macro_return_adj_pct': m_ret_adj,
-                'macro_drivers': m_drivers,
+                'macro_drivers': (score.macro_drivers if (score and score.macro_drivers) else m_drivers),
+                # Additive Phase 1-7 Institutional & Longitudinal fields (single source of truth from scores.drivers_json)
+                'investor_conviction_score': _r2(score.drivers.investor_conviction_score) if score else None,
+                'trader_setup_score': _r2(score.drivers.trader_setup_score) if score else None,
+                'timeline_tier': score.drivers.timeline_tier if score else None,
+                'revenue_cagr_5y': score.drivers.revenue_cagr_5y if score else None,
+                'ccr_5y_cum': score.drivers.ccr_5y_cum if score else None,
+                'crisis_survival_score': score.drivers.crisis_survival_score if score else None,
+                'dividend_years_paid_5y': score.drivers.dividend_years_paid_5y if score else None,
+                'dividend_aristocrat': bool(score.drivers.dividend_aristocrat) if score else False,
+                'q_np_yoy_pct': score.drivers.q_np_yoy_pct if score else None,
+                'quarterly_deterioration_flag': bool(score.drivers.quarterly_deterioration_flag) if score else False,
+                'beneish_flag': bool(score.drivers.beneish_flag) if score else False,
+                'value_trap_flag': bool(score.drivers.value_trap_flag) if score else False,
+                'bank_justified_pb': score.drivers.bank_justified_pb if score else None,
+                'cost_of_equity': score.drivers.cost_of_equity if score else None,
+                'zero_vol_ratio_60d': score.drivers.zero_vol_ratio_60d if score else None,
+                'ivol_annualized': score.drivers.ivol_annualized if score else None,
                 **score_to_radar_dict(score),
             }
         )
@@ -345,7 +366,15 @@ async def get_screener(
 
     def key_fn(item: Dict[str, Any]) -> Any:
         if sort_key == 'actionable':
-            return (_rating_rank.get(str(item.get('rating')), 0), float(item['composite']) if item['composite'] is not None else -1.0)
+            return (
+                _rating_rank.get(str(item.get('rating')), 0),
+                float(item['investor_conviction_score']) if item.get('investor_conviction_score') is not None else -1.0,
+                float(item['composite']) if item['composite'] is not None else -1.0,
+            )
+        if sort_key == 'investor_conviction':
+            return float(item['investor_conviction_score']) if item.get('investor_conviction_score') is not None else -1.0
+        if sort_key == 'trader_setup':
+            return float(item['trader_setup_score']) if item.get('trader_setup_score') is not None else -1.0
         if sort_key == 'symbol':
             return str(item['symbol'])
         if sort_key == 'sector':

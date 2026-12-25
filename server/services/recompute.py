@@ -509,7 +509,25 @@ def _finalize_scored_record(
         # Through-the-cycle blended ROE for Bank Justified P/B (60% latest + 40% 5Y median)
         roe_base = longi.get('roe_normalized') if longi.get('roe_normalized') is not None else sc.drivers.metrics.roe
         roe_dec = float(roe_base) / 100.0 if abs(float(roe_base)) > 1.0 else float(roe_base)
-        sc.drivers.bank_justified_pb = compute_bank_justified_pb(roe_dec, ke)
+        just_pb = compute_bank_justified_pb(roe_dec, ke)
+        sc.drivers.bank_justified_pb = just_pb
+        # Blend bank Fair Value with BVPS * bank_justified_pb when valid BVPS exists
+        pb_cur = sc.drivers.metrics.pb
+        if (
+            just_pb is not None
+            and price is not None
+            and price > 0
+            and pb_cur is not None
+            and pb_cur > 0
+            and sc.fair_value is not None
+            and sc.fair_value > 0
+        ):
+            bvps = float(price) / float(pb_cur)
+            just_fv = bvps * float(just_pb)
+            if just_fv > 0:
+                blended_bank_fv = 0.50 * float(sc.fair_value) + 0.50 * just_fv
+                sc.fair_value = round(blended_bank_fv, 2)
+                sc.mos_pct = round(((sc.fair_value - float(price)) / sc.fair_value) * 100.0, 2)
 
     # Cyclical peak margin normalization check (non-financials)
     normalized_fv_blend_used = False
@@ -659,13 +677,38 @@ def _finalize_scored_record(
             sc.drivers.safety_grade = 'Caution'
             sc.safety_tier = 'Caution'
 
-    # Part A #1: Severe stale filing guard derived from the ACTUAL EFFECTIVE SCORED REPORT
+    # Part A #1 + Stage 1 fix: Severe stale filing guard derived from the ACTUAL EFFECTIVE report_period_used
     severe_stale = False
     now_dt = datetime.now(timezone.utc)
     eff_age_days: Optional[int] = None
     eff_fy: Optional[int] = None
-    # Primary: effective usable_rep (period_end_date / fiscal_year)
-    if usable_rep is not None:
+    # Primary authority: fiscal year parsed from sc.report_period_used (avoids older usable_rep false-flagging CINS.X0000!)
+    if sc.report_period_used:
+        m_fy = re.search(r'(20\d{2})', str(sc.report_period_used))
+        if m_fy:
+            eff_fy = int(m_fy.group(1))
+    # Match actual report row in merged `reports` for exact period_end_date
+    if reports:
+        valid_reports = [r for r in reports if (getattr(r, 'status', '') or '').lower() == 'valid']
+        if valid_reports:
+            if eff_fy is not None:
+                matching_fy = [r for r in valid_reports if int(getattr(r, 'fiscal_year', 0) or 0) == eff_fy]
+                pool = matching_fy if matching_fy else valid_reports
+            else:
+                pool = valid_reports
+                eff_fy = max((int(getattr(r, 'fiscal_year', 0) or 0) for r in valid_reports), default=0) or None
+            latest_pe_str = max(
+                (str(getattr(r, 'period_end_date', '') or '') for r in pool if getattr(r, 'period_end_date', None)),
+                default='',
+            )
+            if latest_pe_str:
+                try:
+                    pe_dt = datetime.strptime(latest_pe_str[:10], '%Y-%m-%d').replace(tzinfo=timezone.utc)
+                    eff_age_days = (now_dt - pe_dt).days
+                except ValueError:
+                    eff_age_days = None
+    # Secondary fallback ONLY when neither report_period_used nor reports provided a date/fy
+    if eff_age_days is None and eff_fy is None and usable_rep is not None:
         u_pe = (usable_rep.get('period_end_date') if isinstance(usable_rep, dict) else getattr(usable_rep, 'period_end_date', None))
         u_fy = (usable_rep.get('fiscal_year') if isinstance(usable_rep, dict) else getattr(usable_rep, 'fiscal_year', None))
         if u_fy is not None:
@@ -679,28 +722,6 @@ def _finalize_scored_record(
                 eff_age_days = (now_dt - pe_dt).days
             except ValueError:
                 eff_age_days = None
-    # Secondary: parse fiscal year from sc.report_period_used (catches CINS.X0000 "2021 Annual (Group)")
-    if sc.report_period_used:
-        m_fy = re.search(r'(20\d{2})', str(sc.report_period_used))
-        if m_fy:
-            parsed_fy = int(m_fy.group(1))
-            if eff_fy is None or parsed_fy < eff_fy:
-                eff_fy = parsed_fy
-    # Fallback: valid reports using correct attribute period_end_date
-    if eff_age_days is None and eff_fy is None and reports:
-        valid_reports = [r for r in reports if (getattr(r, 'status', '') or '').lower() == 'valid']
-        if valid_reports:
-            eff_fy = max((int(getattr(r, 'fiscal_year', 0) or 0) for r in valid_reports), default=0) or None
-            latest_pe_str = max(
-                (str(getattr(r, 'period_end_date', '') or '') for r in valid_reports if getattr(r, 'period_end_date', None)),
-                default='',
-            )
-            if latest_pe_str:
-                try:
-                    pe_dt = datetime.strptime(latest_pe_str[:10], '%Y-%m-%d').replace(tzinfo=timezone.utc)
-                    eff_age_days = (now_dt - pe_dt).days
-                except ValueError:
-                    eff_age_days = None
     if (eff_age_days is not None and eff_age_days > 540) or (eff_fy is not None and eff_fy > 0 and eff_fy < now_dt.year - 2):
         severe_stale = True
 
@@ -806,17 +827,17 @@ def _finalize_scored_record(
         ivol_annualized=ivol_val,
     )
     inv_score = sub_scores['investor_conviction_score']
-    # Longitudinal conviction adjustments (bounded 0..100)
+    # Calibrated non-double-counted longitudinal conviction adjustments (bounded 0..100)
     if (longi.get('crisis_survival_score') or 0.0) >= 80.0:
-        inv_score += 4.0
-    if (longi.get('ccr_5y_cum') or 0.0) >= 0.85 and not is_fin_sector:
-        inv_score += 3.0
-    if (longi.get('gross_profit_to_assets') or 0.0) >= 0.25 and not is_fin_sector:
         inv_score += 2.0
+    if (longi.get('ccr_5y_cum') or 0.0) >= 0.85 and not is_fin_sector:
+        inv_score += 1.0
+    if (longi.get('gross_profit_to_assets') or 0.0) >= 0.25 and not is_fin_sector:
+        inv_score += 1.0
     if (longi.get('earnings_stability_score') or 0.0) >= 70.0:
-        inv_score += 3.0
+        inv_score += 1.0
     if weak_5y_ccr_flag:
-        inv_score -= 12.0
+        inv_score -= 10.0
     if 'Heavy Share Dilution (>25% / 5Y)' in (longi.get('red_flags') or ()):
         inv_score -= 8.0
     inv_score = round(max(0.0, min(100.0, inv_score)), 1)
@@ -975,6 +996,27 @@ def recompute_all_scores() -> Dict[str, Any]:
                     latest_px_map,
                     reports,
                 )
+                # Build pre-scoring quant_context so Valuation/Quality/Growth pillars consume longitudinal + live T-Bill Rf
+                from .macro_regime import get_current_macro_regime as _get_macro_pre
+                if '_macro_snap_pre' not in locals():
+                    _macro_snap_pre = _get_macro_pre()
+                ind_pre = (_macro_snap_pre or {}).get('official_indicators') or {}
+                rf_pre: Optional[float] = None
+                if isinstance(ind_pre, dict):
+                    opr_pre = ind_pre.get('cbsl_opr_pct')
+                    if isinstance(opr_pre, dict) and opr_pre.get('value') is not None:
+                        rf_pre = float(opr_pre['value']) / 100.0
+                    elif isinstance(opr_pre, (int, float)):
+                        rf_pre = float(opr_pre) / 100.0
+                sec_low_pre = canon_sector.lower()
+                sec_model_pre = 'bank' if 'bank' in sec_low_pre else ('insurance' if 'insurance' in sec_low_pre else ('finance_lfc' if 'diversified financial' in sec_low_pre else 'non_financial'))
+                longi_pre = compute_longitudinal_profile(reports, sector_model=sec_model_pre, sl_infl_5y=0.12)
+                ke_pre = compute_cost_of_equity(rf_pre, 1.0)
+                quant_ctx_pre = {
+                    'tbill_rf': ke_pre['rf'],
+                    'cost_of_equity': ke_pre['ke'],
+                    'longitudinal': longi_pre,
+                }
                 raw_computed.append(
                     compute_stock_score(
                         ScoringInput(
@@ -990,6 +1032,7 @@ def recompute_all_scores() -> Dict[str, Any]:
                             tv_pb_fq=tv.get('tv_pb_fq'),
                             tv_div_yield=tv.get('tv_div_yield'),
                             company_market_cap=company_mcap,
+                            quant_context=quant_ctx_pre,
                         )
                     )
                 )

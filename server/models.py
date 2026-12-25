@@ -497,6 +497,7 @@ class ScoringInput(StrictBase):
     tv_pb_fq: Optional[float] = None
     tv_div_yield: Optional[float] = None
     company_market_cap: Optional[float] = None
+    quant_context: Optional[Dict[str, Any]] = None
 
 
 class ReportUnitAuditRow(StrictBase):
