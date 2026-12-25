@@ -342,6 +342,23 @@ async def get_screener(
                 'optimizer_eligible': opt_elig['optimizer_eligible'],
                 'optimizer_exclusion_reason': opt_elig['optimizer_exclusion_reason'],
                 'net_rr_block_reason': compute_net_rr_block_reason(score, latest_price.close if latest_price else None),
+                'drivers_json': score.drivers.model_dump() if score else None,
+                'avg_daily_turnover': _r2(score.drivers.metrics.avg_daily_turnover) if score else None,
+                'tech': (
+                    {
+                        'ema_9': _r2(tech_sig.get('ema_9')),
+                        'ema_21': _r2(tech_sig.get('ema_21')),
+                        'ema_50': _r2(tech_sig.get('ema_50')),
+                        'ema_200': _r2(tech_sig.get('ema_200')),
+                        'rsi_14': _r2(tech_sig.get('rsi_14')),
+                        'atr_14': _r2(tech_sig.get('atr_14')),
+                        'macd_hist': _r2(tech_sig.get('macd_hist')),
+                        'bb_lower': _r2(tech_sig.get('bb_lower')),
+                        'bb_upper': _r2(tech_sig.get('bb_upper')),
+                    }
+                    if tech_sig
+                    else None
+                ),
                 **score_to_radar_dict(score),
             }
         )

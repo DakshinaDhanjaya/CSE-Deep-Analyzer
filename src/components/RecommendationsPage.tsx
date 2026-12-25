@@ -5,6 +5,7 @@ import DisclaimerBanner from './DisclaimerBanner.js';
 import CompanySearchInput from './CompanySearchInput.js';
 import DataSyncHubModal from './DataSyncHubModal.js';
 import { DualConvictionBadges, QuantInsightsStrip } from './QuantInsights.js';
+import { extractScoreDrivers } from '../lib/quantInsights.js';
 import { getBadgeClass, useThemeTokens } from '../theme.js';
 import { actionTagClass, stageTagClass } from '../lib/utils.js';
 import {
@@ -870,7 +871,24 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
 
       {(() => {
         const displayedItems = getDisplayedItems();
-        const colSpanCount = 9;
+        const colSpanCount = screenerTableMode === 'overview' ? 9 : screenerTableMode === 'fundamentals' ? 9 : 9;
+        const fmtCompactLkr = (val?: number | null) => {
+          if (val == null || !Number.isFinite(val)) return '—';
+          const abs = Math.abs(val);
+          const sign = val < 0 ? '-' : '';
+          if (abs >= 1e12) return `${sign}Rs ${(abs / 1e12).toFixed(2)}T`;
+          if (abs >= 1e9) return `${sign}Rs ${(abs / 1e9).toFixed(2)}B`;
+          if (abs >= 1e6) return `${sign}Rs ${(abs / 1e6).toFixed(2)}M`;
+          if (abs >= 1e3) return `${sign}Rs ${(abs / 1e3).toFixed(1)}K`;
+          return `${sign}Rs ${abs.toFixed(0)}`;
+        };
+        const qualRiskVariant = (lvl?: string | null) => {
+          const low = String(lvl || '').toLowerCase();
+          if (low === 'clean' || low === 'low') return 'emerald' as const;
+          if (low === 'watch' || low === 'moderate' || low === 'medium') return 'amber' as const;
+          if (low === 'high' || low === 'critical' || low === 'red') return 'rose' as const;
+          return 'slate' as const;
+        };
         const thCls = `text-[10px] font-semibold uppercase tracking-wider py-2.5 px-2.5 ${
           isDark ? 'text-slate-400' : 'text-slate-500'
         }`;
@@ -1790,11 +1808,12 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                   )}
                 </tr>
                 {isExpanded && (
-                  <tr className="bg-[var(--bg-inset)]" style={{ overflowAnchor: 'none' }}>
-                    <td colSpan={colSpanCount} className="px-4 py-3 border-t border-b border-[var(--border-subtle)]">
-                      <div className="flex flex-wrap items-start justify-between gap-3 mb-2.5">
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <tr className="bg-[var(--bg-inset)] border-t border-b border-[var(--border-subtle)]" style={{ overflowAnchor: 'none' }}>
+                    <td colSpan={colSpanCount} className="px-4 py-3 space-y-2.5">
+                      {/* 1. Compact Top Summary Header */}
+                      <div className="flex flex-wrap items-start justify-between gap-2.5">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs">
                             <span className={`font-bold ${t.heading}`}>{r.name} ({r.symbol})</span>
                             <StatusBadge variant="blue">
                               {modelLabelMap[r.sector_model || ''] || 'CSE Equity'}
@@ -1864,25 +1883,8 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                           {r.sector_benchmark_note && (
                             <div className={`text-[11px] ${t.muted}`}>{r.sector_benchmark_note}</div>
                           )}
-                          {(note || (r.optimizer_eligible === false && (r.rating === 'Strong Buy' || r.rating === 'Buy'))) && (
-                            <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                              {note && (
-                                <StatusBadge variant="amber">
-                                  <AlertTriangle size={10} /> {note}
-                                </StatusBadge>
-                              )}
-                              {r.optimizer_eligible === false && (r.rating === 'Strong Buy' || r.rating === 'Buy') && (
-                                <StatusBadge
-                                  variant="slate"
-                                  title="Excluded by Portfolio Optimizer Institutional Trap Shield"
-                                >
-                                  Optimizer Excluded: {r.optimizer_exclusion_reason || 'Trap/Risk Shield'}
-                                </StatusBadge>
-                              )}
-                            </div>
-                          )}
                           {(r.cross_check_warning || r.stale_filing_warning) && (
-                            <div className="flex flex-wrap gap-2 text-[10px]">
+                            <div className="flex flex-wrap gap-1.5 text-[10px]">
                               {r.cross_check_warning && (
                                 <StatusBadge variant="amber">
                                   <AlertTriangle size={10} /> {r.cross_check_warning}
@@ -1896,17 +1898,17 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                             </div>
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               onSelectSymbol(r.symbol, 'technical');
                             }}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold uppercase ${t.secondaryBtn}`}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-semibold uppercase whitespace-nowrap ${t.secondaryBtn}`}
                           >
                             <span>Tech Chart</span>
-                            <ExternalLink size={11} />
+                            <ExternalLink size={10} />
                           </button>
                           <button
                             type="button"
@@ -1914,17 +1916,139 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                               e.stopPropagation();
                               onSelectSymbol(r.symbol, 'signal');
                             }}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold uppercase ${t.primaryBtn}`}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-semibold uppercase whitespace-nowrap ${t.primaryBtn}`}
                           >
                             <span>View Full Signal &amp; Charts</span>
-                            <ExternalLink size={11} />
+                            <ExternalLink size={10} />
                           </button>
                         </div>
                       </div>
 
-                      <div className={`${t.subCard} p-3 mb-2.5`}>
-                        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                          <div className="flex flex-wrap items-center gap-2">
+                      {/* 2. Base 3-Column Grid (Matches cloud-web ScreenerPage) */}
+                      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
+                        <div className={`${t.subCard} p-3 space-y-2 min-w-0`}>
+                          <div className={`font-bold uppercase text-[10px] tracking-wider ${t.heading}`}>
+                            Score Drivers, Flags &amp; Playbooks
+                          </div>
+                          {note && (
+                            <div className="text-[11px] text-amber-800 dark:text-amber-200 bg-amber-500/10 rounded-[var(--radius-chip)] p-2">
+                              {note}
+                            </div>
+                          )}
+                          {r.optimizer_eligible === false && (r.rating === 'Strong Buy' || r.rating === 'Buy') && (
+                            <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9px] font-semibold tag-mod">
+                              Optimizer Excluded: {r.optimizer_exclusion_reason || 'Trap/Risk Shield'}
+                            </div>
+                          )}
+                          {(r.playbooks ?? []).length > 0 && (
+                            <div className="flex flex-wrap gap-1">
+                              {(r.playbooks ?? []).map((pb) => (
+                                <span key={pb} data-tag-explain={pb} className="px-2 py-0.5 text-[10px] font-semibold cursor-pointer tag-playbook">
+                                  {pb}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          {(r.flags ?? []).length > 0 && (
+                            <div className="flex flex-wrap gap-1">
+                              {(r.flags ?? []).map((fl) => (
+                                <span key={fl} data-tag-explain={fl} className="px-1.5 py-0.5 text-[9px] font-medium cursor-pointer tag-sell">
+                                  {fl}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          <div className="space-y-1 text-[11px]">
+                            {(() => {
+                              const drv = extractScoreDrivers(r as any);
+                              if (drv.positive.length === 0 && drv.negative.length === 0) {
+                                return <div className={t.muted}>No score drivers recorded yet.</div>;
+                              }
+                              return (
+                                <>
+                                  {drv.positive.slice(0, 3).map((d, i) => (
+                                    <div key={`p-${i}`} className={isDark ? 'text-emerald-300' : 'text-emerald-700'}>
+                                      + {d.label}
+                                      {d.detail ? <>: <span className={t.textSecondary}>{d.detail}</span></> : null}
+                                    </div>
+                                  ))}
+                                  {drv.negative.slice(0, 3).map((d, i) => (
+                                    <div key={`n-${i}`} className={isDark ? 'text-rose-300' : 'text-rose-700'}>
+                                      - {d.label}
+                                      {d.detail ? <>: <span className={t.textSecondary}>{d.detail}</span></> : null}
+                                    </div>
+                                  ))}
+                                </>
+                              );
+                            })()}
+                          </div>
+                          {r.macro_drivers && (
+                            <div className={`text-[10px] pt-1 border-t ${t.border} ${t.muted}`}>
+                              Macro: {r.macro_drivers}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className={`${t.subCard} p-3 space-y-2 font-mono text-[11px] min-w-0`}>
+                          <div className={`font-sans font-bold uppercase text-[10px] tracking-wider ${t.heading}`}>
+                            Technical &amp; Trade Snapshot
+                          </div>
+                          {r.action_reason && (
+                            <div className={`font-sans ${t.textSecondary}`}>{r.action_reason}</div>
+                          )}
+                          <div className={`grid grid-cols-2 gap-x-3 gap-y-1 ${t.heading}`}>
+                            <div><span className={t.muted}>EMA 9/21:</span> {r.tech?.ema_9 != null ? r.tech.ema_9.toFixed(1) : '—'} / {r.tech?.ema_21 != null ? r.tech.ema_21.toFixed(1) : '—'}</div>
+                            <div><span className={t.muted}>EMA 50/200:</span> {r.tech?.ema_50 != null ? r.tech.ema_50.toFixed(1) : '—'} / {r.tech?.ema_200 != null ? r.tech.ema_200.toFixed(1) : '—'}</div>
+                            <div><span className={t.muted}>RSI / ATR:</span> {r.tech?.rsi_14 != null ? r.tech.rsi_14.toFixed(1) : '—'} / {r.tech?.atr_14 != null ? r.tech.atr_14.toFixed(2) : (r.atr_14 != null ? r.atr_14.toFixed(2) : '—')}</div>
+                            <div><span className={t.muted}>MACD Hist:</span> {r.tech?.macd_hist != null ? r.tech.macd_hist.toFixed(2) : '—'}</div>
+                            <div><span className={t.muted}>BB L/U:</span> {r.tech?.bb_lower != null ? r.tech.bb_lower.toFixed(1) : '—'} / {r.tech?.bb_upper != null ? r.tech.bb_upper.toFixed(1) : '—'}</div>
+                            <div><span className={t.muted}>52W Dist / VCP:</span> {r.pct_from_52w_high != null ? `${r.pct_from_52w_high.toFixed(1)}%` : '—'} / {r.vcp_tightness != null ? r.vcp_tightness.toFixed(2) : '—'}</div>
+                            <div>
+                              <span className={t.muted}>Upside / Risk:</span>{' '}
+                              <span className={isDark ? 'text-emerald-400' : 'text-emerald-700'}>
+                                {r.net_upside_pct != null ? `${r.net_upside_pct > 0 ? '+' : ''}${r.net_upside_pct.toFixed(1)}%` : '—'}
+                              </span>{' '}
+                              /{' '}
+                              <span className={isDark ? 'text-rose-400' : 'text-rose-700'}>
+                                {r.net_risk_pct != null ? `${r.net_risk_pct.toFixed(1)}%` : '—'}
+                              </span>
+                            </div>
+                            <div><span className={t.muted}>Avg TOV:</span> {fmtCompactLkr(r.avg_daily_turnover)}</div>
+                            <div><span className={t.muted}>Cash Conv:</span> {r.cash_conversion != null ? `${r.cash_conversion.toFixed(2)}x` : '—'}</div>
+                            {!isFin && (
+                              <>
+                                <div><span className={t.muted}>ROIC / ROCE:</span> {r.roic != null ? `${r.roic.toFixed(1)}%` : '—'} / {r.roce != null ? `${r.roce.toFixed(1)}%` : '—'}</div>
+                                <div><span className={t.muted}>EV/EBIT(DA):</span> {r.ev_ebit != null ? `${r.ev_ebit.toFixed(1)}x` : '—'} / {r.ev_ebitda != null ? `${r.ev_ebitda.toFixed(1)}x` : '—'}</div>
+                                <div><span className={t.muted}>FCF / IntCov:</span> {r.fcf_yield != null ? `${r.fcf_yield.toFixed(1)}%` : '—'} / {r.interest_coverage != null ? `${r.interest_coverage.toFixed(1)}x` : '—'}</div>
+                                <div><span className={t.muted}>Z&apos;&apos; / F-Score:</span> {r.altman_z2 != null ? r.altman_z2.toFixed(2) : '—'} / {r.piotroski_f != null ? `${r.piotroski_f}/9` : '—'}</div>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className={`${t.subCard} p-3 space-y-2 min-w-0`}>
+                          <div className={`font-bold uppercase text-[10px] tracking-wider ${t.heading}`}>
+                            Qualitative Scan &amp; Summary
+                          </div>
+                          {r.overall_risk_level ? (
+                            <>
+                              <StatusBadge variant={qualRiskVariant(r.overall_risk_level)}>
+                                {r.overall_risk_level}
+                              </StatusBadge>
+                              <p className={`text-[11px] leading-relaxed line-clamp-5 ${t.textSecondary}`}>
+                                {r.qual_summary_short || 'Qualitative scan completed.'}
+                              </p>
+                            </>
+                          ) : (
+                            <p className={`text-[11px] ${t.muted}`}>No qualitative report scan synced yet.</p>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* 3. Execution Plan, Valuation, Longitudinal & 1Y Macro Strip */}
+                      <div className={`${t.subCard} p-2.5 space-y-2`}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span className={`text-[10px] font-bold uppercase tracking-wider ${t.heading}`}>
                               CSE Trader Execution Card
                             </span>
@@ -1940,44 +2064,30 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                             )}
                             <DualConvictionBadges row={r as any} />
                           </div>
-                          <div className="flex flex-wrap items-center gap-1">
-                            {(r.playbooks ?? []).length > 0 ? (
-                              (r.playbooks ?? []).map((pb) => (
-                                <StatusBadge key={pb} semanticClass="tag-playbook">
-                                  {pb}
-                                </StatusBadge>
-                              ))
-                            ) : (
-                              <span className={`text-[10px] ${t.muted}`}>No playbook match</span>
-                            )}
-                          </div>
                         </div>
-                        {r.action_reason && (
-                          <div className={`text-[11px] mb-2 ${t.muted}`}>{r.action_reason}</div>
-                        )}
                         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[11px] font-mono tabular-nums">
                           <div>
                             <div className={t.microLabel}>Entry Zone</div>
                             <div className={`font-bold ${t.heading}`}>
                               {r.entry_zone_low != null && r.entry_zone_high != null
                                 ? `${r.entry_zone_low.toFixed(2)} - ${r.entry_zone_high.toFixed(2)}`
-                                : '-'}
+                                : '—'}
                             </div>
                           </div>
                           <div>
-                            <div className={t.microLabel}>Stop-Loss (ATR/Swing)</div>
+                            <div className={t.microLabel}>Stop-Loss</div>
                             <div className={isDark ? 'font-bold text-rose-400' : 'font-bold text-rose-700'}>
-                              {r.stop_loss != null ? `Rs. ${r.stop_loss.toFixed(2)}` : '-'}
+                              {r.stop_loss != null ? `Rs. ${r.stop_loss.toFixed(2)}` : '—'}
                             </div>
                           </div>
                           <div>
                             <div className={t.microLabel}>Target Price</div>
                             <div className={isDark ? 'font-bold text-emerald-400' : 'font-bold text-emerald-700'}>
-                              {r.target_price != null ? `Rs. ${r.target_price.toFixed(2)}` : '-'}
+                              {r.target_price != null ? `Rs. ${r.target_price.toFixed(2)}` : '—'}
                             </div>
                           </div>
                           <div>
-                            <div className={t.microLabel}>Net R:R (2.24% fees)</div>
+                            <div className={t.microLabel}>Net R:R</div>
                             <div className={`font-bold ${t.heading}`}>
                               {r.net_rr_ratio != null && r.net_rr_ratio > 0 ? (
                                 `${r.net_rr_ratio.toFixed(2)}x`
@@ -1992,24 +2102,24 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                             </div>
                           </div>
                           <div>
-                            <div className={t.microLabel}>RS vs ASPI (63D)</div>
+                            <div className={t.microLabel}>RS vs ASPI</div>
                             <div className={`font-bold ${t.heading}`}>
-                              {r.rs_rating != null ? `RS ${r.rs_rating}` : '-'}
+                              {r.rs_rating != null ? `RS ${r.rs_rating}` : '—'}
                               {r.rs_vs_aspi_63d_pct != null
                                 ? ` (${r.rs_vs_aspi_63d_pct >= 0 ? '+' : ''}${r.rs_vs_aspi_63d_pct.toFixed(1)}%)`
                                 : ''}
                             </div>
                           </div>
                           <div>
-                            <div className={t.microLabel}>10D Accum Ratio</div>
+                            <div className={t.microLabel}>10D Accum</div>
                             <div className={`font-bold ${t.heading}`}>
-                              {r.accum_ratio_10d != null ? `${r.accum_ratio_10d.toFixed(2)}x` : '-'}
+                              {r.accum_ratio_10d != null ? `${r.accum_ratio_10d.toFixed(2)}x` : '—'}
                             </div>
                           </div>
                           <div>
                             <div className={t.microLabel}>52W High Prox</div>
                             <div className={`font-bold ${t.heading}`}>
-                              {r.pct_from_52w_high != null ? `${r.pct_from_52w_high.toFixed(1)}%` : '-'}
+                              {r.pct_from_52w_high != null ? `${r.pct_from_52w_high.toFixed(1)}%` : '—'}
                             </div>
                           </div>
                         </div>
@@ -2017,24 +2127,24 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                         {(r.macro_price_bear != null || r.macro_price_base != null || r.macro_price_bull != null || r.macro_risk_level) && (
                           <div className={`mt-2 pt-2 border-t ${isDark ? 'border-white/10' : 'border-slate-200'} flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums`}>
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className={`font-bold uppercase tracking-wider ${t.muted}`}>
+                              <span className={`font-sans font-bold uppercase tracking-wider ${t.muted}`}>
                                 1Y Macro-Conditioned Range{' '}
                                 <span className="font-normal normal-case opacity-75">(≠ Intrinsic FV)</span>
                               </span>
                               <span className={isDark ? 'text-rose-400 font-semibold' : 'text-rose-700 font-semibold'}>
-                                Bear {r.macro_price_bear != null ? `Rs. ${r.macro_price_bear.toFixed(2)}` : '-'}
+                                Bear {r.macro_price_bear != null ? `Rs. ${r.macro_price_bear.toFixed(2)}` : '—'}
                               </span>
                               <span className={`font-bold ${t.heading}`}>
-                                Base {r.macro_price_base != null ? `Rs. ${r.macro_price_base.toFixed(2)}` : '-'}
+                                Base {r.macro_price_base != null ? `Rs. ${r.macro_price_base.toFixed(2)}` : '—'}
                               </span>
                               <span className={isDark ? 'text-emerald-400 font-semibold' : 'text-emerald-700 font-semibold'}>
-                                Bull {r.macro_price_bull != null ? `Rs. ${r.macro_price_bull.toFixed(2)}` : '-'}
+                                Bull {r.macro_price_bull != null ? `Rs. ${r.macro_price_bull.toFixed(2)}` : '—'}
                               </span>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
                               {r.macro_downside_risk_pct != null && (
                                 <span className={t.muted}>
-                                  95% Downside Risk:{' '}
+                                  95% Risk:{' '}
                                   <strong className={isDark ? 'text-rose-400' : 'text-rose-700'}>
                                     -{r.macro_downside_risk_pct.toFixed(1)}%
                                   </strong>
@@ -2042,22 +2152,25 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                               )}
                               {r.macro_risk_reward_ratio != null && (
                                 <span className={t.muted}>
-                                  Macro R:R:{' '}
+                                  Macro 1Y R:R:{' '}
                                   <strong className={t.heading}>{r.macro_risk_reward_ratio.toFixed(2)}x</strong>
                                 </span>
                               )}
-                              {r.base_composite != null && r.composite != null && (
+                              {applySlMacro && r.base_composite != null && r.composite != null && (
                                 <span className={t.muted}>
-                                  Composite:{' '}
+                                  Base→Final:{' '}
                                   <strong className={t.heading}>
-                                    {r.base_composite.toFixed(1)} → {r.composite.toFixed(1)}
+                                    {r.base_composite.toFixed(1)}→{r.composite.toFixed(1)}
                                   </strong>
                                   {r.macro_adjustment_pts != null
                                     ? ` (${r.macro_adjustment_pts >= 0 ? '+' : ''}${r.macro_adjustment_pts.toFixed(1)})`
                                     : ''}
                                 </span>
                               )}
-                              {r.base_rating && r.base_rating !== r.rating && (
+                              {!applySlMacro && (
+                                <span className={t.muted}>Macro OFF (Base shown)</span>
+                              )}
+                              {applySlMacro && r.base_rating && r.base_rating !== r.rating && (
                                 <StatusBadge variant="amber">
                                   {r.base_rating} → {r.rating}
                                 </StatusBadge>
@@ -2087,45 +2200,50 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                         )}
                       </div>
 
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-2.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className={`text-[10px] font-bold uppercase mr-1 ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>Green Flags:</span>
-                          {r.green_flags && r.green_flags.length > 0 ? (
-                            r.green_flags.map((gf) => (
-                              <StatusBadge key={gf} variant="emerald">+ {gf}</StatusBadge>
-                            ))
-                          ) : (
-                            <span className={`text-[10px] ${t.muted}`}>None</span>
-                          )}
+                      {/* 4. Compact Bottom Flags & Key Metrics Bar */}
+                      <div className={`flex flex-wrap items-center justify-between gap-3 pt-1.5 border-t ${t.border}`}>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={`text-[10px] font-bold uppercase ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                              Green Flags:
+                            </span>
+                            {r.green_flags && r.green_flags.length > 0 ? (
+                              r.green_flags.map((gf) => (
+                                <StatusBadge key={gf} variant="emerald">+ {gf}</StatusBadge>
+                              ))
+                            ) : (
+                              <span className={`text-[10px] ${t.muted}`}>None</span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={`text-[10px] font-bold uppercase ${isDark ? 'text-rose-400' : 'text-rose-700'}`}>
+                              Red Flags:
+                            </span>
+                            {r.red_flags && r.red_flags.length > 0 ? (
+                              r.red_flags.map((rf) => (
+                                <StatusBadge key={rf} variant="rose">! {rf}</StatusBadge>
+                              ))
+                            ) : (
+                              <span className={`text-[10px] ${t.muted}`}>None</span>
+                            )}
+                          </div>
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className={`text-[10px] font-bold uppercase mr-1 ${isDark ? 'text-rose-400' : 'text-rose-700'}`}>Red Flags:</span>
-                          {r.red_flags && r.red_flags.length > 0 ? (
-                            r.red_flags.map((rf) => (
-                              <StatusBadge key={rf} variant="rose">! {rf}</StatusBadge>
-                            ))
-                          ) : (
-                            <span className={`text-[10px] ${t.muted}`}>None</span>
-                          )}
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] font-mono tabular-nums">
+                          <span><span className={`font-sans mr-1 ${t.muted}`}>Parent P/B:</span><strong className={t.heading}>{(r.parent_pb ?? r.pb) != null ? `${(r.parent_pb ?? r.pb)!.toFixed(2)}x` : '—'}</strong></span>
+                          <span><span className={`font-sans mr-1 ${t.muted}`}>ROE:</span><strong className={t.heading}>{(r.roe ?? r.tv_roe) != null ? `${(r.roe ?? r.tv_roe)!.toFixed(1)}%` : '—'}</strong></span>
+                          <span><span className={`font-sans mr-1 ${t.muted}`}>Div %:</span><strong className={t.heading}>{(r.dividend_yield ?? r.tv_div_yield) != null ? `${(r.dividend_yield ?? r.tv_div_yield)!.toFixed(2)}%` : '—'}</strong></span>
+                          <span><span className={`font-sans mr-1 ${t.muted}`}>Cash Conv:</span><strong className={t.heading}>{r.cash_conversion != null ? `${r.cash_conversion.toFixed(2)}x` : '—'}</strong></span>
+                          <span className="inline-flex items-center gap-1">
+                            <span className={`font-sans ${t.muted}`}>Qual Scan:</span>
+                            {r.overall_risk_level ? (
+                              <StatusBadge variant={qualRiskVariant(r.overall_risk_level)}>
+                                {r.overall_risk_level}
+                              </StatusBadge>
+                            ) : (
+                              <strong className={t.muted}>—</strong>
+                            )}
+                          </span>
                         </div>
-                      </div>
-
-                      <div className={`grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-11 gap-2 text-[10px] pt-2 border-t ${t.border}`}>
-                        <div><span className={`block ${t.muted}`}>Parent P/B</span><strong>{(r.parent_pb ?? r.pb) != null ? `${(r.parent_pb ?? r.pb)!.toFixed(2)}x` : '-'}</strong></div>
-                        <div><span className={`block ${t.muted}`}>ROE</span><strong>{(r.roe ?? r.tv_roe) != null ? `${(r.roe ?? r.tv_roe)!.toFixed(1)}%` : '-'}</strong></div>
-                        <div><span className={`block ${t.muted}`}>Div %</span><strong>{(r.dividend_yield ?? r.tv_div_yield) != null ? `${(r.dividend_yield ?? r.tv_div_yield)!.toFixed(2)}%` : '-'}</strong></div>
-                        <div><span className={`block ${t.muted}`}>Cash Conv</span><strong>{r.cash_conversion != null ? `${r.cash_conversion.toFixed(2)}x` : '-'}</strong></div>
-                        {!isFin && (
-                          <>
-                            <div><span className={`block ${t.muted}`}>ROIC</span><strong>{r.roic != null ? `${r.roic.toFixed(1)}%` : '-'}</strong></div>
-                            <div><span className={`block ${t.muted}`}>ROCE</span><strong>{r.roce != null ? `${r.roce.toFixed(1)}%` : '-'}</strong></div>
-                            <div><span className={`block ${t.muted}`}>EV/EBIT</span><strong>{r.ev_ebit != null ? `${r.ev_ebit.toFixed(1)}x` : '-'}</strong></div>
-                            <div><span className={`block ${t.muted}`}>EV/EBITDA</span><strong>{r.ev_ebitda != null ? `${r.ev_ebitda.toFixed(1)}x` : '-'}</strong></div>
-                            <div><span className={`block ${t.muted}`}>FCF Yield</span><strong>{r.fcf_yield != null ? `${r.fcf_yield.toFixed(1)}%` : '-'}</strong></div>
-                            <div><span className={`block ${t.muted}`}>Int Cov</span><strong>{r.interest_coverage != null ? `${r.interest_coverage.toFixed(1)}x` : '-'}</strong></div>
-                            <div><span className={`block ${t.muted}`}>Z&apos;&apos; / F-Score</span><strong>{r.altman_z2 != null ? r.altman_z2.toFixed(2) : '-'} / {r.piotroski_f != null ? `${r.piotroski_f}/9` : '-'}</strong></div>
-                          </>
-                        )}
                       </div>
                     </td>
                   </tr>

@@ -211,3 +211,153 @@ export function fmtScore(v: number | null, digits = 0): string {
   if (v === null || !Number.isFinite(v)) return '—';
   return v.toFixed(digits);
 }
+
+export interface MergedDriverItem {
+  label: string;
+  detail?: string;
+  synthesized?: boolean;
+}
+
+function normalizeDriverEntry(raw: unknown): MergedDriverItem | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'string') {
+    const s = raw.trim();
+    return s ? { label: s } : null;
+  }
+  if (typeof raw === 'object' && !Array.isArray(raw)) {
+    const obj = raw as Record<string, unknown>;
+    const lbl = typeof obj.label === 'string' && obj.label.trim()
+      ? obj.label.trim()
+      : typeof obj.title === 'string' && obj.title.trim()
+      ? obj.title.trim()
+      : '';
+    const det = typeof obj.detail === 'string' && obj.detail.trim() ? obj.detail.trim() : undefined;
+    if (!lbl && !det) return null;
+    return { label: lbl || det!, detail: lbl ? det : undefined };
+  }
+  return null;
+}
+
+function pushUniqueDriver(list: MergedDriverItem[], seen: Set<string>, item: MergedDriverItem | null) {
+  if (!item) return;
+  const key = item.label.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (!key || seen.has(key)) return;
+  if (item.synthesized) {
+    for (const existing of seen) {
+      if (existing.includes(key) || key.includes(existing)) return;
+    }
+  }
+  seen.add(key);
+  list.push(item);
+}
+
+export function extractScoreDrivers(scoreRow: Record<string, any> | null | undefined): {
+  positive: MergedDriverItem[];
+  negative: MergedDriverItem[];
+} {
+  const positive: MergedDriverItem[] = [];
+  const negative: MergedDriverItem[] = [];
+  if (!scoreRow) return { positive, negative };
+
+  const d = parseDrivers(scoreRow.drivers ?? scoreRow.drivers_json);
+  const q = extractQuantInsights(scoreRow);
+  const seenPos = new Set<string>();
+  const seenNeg = new Set<string>();
+
+  const posSources = [d.positive, d.positive_drivers, d.green_flags, d.strengths];
+  for (const src of posSources) {
+    if (!Array.isArray(src)) continue;
+    for (const entry of src) {
+      pushUniqueDriver(positive, seenPos, normalizeDriverEntry(entry));
+    }
+  }
+
+  if (q.crisisSurvival !== null && q.crisisSurvival >= 80) {
+    pushUniqueDriver(positive, seenPos, {
+      label: 'SL Crisis Survivor (2020–2023)',
+      detail: `Crisis score ${q.crisisSurvival.toFixed(0)}/100`,
+      synthesized: true,
+    });
+  }
+  if (q.dividendAristocrat) {
+    pushUniqueDriver(positive, seenPos, {
+      label: 'Dividend Aristocrat (5Y)',
+      detail: q.dividendYearsPaid5y ? `${q.dividendYearsPaid5y} yrs paid` : undefined,
+      synthesized: true,
+    });
+  }
+  if (q.ccr5yCum !== null && q.ccr5yCum >= 1.0) {
+    pushUniqueDriver(positive, seenPos, {
+      label: 'Strong 5Y Cash Conversion',
+      detail: `${q.ccr5yCum.toFixed(2)}x cumulative OCF/NP`,
+      synthesized: true,
+    });
+  }
+  if (q.revCagr5y !== null && q.revCagr5y >= 0.12) {
+    pushUniqueDriver(positive, seenPos, {
+      label: '5Y Compounder',
+      detail: `${(q.revCagr5y * 100).toFixed(1)}% 5Y revenue CAGR`,
+      synthesized: true,
+    });
+  }
+
+  const negSources = [d.negative, d.negative_drivers, d.red_flags, d.risks];
+  for (const src of negSources) {
+    if (!Array.isArray(src)) continue;
+    for (const entry of src) {
+      pushUniqueDriver(negative, seenNeg, normalizeDriverEntry(entry));
+    }
+  }
+
+  const ratingNote = typeof scoreRow.rating_note === 'string' ? scoreRow.rating_note.trim() : '';
+  if (ratingNote && /\bcap(ped)?\b/i.test(ratingNote)) {
+    pushUniqueDriver(negative, seenNeg, { label: 'Active Rating Cap', detail: ratingNote });
+  }
+
+  if (q.beneishFlag) {
+    pushUniqueDriver(negative, seenNeg, {
+      label: q.accrualDivergenceOnly
+        ? 'High Accrual / Negative OCF Divergence'
+        : 'Earnings Manipulation Risk (Beneish M-Score)',
+      detail: q.beneishM5 !== null ? `M5 score ${q.beneishM5.toFixed(2)}` : undefined,
+      synthesized: true,
+    });
+  }
+  if (q.valueTrapFlag) {
+    pushUniqueDriver(negative, seenNeg, {
+      label: 'Value Trap Risk',
+      detail: 'Low valuation paired with deteriorating fundamentals or trend',
+      synthesized: true,
+    });
+  }
+  if (q.quarterlyDeterioration) {
+    pushUniqueDriver(negative, seenNeg, {
+      label: 'Quarterly Earnings Deterioration (YoY <= -30%)',
+      detail: q.qNpYoyPct !== null ? `Latest Q-YoY NP ${q.qNpYoyPct.toFixed(1)}%` : undefined,
+      synthesized: true,
+    });
+  }
+  if (q.ccr5yCum !== null && q.ccr5yCum < 0.6) {
+    pushUniqueDriver(negative, seenNeg, {
+      label: 'Weak 5Y Cash Conversion (<0.60x)',
+      detail: `${q.ccr5yCum.toFixed(2)}x cumulative OCF/NP`,
+      synthesized: true,
+    });
+  }
+  if (q.shareDilution5yPct !== null && q.shareDilution5yPct > 25) {
+    pushUniqueDriver(negative, seenNeg, {
+      label: 'Heavy Share Dilution (>25% / 5Y)',
+      detail: `${q.shareDilution5yPct > 0 ? '+' : ''}${q.shareDilution5yPct.toFixed(1)}% share count change`,
+      synthesized: true,
+    });
+  }
+  if (q.severelyStale) {
+    pushUniqueDriver(negative, seenNeg, {
+      label: 'Severely stale filing (>18m)',
+      detail: 'Effective financial statements are older than 18 months',
+      synthesized: true,
+    });
+  }
+
+  return { positive, negative };
+}

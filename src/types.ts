@@ -472,6 +472,19 @@ export interface ScreenerRow {
   value_trap_flag?: boolean;
   quarterly_deterioration_flag?: boolean;
   ccr_5y_cum?: number | null;
+  drivers_json?: Record<string, any> | null;
+  avg_daily_turnover?: number | null;
+  tech?: {
+    ema_9?: number | null;
+    ema_21?: number | null;
+    ema_50?: number | null;
+    ema_200?: number | null;
+    rsi_14?: number | null;
+    atr_14?: number | null;
+    macd_hist?: number | null;
+    bb_lower?: number | null;
+    bb_upper?: number | null;
+  } | null;
   rs_rating?: number | null;
   rs_vs_aspi_63d_pct?: number | null;
   rvol_20d?: number | null;
@@ -600,6 +613,19 @@ export interface FairValueSummary {
   value_trap_flag?: boolean;
   quarterly_deterioration_flag?: boolean;
   ccr_5y_cum?: number | null;
+  drivers_json?: Record<string, any> | null;
+  avg_daily_turnover?: number | null;
+  tech?: {
+    ema_9?: number | null;
+    ema_21?: number | null;
+    ema_50?: number | null;
+    ema_200?: number | null;
+    rsi_14?: number | null;
+    atr_14?: number | null;
+    macd_hist?: number | null;
+    bb_lower?: number | null;
+    bb_upper?: number | null;
+  } | null;
   rs_rating?: number | null;
   rs_vs_aspi_63d_pct?: number | null;
   rvol_20d?: number | null;
