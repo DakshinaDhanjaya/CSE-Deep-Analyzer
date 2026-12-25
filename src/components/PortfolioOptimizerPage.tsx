@@ -1470,7 +1470,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                   <div className={`text-[10px] font-bold uppercase ${mutedCls}`}>
                     CSE Fees ({result.execution_plan.fee_rate_pct}%)
                   </div>
-                  <div className={`text-sm font-mono font-bold mt-0.5 ${isDark ? 'text-amber-400' : 'text-amber-700'}`}>
+                  <div className="text-sm font-mono font-bold mt-0.5 text-[var(--text-secondary)]">
                     {fmtLkr2(result.execution_plan.estimated_fees_lkr)}
                   </div>
                 </div>
@@ -1641,7 +1641,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                                 </span>
                               </td>
                               <td className="px-3 py-2 text-right">{fmtLkr2(st.share_cost_lkr)}</td>
-                              <td className={`px-3 py-2 text-right ${isDark ? 'text-amber-400' : 'text-amber-700'}`}>
+                              <td className="px-3 py-2 text-right text-[var(--text-secondary)]">
                                 {fmtLkr2(st.est_fees_lkr)}
                               </td>
                               <td className={`px-3 py-2 text-right font-bold ${'text-[var(--accent-text)]'}`}>
@@ -1679,7 +1679,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                 <span className="font-bold uppercase tracking-wide">Grand Total Reconciliation</span>
                 <div className="flex flex-wrap items-center gap-4">
                   <span>Shares: {fmtLkr2(result.execution_plan.gross_share_cost_lkr)}</span>
-                  <span className="text-amber-300">+ Fees: {fmtLkr2(result.execution_plan.estimated_fees_lkr)}</span>
+                  <span className="text-slate-300">+ Fees: {fmtLkr2(result.execution_plan.estimated_fees_lkr)}</span>
                   <span className="font-bold text-[var(--accent-text)]">
                     = Total Cost: {fmtLkr2(result.execution_plan.total_cash_required_lkr)}
                   </span>

@@ -532,7 +532,6 @@ export default function App() {
               title="1-click sync all pending verified rows to Supabase"
               className="inline-flex items-center gap-1.5 h-8 px-2.5 btn-primary text-[11px] font-semibold disabled:opacity-50 shrink-0"
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-300 shrink-0" />
               <RefreshCw size={11} className={quickSyncing ? 'animate-spin' : ''} />
               <span className="whitespace-nowrap">{quickSyncing ? 'Syncing...' : 'Quick Sync'}</span>
             </button>
@@ -543,12 +542,7 @@ export default function App() {
             onClick={() => setSyncModalOpen(true)}
             title="Open Cloud Sync (Ctrl+Shift+S)"
             className={cn(
-              'inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[var(--radius-control)] text-[11px] font-medium border transition-colors shrink-0',
-              syncStatus && syncStatus.total_failed > 0
-                ? 'bg-rose-500/12 border-rose-500/35 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20'
-                : syncStatus && syncStatus.total_pending > 0
-                  ? 'bg-amber-500/12 border-amber-500/35 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20'
-                  : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/18',
+              'inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[var(--radius-control)] text-[11px] font-medium border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-inset)] hover:text-[var(--text-primary)] transition-colors shrink-0',
             )}
           >
             <span
