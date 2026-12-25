@@ -428,6 +428,10 @@ def compute_investor_trader_scores(
     net_rr_ratio: Optional[float],
     beneish_flag: bool = False,
     value_trap_flag: bool = False,
+    rating: Optional[str] = None,
+    flags: Optional[List[str]] = None,
+    max_drawdown_252d: Optional[float] = None,
+    ivol_annualized: Optional[float] = None,
 ) -> Dict[str, float]:
     """Unified 0-100 Investor Conviction & Trader Setup sub-scores."""
     val = float(valuation_score) if valuation_score is not None else 45.0
@@ -449,6 +453,18 @@ def compute_investor_trader_scores(
     vcp_pts = 85.0 if (vcp_tightness is not None and vcp_tightness <= 0.75) else (65.0 if (vcp_tightness is not None and vcp_tightness <= 0.95) else 45.0)
     trader_raw = 0.25 * stage_pts + 0.25 * rs_score + 0.15 * flow_pts + 0.15 * rr_pts + 0.10 * liq + 0.10 * vcp_pts
     trader_score = round(max(0.0, min(100.0, trader_raw)), 1)
+
+    # Fix #6: Hard sub-score ceiling on Sell / High Risk / Negative Equity
+    has_neg_eq = 'Negative Equity' in (flags or [])
+    if rating in ('Sell', 'Strong Sell') or safety_tier == 'High Risk' or has_neg_eq:
+        investor_score = min(investor_score, 35.0)
+        trader_score = min(trader_score, 40.0)
+
+    # Fix #4: Extreme crash/volatility cap on investor conviction
+    if (max_drawdown_252d is not None and max_drawdown_252d >= 75.0) or (
+        ivol_annualized is not None and ivol_annualized >= 1.00
+    ):
+        investor_score = min(investor_score, 40.0)
 
     return {
         'investor_conviction_score': investor_score,

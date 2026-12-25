@@ -377,3 +377,260 @@ def test_sell_high_risk_blocks_target_and_rr_even_with_high_mos() -> None:
     assert res['net_rr_ratio'] is None
     assert res['net_upside_pct'] is None
     assert res['rr_invalid_reason'] == 'Blocked: Sell / High Risk / Avoid'
+
+
+def test_quiet_low_volume_drift_is_neutral_not_distribution() -> None:
+    # Quiet stock with steady price and low recent volume (RVOL ~0.25x) must NOT be flagged Distribution
+    closes = [100.0 + (0.05 if i % 2 == 0 else -0.05) for i in range(260)]
+    bars = _make_bars(closes, vol=50000.0)
+    # Drop last day volume to simulate quiet low-volume drift
+    bars[-1]['volume'] = 10000.0
+    aspi = _make_bars([10000.0 for _ in range(260)], vol=1.0)
+    res = compute_cse_trader_radar(
+        prices=bars,
+        aspi_prices=aspi,
+        rating='Buy',
+        safety_tier='Safe',
+        data_source='db',
+        fair_value=140.0,
+        mos_pct=28.0,
+        quality=75.0,
+        valuation=75.0,
+        growth=60.0,
+        momentum=55.0,
+        liquidity=60.0,
+        roe=15.0,
+        roic=12.0,
+        pe=8.0,
+        div_yield_pct=4.0,
+        peg_ratio=None,
+        tech_signal='Neutral',
+        illiquid=False,
+        red_flags=[],
+    )
+    assert res['smart_money_signal'] == 'Neutral'
+
+
+def test_strong_fund_stage4_is_wait_for_breakout_not_avoid() -> None:
+    out = classify_action_and_playbooks(
+        {
+            'market_stage': 'Stage 4 (Downtrend)',
+            'smart_money_signal': 'Neutral',
+            'rs_rating': 45,
+            'pct_from_52w_high': -18.0,
+            'vcp_tightness': 0.9,
+            'net_rr_ratio': 2.0,
+            'target_price': 150.0,
+        },
+        rating='Buy',
+        safety_tier='Safe',
+        data_source='db',
+        mos_pct=25.0,
+        quality=78.0,
+        valuation=75.0,
+        growth=65.0,
+        momentum=40.0,
+        liquidity=70.0,
+        roe=18.0,
+        roic=14.0,
+        pe=7.0,
+        div_yield_pct=5.0,
+        peg_ratio=None,
+        tech_signal='Bearish',
+        illiquid=False,
+        red_flags=[],
+    )
+    assert out['action_status'] == 'WAIT FOR BREAKOUT'
+    assert out['target_price'] == 150.0
+
+
+def test_buy_now_blocked_on_distribution_or_cross_check_warning() -> None:
+    base_radar = {
+        'market_stage': 'Stage 2 (Uptrend)',
+        'smart_money_signal': 'Distribution',
+        'rs_rating': 80,
+        'pct_from_52w_high': -4.0,
+        'vcp_tightness': 0.8,
+        'net_rr_ratio': 2.5,
+    }
+    out_dist = classify_action_and_playbooks(
+        base_radar,
+        rating='Strong Buy',
+        safety_tier='Safe',
+        data_source='db',
+        mos_pct=25.0,
+        quality=80.0,
+        valuation=80.0,
+        growth=70.0,
+        momentum=70.0,
+        liquidity=75.0,
+        roe=18.0,
+        roic=15.0,
+        pe=7.0,
+        div_yield_pct=5.0,
+        peg_ratio=None,
+        tech_signal='Bullish',
+        illiquid=False,
+        red_flags=[],
+    )
+    assert out_dist['action_status'] != 'BUY NOW (Aligned)'
+
+    out_warn = classify_action_and_playbooks(
+        dict(base_radar, smart_money_signal='Accumulation'),
+        rating='Strong Buy',
+        safety_tier='Safe',
+        data_source='db',
+        mos_pct=25.0,
+        quality=80.0,
+        valuation=80.0,
+        growth=70.0,
+        momentum=70.0,
+        liquidity=75.0,
+        roe=18.0,
+        roic=15.0,
+        pe=7.0,
+        div_yield_pct=5.0,
+        peg_ratio=None,
+        tech_signal='Bullish',
+        illiquid=False,
+        red_flags=[],
+        has_cross_check_warning=True,
+    )
+    assert out_warn['action_status'] != 'BUY NOW (Aligned)'
+
+
+def test_subscore_ceilings_and_crash_guard() -> None:
+    sell_scores = compute_investor_trader_scores(
+        valuation_score=80.0,
+        quality_score=80.0,
+        growth_score=70.0,
+        momentum_score=70.0,
+        liquidity_score=75.0,
+        safety_tier='Safe',
+        mos_pct=30.0,
+        rs_rating=80,
+        market_stage='Stage 2 (Uptrend)',
+        smart_money_signal='Accumulation',
+        vcp_tightness=0.75,
+        net_rr_ratio=2.5,
+        rating='Sell',
+        flags=[],
+    )
+    assert sell_scores['investor_conviction_score'] <= 35.0
+    assert sell_scores['trader_setup_score'] <= 40.0
+
+    crash_scores = compute_investor_trader_scores(
+        valuation_score=80.0,
+        quality_score=80.0,
+        growth_score=70.0,
+        momentum_score=70.0,
+        liquidity_score=75.0,
+        safety_tier='Moderate',
+        mos_pct=20.0,
+        rs_rating=60,
+        market_stage='Stage 2 (Uptrend)',
+        smart_money_signal='Neutral',
+        vcp_tightness=0.9,
+        net_rr_ratio=1.8,
+        rating='Hold',
+        max_drawdown_252d=80.0,
+    )
+    assert crash_scores['investor_conviction_score'] <= 40.0
+
+
+def test_beneish_high_accrual_label_distinction() -> None:
+    # Low M5 but high TATA (> 0.10) should produce High Accrual / Negative OCF Divergence
+    prev = {'revenue': 1000.0, 'trade_receivables': 100.0, 'gross_profit': 400.0, 'current_assets': 500.0, 'ppe': 500.0, 'total_assets': 1000.0, 'net_profit': 100.0, 'operating_cash_flow': 100.0}
+    curr = {'revenue': 1000.0, 'trade_receivables': 100.0, 'gross_profit': 400.0, 'current_assets': 500.0, 'ppe': 500.0, 'total_assets': 1000.0, 'net_profit': 200.0, 'operating_cash_flow': -50.0}
+    m = beneish_m_score_5(curr, prev)
+    assert m['flag'] is True
+    assert m['flag_type'] == 'accrual'
+    assert m['reason'] == 'High Accrual / Negative OCF Divergence'
+
+
+def test_severe_stale_filing_caps_rating_safety_and_target() -> None:
+    from server.models import (
+        AppSettings,
+        CompanyRecord,
+        PillarScore,
+        ReportRecord,
+        ScoreDriversMetrics,
+        ScoreDriversPayload,
+        ScoreRecord,
+    )
+    from server.services.recompute import _finalize_scored_record
+
+    bars = _make_bars([100.0 + i * 0.25 for i in range(260)], vol=60000.0)
+    aspi = _make_bars([10000.0 + i * 1.5 for i in range(260)], vol=1.0)
+    company = CompanyRecord(symbol='STALE.N0000', name='Stale PLC', sector='Banks')
+    reports = [
+        ReportRecord(symbol='STALE.N0000', period='Annual', fiscal_year=2023, period_end='2023-03-31', level='Group', status='valid', revenue=1000.0, net_profit=150.0, total_equity=1000.0, total_assets=5000.0),
+    ]
+    sc = ScoreRecord(
+        symbol='STALE.N0000',
+        composite=76.0,
+        rating='Buy',
+        confidence='High',
+        pillars={
+            'valuation': PillarScore(key='valuation', label='Valuation', role='fundamental', weight=30.0, effective_weight=30.0, score=76.0, coverage=1.0, metrics_used=4, metrics_total=4),
+            'quality': PillarScore(key='quality', label='Quality', role='fundamental', weight=30.0, effective_weight=30.0, score=78.0, coverage=1.0, metrics_used=4, metrics_total=4),
+            'growth': PillarScore(key='growth', label='Growth', role='fundamental', weight=20.0, effective_weight=20.0, score=72.0, coverage=1.0, metrics_used=3, metrics_total=3),
+            'momentum': PillarScore(key='momentum', label='Momentum', role='market', weight=20.0, effective_weight=20.0, score=70.0, coverage=1.0, metrics_used=3, metrics_total=3),
+        },
+        drivers=ScoreDriversPayload(
+            metrics=ScoreDriversMetrics(pe=6.5, pb=1.0, roe=17.5, dividend_yield=5.0),
+            rating_eligible=True,
+            safety_grade='Safe',
+        ),
+        flags=[],
+        computed_at='2026-12-25T00:00:00Z',
+    )
+    macro_snap = {'official_indicators': {'cbsl_opr_pct': {'value': 9.0}}, 'factors': [], 'sector_tilts': {}}
+    out = _finalize_scored_record(
+        sc,
+        company=company,
+        price=bars[-1]['close'],
+        price_bars_count=len(bars),
+        has_voting_sibling=False,
+        tv={'beta': 1.0},
+        usable_rep=None,
+        tech_sig=None,
+        prev_tech_sig=None,
+        qual_sum=None,
+        macro_snap=macro_snap,
+        settings=AppSettings(),
+        prices=bars,
+        aspi_prices=aspi,
+        reports=reports,
+    )
+    assert out.confidence == 'Low'
+    assert out.safety_tier == 'Caution'
+    assert out.rating == 'Hold'
+    assert 'Severely stale filing (>18m)' in str(out.rating_note or '')
+    assert out.target_price is None
+    assert out.net_rr_ratio is None
+    assert out.net_upside_pct is None
+
+
+def test_dividend_fortress_excludes_above_18_pct() -> None:
+    out = classify_action_and_playbooks(
+        {'market_stage': 'Stage 2 (Uptrend)', 'smart_money_signal': 'Neutral', 'rs_rating': 60, 'pct_from_52w_high': -5.0, 'vcp_tightness': 0.8, 'net_rr_ratio': 1.5},
+        rating='Buy',
+        safety_tier='Safe',
+        data_source='db',
+        mos_pct=10.0,
+        quality=70.0,
+        valuation=65.0,
+        growth=50.0,
+        momentum=60.0,
+        liquidity=60.0,
+        roe=15.0,
+        roic=12.0,
+        pe=8.0,
+        div_yield_pct=21.0,  # Special dividend yield > 18%
+        peg_ratio=None,
+        tech_signal='Bullish',
+        illiquid=False,
+        red_flags=[],
+    )
+    assert 'Dividend Fortress' not in out['playbooks']

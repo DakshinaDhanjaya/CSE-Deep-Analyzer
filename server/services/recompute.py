@@ -406,6 +406,7 @@ def _finalize_scored_record(
         illiquid=illiquid,
         red_flags=list(sc.drivers.red_flags),
         rating_note=sc.rating_note,
+        has_cross_check_warning=bool(sc.drivers.cross_check_warning),
     )
     if raw_rs_out is not None:
         raw_rs_out[sc.symbol] = radar.get('_raw_rs_composite')
@@ -437,7 +438,12 @@ def _finalize_scored_record(
             rf_raw = float(opr['value']) / 100.0
         elif isinstance(opr, (int, float)):
             rf_raw = float(opr) / 100.0
-    beta_raw = float(tv.get('beta')) if (isinstance(tv, dict) and tv.get('beta') is not None) else 1.0
+    if radar.get('raw_beta') is not None:
+        beta_raw = float(radar['raw_beta'])
+    elif isinstance(tv, dict) and tv.get('beta') is not None:
+        beta_raw = float(tv['beta'])
+    else:
+        beta_raw = 1.0
     ke_info = compute_cost_of_equity(rf_raw, beta_raw)
     tbill_rf = ke_info['rf']
     ke = ke_info['ke']
@@ -479,7 +485,7 @@ def _finalize_scored_record(
             beneish_m5 = b_res.get('m_score')
             beneish_flag = bool(b_res.get('flag'))
             if beneish_flag:
-                msg = 'Earnings Manipulation Risk (Beneish M-Score)'
+                msg = b_res.get('reason') or 'Earnings Manipulation Risk (Beneish M-Score)'
                 if msg not in sc.drivers.red_flags:
                     sc.drivers.red_flags.append(msg)
                 if sc.drivers.safety_grade == 'Safe':
@@ -535,6 +541,52 @@ def _finalize_scored_record(
     if radar.get('stop_clamped_flag') and 'Wide Volatility: Stop clamped at -15%' not in sc.flags:
         sc.flags.append('Wide Volatility: Stop clamped at -15%')
 
+    # Fix #4: Extreme crash/vol guard prevents Safety == 'Safe'
+    max_dd_val = radar.get('max_drawdown_252d')
+    ivol_val = radar.get('ivol_annualized')
+    if (
+        (max_dd_val is not None and float(max_dd_val) >= 75.0)
+        or (ivol_val is not None and float(ivol_val) >= 1.00)
+    ):
+        if sc.drivers.safety_grade == 'Safe':
+            sc.drivers.safety_grade = 'Caution'
+            sc.safety_tier = 'Caution'
+
+    # Fix #4: Severe stale filing (>540d / >1.5y or FY older than current_year - 2)
+    severe_stale = False
+    if reports:
+        now_dt = datetime.now(timezone.utc)
+        valid_reports = [r for r in reports if (getattr(r, 'status', '') or '').lower() == 'valid']
+        if valid_reports:
+            max_fy = max((int(getattr(r, 'fiscal_year', 0) or 0) for r in valid_reports), default=0)
+            latest_pe_str = max(
+                (str(getattr(r, 'period_end', '') or '') for r in valid_reports if getattr(r, 'period_end', None)),
+                default='',
+            )
+            age_days: Optional[int] = None
+            if latest_pe_str:
+                try:
+                    pe_dt = datetime.strptime(latest_pe_str[:10], '%Y-%m-%d').replace(tzinfo=timezone.utc)
+                    age_days = (now_dt - pe_dt).days
+                except ValueError:
+                    age_days = None
+            if (age_days is not None and age_days > 540) or (max_fy > 0 and max_fy < now_dt.year - 2):
+                severe_stale = True
+    if severe_stale:
+        sc.confidence = 'Low'
+        if sc.drivers.safety_grade in ('Safe', 'Moderate'):
+            sc.drivers.safety_grade = 'Caution'
+            sc.safety_tier = 'Caution'
+        stale_note = 'Severely stale filing (>18m)'
+        if stale_note not in sc.flags:
+            sc.flags.append(stale_note)
+        if sc.rating in ('Buy', 'Strong Buy'):
+            sc.rating = 'Hold'
+        sc.rating_note = stale_note
+        sc.target_price = None
+        sc.net_rr_ratio = None
+        sc.net_upside_pct = None
+
     # Re-apply institutional gates with full radar/forensic context (IVOL, Beneish, Value Trap, base_composite)
     if sc.drivers.rating_eligible and sc.composite is not None:
         scored_pillars_list = [
@@ -562,7 +614,11 @@ def _finalize_scored_record(
             value_trap_flag=value_trap_flag,
         )
         sc.rating = gated_rating
-        if gated_note:
+        if severe_stale:
+            if sc.rating in ('Buy', 'Strong Buy'):
+                sc.rating = 'Hold'
+            sc.rating_note = 'Severely stale filing (>18m)'
+        elif gated_note:
             sc.rating_note = gated_note
         if value_trap_flag and sc.action_status not in ('AVOID / EXIT', 'WATCHLIST'):
             sc.action_status = 'WATCHLIST'
@@ -584,6 +640,10 @@ def _finalize_scored_record(
         net_rr_ratio=sc.net_rr_ratio,
         beneish_flag=beneish_flag,
         value_trap_flag=value_trap_flag,
+        rating=sc.rating,
+        flags=list(sc.flags),
+        max_drawdown_252d=max_dd_val,
+        ivol_annualized=ivol_val,
     )
     sc.drivers.investor_conviction_score = sub_scores['investor_conviction_score']
     sc.drivers.trader_setup_score = sub_scores['trader_setup_score']

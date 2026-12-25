@@ -469,7 +469,14 @@ def beneish_m_score_5(curr: Dict[str, Optional[float]], prev: Dict[str, Optional
 
     m5 = -6.065 + 0.823 * dsri + 0.906 * gmi + 0.593 * aqi + 0.717 * sgi + 0.107 * depi
     tata = ((np_c - ocf_c) / ta_c) if (np_c is not None and ocf_c is not None) else None
-    flagged = bool((m5 > -1.78 and tata is not None and tata > 0.05) or (tata is not None and tata > 0.10))
+    is_beneish = bool(m5 > -1.78 and tata is not None and tata > 0.05)
+    is_high_accrual = bool(not is_beneish and tata is not None and tata > 0.10)
+    flagged = is_beneish or is_high_accrual
+    reason = (
+        'Earnings Manipulation Risk (Beneish M-Score)'
+        if is_beneish
+        else ('High Accrual / Negative OCF Divergence' if is_high_accrual else None)
+    )
     return {
         'm_score': round(m5, 3),
         'tata': round(tata, 4) if tata is not None else None,
@@ -479,7 +486,8 @@ def beneish_m_score_5(curr: Dict[str, Optional[float]], prev: Dict[str, Optional
         'sgi': round(sgi, 3),
         'depi': round(depi, 3),
         'flag': flagged,
-        'reason': 'Earnings Manipulation Risk (Beneish M-Score)' if flagged else None,
+        'flag_type': 'beneish' if is_beneish else ('accrual' if is_high_accrual else None),
+        'reason': reason,
     }
 
 
@@ -535,6 +543,34 @@ def compute_downside_vol_and_drawdown(closes: List[float]) -> Dict[str, Optional
         'annualized_downside_vol': downside_vol,
         'max_drawdown_252d': round(mdd * 100.0, 2) if mdd is not None else None,
     }
+
+
+def compute_raw_beta(
+    stock_by_date: Dict[str, float],
+    aspi_by_date: Dict[str, float],
+) -> Optional[float]:
+    """Cov(r_stock, r_aspi) / Var(r_aspi) on aligned trading dates (min 40 overlapping sessions)."""
+    common_dates = sorted(set(stock_by_date.keys()) & set(aspi_by_date.keys()))[-252:]
+    if len(common_dates) < 42:
+        return None
+    rs: List[float] = []
+    rm: List[float] = []
+    for i in range(1, len(common_dates)):
+        d0, d1 = common_dates[i - 1], common_dates[i]
+        s0, s1 = stock_by_date[d0], stock_by_date[d1]
+        m0, m1 = aspi_by_date[d0], aspi_by_date[d1]
+        if s0 > 0 and s1 > 0 and m0 > 0 and m1 > 0:
+            rs.append((s1 - s0) / s0)
+            rm.append((m1 - m0) / m0)
+    if len(rs) < 40:
+        return None
+    avg_m = sum(rm) / len(rm)
+    avg_s = sum(rs) / len(rs)
+    var_m = sum((x - avg_m) ** 2 for x in rm)
+    if var_m <= 1e-12:
+        return None
+    cov = sum((rm[i] - avg_m) * (rs[i] - avg_s) for i in range(len(rs)))
+    return round(cov / var_m, 4)
 
 
 def compute_ivol_annualized(

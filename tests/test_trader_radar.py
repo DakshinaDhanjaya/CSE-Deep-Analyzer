@@ -101,9 +101,9 @@ def test_entry_timing_separation_buy_now_accumulate_and_trader_momentum():
         tech_signal='Bearish',
         rs_rating_override=25,
     )
-    # Phase 1.1: Stage 4 (P < SMA50 < SMA200) + Distribution now triggers AVOID / EXIT
+    # Calibrated Fix #2: Strong fundamentals (Strong Buy + Safe) in Stage 4 wait for breakout instead of AVOID / EXIT
     assert accumulate['market_stage'] == 'Stage 4 (Downtrend)'
-    assert accumulate['action_status'] == 'AVOID / EXIT'
+    assert accumulate['action_status'] == 'WAIT FOR BREAKOUT'
     assert accumulate['action_status'] != 'BUY NOW (Aligned)'
 
     accum_closes = [100.0 + i * 0.2 for i in range(210)]
@@ -163,8 +163,13 @@ def test_rs_rating_accumulation_distribution_and_all_four_playbooks():
 
     dist_closes = [150.0 - i * 0.25 for i in range(210)]
     dist_vols = [100000.0 for _ in range(210)]
+    dist_bars = _make_bars('DIST.N0000', dist_closes, dist_vols)
+    # Give last 10 sessions closes near the low so CLV/CMF confirms genuine selling pressure
+    for b in dist_bars[-10:]:
+        b.high = b.close * 1.03
+        b.low = b.close * 0.999
     dist = compute_cse_trader_radar(
-        prices=_make_bars('DIST.N0000', dist_closes, dist_vols),
+        prices=dist_bars,
         aspi_prices=aspi,
         rating='Sell',
         safety_tier='High Risk',

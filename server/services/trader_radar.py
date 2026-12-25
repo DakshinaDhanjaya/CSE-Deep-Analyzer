@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from .math_utils import (
     compute_downside_vol_and_drawdown,
     compute_ivol_annualized,
+    compute_raw_beta,
     median as _median,
 )
 
@@ -166,13 +167,22 @@ def _compute_clv_cmf_10d(bars: Sequence[Dict[str, Any]], avg_vol_20: float) -> T
     return (round(cmf, 4) if cmf is not None else None), up_days
 
 
-def _compute_liquidity_60d(bars: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-    """CSE 60-day thin-trading & robust median Amihud illiquidity metrics."""
+def _compute_liquidity_60d(
+    bars: Sequence[Dict[str, Any]],
+    aspi_bars: Sequence[Dict[str, Any]] = (),
+) -> Dict[str, Any]:
+    """CSE 60-day thin-trading (calendar-based vs ASPI trading dates) & robust median Amihud illiquidity."""
     tail = bars[-60:]
     if not tail:
         return {'zero_vol_ratio_60d': None, 'amihud_illiq_60d': None, 'median_turnover_60d': None, 'thin_trading_flag': False}
-    zero_cnt = sum(1 for b in tail if b['volume'] <= 0)
-    z_60 = zero_cnt / float(len(tail))
+    if len(aspi_bars) >= 20:
+        aspi_dates = [b['date'] for b in aspi_bars[-60:]]
+        vol_by_date = {b['date']: b['volume'] for b in bars}
+        active_on_aspi = sum(1 for d in aspi_dates if vol_by_date.get(d, 0.0) > 0.0)
+        z_60 = 1.0 - (active_on_aspi / float(len(aspi_dates)))
+    else:
+        zero_cnt = sum(1 for b in tail if b['volume'] <= 0)
+        z_60 = zero_cnt / float(len(tail))
     turnovers = [b['volume'] * b['close'] for b in tail if b['volume'] > 0]
     med_tov = _median(turnovers) if turnovers else 0.0
     amihud_vals: List[float] = []
@@ -221,6 +231,7 @@ def classify_action_and_playbooks(
     illiquid: bool,
     red_flags: Sequence[str],
     rating_note: Optional[str] = None,
+    has_cross_check_warning: bool = False,
 ) -> Dict[str, Any]:
     market_stage = radar.get('market_stage')
     smart_money = radar.get('smart_money_signal') or 'Neutral'
@@ -235,25 +246,40 @@ def classify_action_and_playbooks(
     rs_val = int(rs_rating) if rs_rating is not None else 0
     tech_bullish = tech_signal in ('Bullish', 'Strong Bullish')
     tech_neutral_or_bear = not tech_bullish and market_stage != 'Stage 2 (Uptrend)'
+    strong_fund = rating in ('Strong Buy', 'Buy') and safety_tier in ('Safe', 'Moderate')
 
+    # Fix #2: Reserve AVOID / EXIT for Sell / High Risk / Value Trap / weak-fundamental Stage 4
     if (
         rating in ('Sell', 'Strong Sell')
         or safety_tier == 'High Risk'
-        or (market_stage == 'Stage 4 (Downtrend)' and smart_money == 'Distribution')
+        or 'Value Trap Risk' in red_flags
+        or (market_stage == 'Stage 4 (Downtrend)' and smart_money == 'Distribution' and not strong_fund)
     ):
         action_status = 'AVOID / EXIT'
         if rating in ('Sell', 'Strong Sell'):
             action_reason = f'Rating is {rating}; capital preservation takes priority.'
         elif safety_tier == 'High Risk':
             action_reason = 'High Risk financial safety profile with active red flags.'
+        elif 'Value Trap Risk' in red_flags:
+            action_reason = 'Value Trap Risk: cheap multiples masked by deteriorating fundamentals/trend.'
         else:
             action_reason = 'Stage 4 downtrend paired with institutional distribution.'
+    # Fix #2: Strong fundamental Buy/Strong Buy in Stage 4 -> WAIT FOR BREAKOUT (timing-only)
+    elif strong_fund and market_stage == 'Stage 4 (Downtrend)':
+        action_status = 'WAIT FOR BREAKOUT'
+        action_reason = 'Strong fundamentals, but in Stage 4 downtrend — wait for base/reclaim.'
+    # Fix #3: Block BUY NOW if Flow is Distribution or cross_check_warning is active; require Stage 2 or (Stage 1 + Bullish + RS>=60)
     elif (
         rating in ('Strong Buy', 'Buy')
         and not illiquid
+        and not has_cross_check_warning
+        and smart_money != 'Distribution'
         and rs_rating is not None
         and rs_val >= 50
-        and (market_stage == 'Stage 2 (Uptrend)' or tech_bullish)
+        and (
+            market_stage == 'Stage 2 (Uptrend)'
+            or (market_stage == 'Stage 1 (Basing)' and tech_bullish and rs_val >= 60)
+        )
         and rr_val >= 1.8
     ):
         action_status = 'BUY NOW (Aligned)'
@@ -273,7 +299,11 @@ def classify_action_and_playbooks(
         and 'momentum' in rating_note.lower()
     ):
         action_status = 'WAIT FOR BREAKOUT'
-        if illiquid:
+        if has_cross_check_warning:
+            action_reason = 'Active DB vs TV cross-check warning; verify valuation before buying.'
+        elif smart_money == 'Distribution':
+            action_reason = 'Strong fundamentals, but 10D smart-money flow shows Distribution; wait for stabilization.'
+        elif illiquid:
             action_reason = 'Strong fundamentals but illiquid order book requires patience.'
         elif rr_val < 1.8:
             action_reason = f'Net R:R ({rr_val:.2f}:1) is below 1.80:1 threshold; wait for tighter pullback.'
@@ -345,7 +375,7 @@ def classify_action_and_playbooks(
         safety_tier in ('Safe', 'Moderate')
         and rating in ('Strong Buy', 'Buy', 'Hold')
         and (div_yield_pct or 0.0) >= 5.5
-        and (div_yield_pct or 0.0) <= 25.0
+        and (div_yield_pct or 0.0) <= 18.0
         and (mos_val is None or mos_val >= 0.0)
         and not any(rf in solvency_or_profit_reds for rf in red_flags)
     ):
@@ -387,6 +417,7 @@ def compute_cse_trader_radar(
     red_flags: Sequence[str] = (),
     rating_note: Optional[str] = None,
     rs_rating_override: Optional[int] = None,
+    has_cross_check_warning: bool = False,
 ) -> Dict[str, Any]:
     bars = _extract_ohlcv(prices)
     aspi_bars = _extract_ohlcv(aspi_prices)
@@ -431,6 +462,7 @@ def compute_cse_trader_radar(
             illiquid=illiquid,
             red_flags=red_flags,
             rating_note=rating_note,
+            has_cross_check_warning=has_cross_check_warning,
         )
 
     closes = [b['close'] for b in bars]
@@ -459,6 +491,7 @@ def compute_cse_trader_radar(
     downside_vol = risk_stats['annualized_downside_vol']
     max_dd_252d = risk_stats['max_drawdown_252d']
     stock_by_date = {b['date']: b['close'] for b in bars}
+    raw_beta = compute_raw_beta(stock_by_date, aspi_by_date)
     ivol_ann = compute_ivol_annualized(stock_by_date, aspi_by_date)
     risk_adj_rs: Optional[float] = None
     if raw_rs is not None:
@@ -467,8 +500,8 @@ def compute_cse_trader_radar(
 
     rs_rating = rs_rating_override if rs_rating_override is not None else _fallback_rs_rating(raw_rs)
 
-    # Trailing 60D CSE Liquidity (zero-vol ratio + median Amihud + median turnover)
-    liq_60 = _compute_liquidity_60d(bars)
+    # Trailing 60D CSE Liquidity (calendar-based vs ASPI trading dates + median Amihud + median turnover)
+    liq_60 = _compute_liquidity_60d(bars, aspi_bars)
     eff_illiquid = bool(illiquid or liq_60['thin_trading_flag'])
 
     active_vols_all = [b['volume'] for b in bars if b['volume'] > 0]
@@ -496,6 +529,7 @@ def compute_cse_trader_radar(
     last_10 = active_sessions[-10:]
     up_vol = 0.0
     avg_turnover_10d = 0.0
+    raw_accum_10d: Optional[float] = None
     if last_10:
         vol_cap = (2.5 * avg_vol_20) if avg_vol_20 > 0 else float('inf')
         up_vol = sum(min(v, vol_cap) for c, pc, v in last_10 if c >= pc)
@@ -503,10 +537,12 @@ def compute_cse_trader_radar(
         avg_vol_10d = sum(v for _, _, v in last_10) / float(len(last_10))
         avg_turnover_10d = avg_vol_10d * price
         if avg_vol_20 <= 0.0:
+            raw_accum_10d = 1.0
             accum_ratio_10d = 1.0
         else:
             effective_down_vol = max(down_vol, 0.25 * avg_vol_20)
             raw_accum = up_vol / effective_down_vol
+            raw_accum_10d = _r2(min(10.0, raw_accum))
             eff_rvol = rvol_20d if rvol_20d is not None else 1.0
             vol_activity_scale = min(1.0, eff_rvol, vol_20d_60d / 0.85)
             if eff_rvol < 1.0 or vol_20d_60d < 0.85:
@@ -518,6 +554,7 @@ def compute_cse_trader_radar(
 
     latest_change_up = bars[-1]['close'] >= bars[-2]['close']
     speculative_flow_flag = False
+    # Fix #1: Stop RVOL-shrinking quiet drift into fake Distribution; require real selling pressure
     if (
         not eff_illiquid
         and len(last_10) >= 5
@@ -527,7 +564,7 @@ def compute_cse_trader_radar(
         and accum_ratio_10d is not None
         and accum_ratio_10d >= 1.50
         and rvol_20d is not None
-        and rvol_20d >= 1.15
+        and rvol_20d >= 1.10
         and vol_20d_60d >= 0.90
         and avg_turnover_10d >= 500_000.0
     ):
@@ -535,9 +572,21 @@ def compute_cse_trader_radar(
         if safety_tier == 'High Risk' or rating in ('Sell', 'Strong Sell'):
             speculative_flow_flag = True
     elif (
-        (accum_ratio_10d is not None and accum_ratio_10d <= 0.65)
-        or (cmf_10d is not None and cmf_10d <= -0.15)
-        or (rvol_20d is not None and rvol_20d >= 1.50 and not latest_change_up)
+        (
+            raw_accum_10d is not None
+            and raw_accum_10d <= 0.65
+            and cmf_10d is not None
+            and cmf_10d <= -0.08
+            and rvol_20d is not None
+            and rvol_20d >= 0.70
+        )
+        or (
+            rvol_20d is not None
+            and rvol_20d >= 1.40
+            and not latest_change_up
+            and cmf_10d is not None
+            and cmf_10d < 0.0
+        )
     ):
         smart_money_signal = 'Distribution'
     else:
@@ -667,6 +716,7 @@ def compute_cse_trader_radar(
         'zero_vol_ratio_60d': liq_60['zero_vol_ratio_60d'],
         'amihud_illiq_60d': liq_60['amihud_illiq_60d'],
         'median_turnover_60d': liq_60['median_turnover_60d'],
+        'raw_beta': raw_beta,
         'stop_clamped_flag': stop_clamped_flag,
         'speculative_flow_flag': speculative_flow_flag,
         'rr_invalid_reason': rr_invalid_reason,
@@ -691,6 +741,7 @@ def compute_cse_trader_radar(
         illiquid=illiquid,
         red_flags=red_flags,
         rating_note=rating_note,
+        has_cross_check_warning=has_cross_check_warning,
     )
 
 
