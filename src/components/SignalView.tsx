@@ -592,6 +592,7 @@ export default function SignalView({ symbol, onOpenMethodology }: SignalViewProp
 
           <div className="flex gap-2 mt-4">
             <button
+              type="button"
               onClick={handleRecompute}
               disabled={recomputing}
               className={`flex-1 flex items-center justify-center gap-1.5 ${t.secondaryBtn} px-3 py-2 text-[10px] font-bold uppercase tracking-wider`}
@@ -600,6 +601,7 @@ export default function SignalView({ symbol, onOpenMethodology }: SignalViewProp
               Recompute
             </button>
             <button
+              type="button"
               onClick={onOpenMethodology}
               className={`flex items-center justify-center gap-1.5 ${getBadgeClass('blue', t.isDark)} rounded-lg px-3 py-2 text-[10px] font-bold uppercase tracking-wider hover:opacity-90`}
             >
@@ -891,6 +893,7 @@ export default function SignalView({ symbol, onOpenMethodology }: SignalViewProp
             AI Plain-Language Summary (Read-Only Narrative)
           </h3>
           <button
+            type="button"
             onClick={handleExplain}
             disabled={explaining}
             className={`${t.primaryBtn} px-3 py-1 text-[10px] font-bold uppercase tracking-wider disabled:opacity-50`}

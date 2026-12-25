@@ -180,6 +180,7 @@ export default function PortfolioPage({ onSelectSymbol }: PortfolioPageProps) {
                 <strong>{a.current_rating}</strong>
               </span>
               <button
+                type="button"
                 onClick={() => handleAckAlert(a.holding_id)}
                 className={`flex items-center gap-1 text-[10px] font-bold uppercase px-2.5 py-1 ${t.secondaryBtn}`}
               >
@@ -364,6 +365,7 @@ export default function PortfolioPage({ onSelectSymbol }: PortfolioPageProps) {
                       </td>
                       <td className="px-3 py-2 text-right">
                         <button
+                          type="button"
                           onClick={() => handleDeleteHolding(h.id)}
                           className={`p-1 ${t.muted} hover:text-rose-500`}
                           title="Delete holding"
@@ -499,6 +501,7 @@ export default function PortfolioPage({ onSelectSymbol }: PortfolioPageProps) {
                     </td>
                     <td className="px-3 py-2 text-right">
                       <button
+                        type="button"
                         onClick={() => handleDeleteWatchlist(w.symbol)}
                         className={`p-1 ${t.muted} hover:text-rose-500`}
                       >

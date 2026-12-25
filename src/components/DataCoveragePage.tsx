@@ -622,6 +622,7 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
               </button>
             </div>
             <button
+              type="button"
               onClick={() => {
                 fetchStatus();
                 fetchTier3Status();
@@ -757,11 +758,7 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
                   type="button"
                   onClick={handleExtractUnlinked}
                   disabled={Boolean(unlinkedJob?.running)}
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-bold uppercase text-[9px] transition-colors disabled:opacity-60 ${
-                    t.isDark
-                      ? 'bg-amber-500/20 border border-amber-500/40 text-amber-300 hover:bg-amber-500/30'
-                      : 'bg-amber-100 border border-amber-300 text-amber-800 hover:bg-amber-200'
-                  }`}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 btn-secondary font-bold uppercase text-[9px] disabled:opacity-60"
                   title="Run deterministic rule-only extraction (zero LLM cost) on unlinked PDFs so they enter reports and AI Recovery"
                 >
                   <RefreshCw size={10} className={unlinkedJob?.running ? 'animate-spin' : ''} />
@@ -1803,6 +1800,7 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
               ] as const
             ).map((f) => (
               <button
+                type="button"
                 key={f.id}
                 onClick={() => setFilterMode(f.id)}
                 className={`px-2.5 py-1 text-[10px] font-bold uppercase border rounded-lg ${
@@ -1887,6 +1885,7 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
                   </td>
                   <td className="px-3 py-2 text-right">
                     <button
+                      type="button"
                       onClick={() => onOpenExplorer(row.symbol)}
                       className={`inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase ${t.secondaryBtn}`}
                     >

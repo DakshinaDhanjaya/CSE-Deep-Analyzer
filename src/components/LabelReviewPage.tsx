@@ -691,6 +691,7 @@ export default function LabelReviewPage() {
         actions={
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={() => setShowHowModal(true)}
               className={`px-3 py-1.5 text-xs font-medium ${t.secondaryBtn} flex items-center gap-1.5`}
             >
@@ -698,6 +699,7 @@ export default function LabelReviewPage() {
               How this works
             </button>
             <button
+              type="button"
               onClick={toggleIntro}
               className={`px-2.5 py-1.5 text-xs ${t.secondaryBtn} flex items-center gap-1`}
             >
@@ -740,6 +742,7 @@ export default function LabelReviewPage() {
             <div className={`text-xs ${t.textMuted} mt-0.5`}>
               {hiddenCount > 0 && (
                 <button
+                  type="button"
                   onClick={() => {
                     setMainTab('advanced');
                     void loadHiddenQueue();
@@ -777,6 +780,7 @@ export default function LabelReviewPage() {
           <div className="flex items-center gap-2">
             {toast.undoId && undoStack.length > 0 && (
               <button
+                type="button"
                 onClick={() => void handleUndo(undoStack.find((u) => u.id === toast.undoId))}
                 disabled={busyKey === 'undo'}
                 className={`px-3 py-1 text-xs font-semibold rounded-lg ${t.secondaryBtn} flex items-center gap-1`}
@@ -785,7 +789,7 @@ export default function LabelReviewPage() {
                 Undo
               </button>
             )}
-            <button onClick={() => setToast(null)} className={`${t.textMuted} hover:opacity-80`}>
+            <button type="button" onClick={() => setToast(null)} className={`${t.textMuted} hover:opacity-80`}>
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -834,6 +838,7 @@ export default function LabelReviewPage() {
               ] as Array<[MainTab, string]>
             ).map(([id, lbl]) => (
               <button
+                type="button"
                 key={id}
                 onClick={() => {
                   setMainTab(id);
@@ -849,6 +854,7 @@ export default function LabelReviewPage() {
             ))}
           </div>
           <button
+            type="button"
             onClick={() => void loadAll()}
             disabled={loading}
             className={`px-2.5 py-1.5 text-xs ${t.secondaryBtn} flex items-center gap-1`}
@@ -922,6 +928,7 @@ export default function LabelReviewPage() {
                       </button>
                     )}
                     <button
+                      type="button"
                       onClick={() => setListView(false)}
                       className={`px-3 py-1.5 text-xs font-medium ${t.secondaryBtn}`}
                     >
@@ -1013,6 +1020,7 @@ export default function LabelReviewPage() {
                     </div>
                     <div className="flex items-center gap-2">
                       <button
+                        type="button"
                         onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
                         disabled={currentIndex === 0}
                         className={`px-2.5 py-1.5 text-xs ${t.secondaryBtn} disabled:opacity-40 flex items-center gap-1`}
@@ -1020,6 +1028,7 @@ export default function LabelReviewPage() {
                         <ArrowLeft className="w-3.5 h-3.5" /> Previous
                       </button>
                       <button
+                        type="button"
                         onClick={() => setCurrentIndex((i) => Math.min(queue.length - 1, i + 1))}
                         disabled={currentIndex >= queue.length - 1}
                         className={`px-2.5 py-1.5 text-xs ${t.secondaryBtn} disabled:opacity-40 flex items-center gap-1`}
@@ -1027,6 +1036,7 @@ export default function LabelReviewPage() {
                         Next <ArrowRight className="w-3.5 h-3.5" />
                       </button>
                       <button
+                        type="button"
                         onClick={() => setListView(true)}
                         className={`px-2.5 py-1.5 text-xs ${t.secondaryBtn} flex items-center gap-1`}
                       >
@@ -1123,6 +1133,7 @@ export default function LabelReviewPage() {
                             const selected = currentDraft.targetField === f.field_name;
                             return (
                               <button
+                                type="button"
                                 key={f.field_name}
                                 onClick={() => {
                                   setDrafts((prev) => ({
@@ -1155,6 +1166,7 @@ export default function LabelReviewPage() {
                           </strong>
                         </span>
                         <button
+                          type="button"
                           onClick={() => setShowMoreScope((s) => !s)}
                           className={`${t.isDark ? 'text-blue-400' : 'text-blue-600'} hover:underline`}
                         >
@@ -1268,6 +1280,7 @@ export default function LabelReviewPage() {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                     <button
+                      type="button"
                       onClick={() => void handleDecision(currentItem, 'confirm')}
                       disabled={!canConfirm || busyKey === currentKey}
                       className="px-4 py-3 text-sm font-semibold btn-primary disabled:opacity-40 flex items-center justify-between"
@@ -1276,12 +1289,14 @@ export default function LabelReviewPage() {
                       <kbd className="px-1.5 py-0.5 text-[10px] rounded bg-white/20">Y</kbd>
                     </button>
                     <button
+                      type="button"
                       onClick={() => setPickingOther((p) => !p)}
                       className={`px-4 py-3 text-sm font-semibold ${t.secondaryBtn} text-left`}
                     >
                       It&apos;s something else
                     </button>
                     <button
+                      type="button"
                       onClick={() => void handleDecision(currentItem, 'skip')}
                       disabled={busyKey === currentKey}
                       className={`px-4 py-3 text-sm font-semibold ${t.secondaryBtn} flex items-center justify-between`}
@@ -1290,6 +1305,7 @@ export default function LabelReviewPage() {
                       <kbd className={`px-1.5 py-0.5 text-[10px] rounded ${t.isDark ? 'bg-slate-900 text-slate-300' : 'bg-slate-200 text-slate-700'}`}>S</kbd>
                     </button>
                     <button
+                      type="button"
                       onClick={() => void handleDecision(currentItem, 'later')}
                       disabled={busyKey === currentKey}
                       className={`px-4 py-3 text-sm font-semibold ${t.secondaryBtn} flex items-center justify-between`}
@@ -1315,6 +1331,7 @@ export default function LabelReviewPage() {
               </div>
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => void loadQuickConfirm()}
                   disabled={busyKey === 'quick_load'}
                   className={`px-3 py-1.5 text-xs ${t.secondaryBtn}`}
@@ -1322,6 +1339,7 @@ export default function LabelReviewPage() {
                   {busyKey === 'quick_load' ? 'Checking...' : 'Re-check green items'}
                 </button>
                 <button
+                  type="button"
                   onClick={() => void handleConfirmSelectedQuick()}
                   disabled={!quickItems || quickItems.length === 0 || busyKey === 'quick_confirm'}
                   className="px-4 py-1.5 text-xs font-semibold btn-primary disabled:opacity-40"
@@ -1393,6 +1411,7 @@ export default function LabelReviewPage() {
                     <td className="py-2 px-3">
                       {a.status === 'active' && (
                         <button
+                          type="button"
                           onClick={async () => {
                             await fetch(`/api/label-review/aliases/${a.id}/revoke`, {
                               method: 'POST',
@@ -1418,6 +1437,7 @@ export default function LabelReviewPage() {
                     <td className={`py-2 px-3 ${t.textSecondary}`}>Deferred</td>
                     <td className="py-2 px-3">
                       <button
+                        type="button"
                         onClick={async () => {
                           await fetch('/api/label-review/reopen', {
                             method: 'POST',
@@ -1463,6 +1483,7 @@ export default function LabelReviewPage() {
 
             <div className="flex flex-wrap items-center gap-2">
               <button
+                type="button"
                 onClick={handleExportAliases}
                 className={`px-2.5 py-1.5 ${t.secondaryBtn} flex items-center gap-1`}
               >
@@ -1512,7 +1533,7 @@ export default function LabelReviewPage() {
           <div className={`${t.card} max-w-lg w-full p-5 space-y-4 shadow-2xl`}>
             <div className="flex items-center justify-between">
               <h2 className={`text-base font-bold ${t.textPrimary}`}>How fixing unreadable rows works</h2>
-              <button onClick={() => setShowHowModal(false)} className={`${t.textMuted} hover:opacity-80`}>
+              <button type="button" onClick={() => setShowHowModal(false)} className={`${t.textMuted} hover:opacity-80`}>
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1530,6 +1551,7 @@ export default function LabelReviewPage() {
             </div>
             <div className="text-right">
               <button
+                type="button"
                 onClick={() => setShowHowModal(false)}
                 className={`px-4 py-1.5 text-xs font-semibold ${t.primaryBtn}`}
               >

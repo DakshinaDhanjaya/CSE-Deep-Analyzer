@@ -187,6 +187,7 @@ export default function SystemPage() {
         subtitle="Local deterministic execution profile, hardware resources, disk usage, backups, and scoring guards"
         actions={
           <button
+            type="button"
             onClick={loadStatus}
             disabled={loading}
             className={`px-3 py-1.5 text-[11px] uppercase tracking-wider flex items-center gap-1.5 ${t.secondaryBtn}`}
@@ -265,6 +266,7 @@ export default function SystemPage() {
                 <div className={`font-mono text-[10px] truncate ${t.muted}`}>{status.storage.backups_dir}</div>
               </div>
               <button
+                type="button"
                 onClick={handleBackup}
                 disabled={busy === 'backup'}
                 className={`w-full px-3 py-2 text-[11px] uppercase tracking-wider disabled:opacity-50 flex items-center justify-center gap-1.5 ${t.primaryBtn}`}
@@ -290,6 +292,7 @@ export default function SystemPage() {
               </p>
             </div>
             <button
+              type="button"
               onClick={() => handleToggleOffline(!status.offline_mode)}
               disabled={busy === 'offline'}
               className={`px-3.5 py-1.5 text-xs font-semibold uppercase border rounded-lg transition-colors ${
@@ -312,6 +315,7 @@ export default function SystemPage() {
                 const active = status.performance_profile === prof.profile;
                 return (
                   <button
+                    type="button"
                     key={prof.profile}
                     onClick={() => handleSelectProfile(prof.profile)}
                     disabled={busy === 'profile'}
@@ -500,7 +504,7 @@ export default function SystemPage() {
             1-Click Maintenance Actions
           </h3>
           <p className={`text-[11px] font-mono mt-0.5 ${t.muted}`}>
-            Run price sync, TradingView ratio sync, SLFRS queue re-evaluation, or full score recomputation directly from the UI.
+            Manual maintenance actions (for scheduled refreshes and verified-only auto Quick Sync, use Data &amp; Sync Hub in Recommendations).
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

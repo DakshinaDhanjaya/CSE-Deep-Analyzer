@@ -315,7 +315,7 @@ export default function DataSyncHubModal({
             <select
               value={task?.interval_hours ?? INTERVAL_PRESETS[taskId][0].hours}
               onChange={(e) => void updateConfig({ [taskId]: { interval_hours: Number(e.target.value) } })}
-              className={`px-2 py-1 rounded border text-[10px] font-mono ${isDark ? 'bg-slate-900 border-white/15 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}
+              className={`px-2 py-1 rounded-[var(--r-btn)] border text-[10px] font-mono ${isDark ? 'bg-slate-900 border-white/15 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}
             >
               {INTERVAL_PRESETS[taskId].map((opt) => (
                 <option key={opt.hours} value={opt.hours}>
@@ -365,12 +365,12 @@ export default function DataSyncHubModal({
         </div>
 
         {status?.offline_mode && (
-          <div className={`px-3 py-2 rounded-lg border text-xs font-mono ${getBadgeClass('amber', isDark)}`}>
+          <div className={`px-3 py-2 rounded-[var(--r-btn)] border text-xs font-mono ${getBadgeClass('amber', isDark)}`}>
             Offline mode is enabled — scheduled and manual network refreshes/syncs are paused safely.
           </div>
         )}
-        {error && <div className={`px-3 py-2 rounded-lg border text-xs font-mono ${getBadgeClass('rose', isDark)}`}>{error}</div>}
-        {notice && <div className={`px-3 py-2 rounded-lg border text-xs font-mono ${getBadgeClass('emerald', isDark)}`}>{notice}</div>}
+        {error && <div className={`px-3 py-2 rounded-[var(--r-btn)] border text-xs font-mono ${getBadgeClass('rose', isDark)}`}>{error}</div>}
+        {notice && <div className={`px-3 py-2 rounded-[var(--r-btn)] border text-xs font-mono ${getBadgeClass('emerald', isDark)}`}>{notice}</div>}
 
         <div className="space-y-2.5">
           <div className={`text-[10px] font-mono font-bold uppercase tracking-wider ${t.muted}`}>
@@ -396,7 +396,7 @@ export default function DataSyncHubModal({
             <button
               type="button"
               onClick={() => void toggleMute()}
-              className={`px-2 py-0.5 rounded border text-[10px] font-sans font-semibold inline-flex items-center gap-1 ${
+              className={`px-2 py-0.5 rounded-[var(--r-btn)] border text-[10px] font-sans font-semibold inline-flex items-center gap-1 ${
                 status?.qual_muted ? getBadgeClass('amber', isDark) : getBadgeClass('slate', isDark)
               }`}
             >

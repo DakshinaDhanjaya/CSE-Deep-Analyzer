@@ -743,6 +743,7 @@ export default function App() {
                 type="button"
                 role="switch"
                 aria-checked={liquidGlass}
+                aria-label="Toggle Liquid Glass"
                 onClick={toggleLiquidGlass}
                 className={cn(
                   'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors',

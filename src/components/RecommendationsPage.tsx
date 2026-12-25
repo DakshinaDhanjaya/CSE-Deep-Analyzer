@@ -413,6 +413,7 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
               </span>
             </button>
             <button
+              type="button"
               onClick={exportCsv}
               disabled={items.length === 0}
               className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] uppercase tracking-wider disabled:opacity-50 ${t.secondaryBtn}`}
@@ -421,6 +422,7 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
               Export CSV
             </button>
             <button
+              type="button"
               onClick={handleSyncAndRecompute}
               disabled={syncing || syncingTv}
               className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] uppercase tracking-wider disabled:opacity-50 ${t.primaryBtn}`}
@@ -457,6 +459,7 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
           ] as const
         ).map((tab) => (
           <button
+            type="button"
             key={tab.id}
             onClick={() => setViewMode(tab.id)}
             className={`px-3.5 py-1.5 text-[11px] uppercase tracking-wider ${

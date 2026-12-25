@@ -609,6 +609,7 @@ export default function CompanyExplorer({
           <div className={`flex flex-wrap ${t.card} p-1.5 gap-1`}>
             {(['overview', 'signal', 'technical', 'financials', 'ratios', 'ingest', 'valuation'] as ExplorerTab[]).map((tab) => (
               <button
+                type="button"
                 key={tab}
                 onClick={() => handleSubTabChange(tab)}
                 className={`px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider rounded-lg transition-colors ${
@@ -1850,6 +1851,7 @@ export default function CompanyExplorer({
                           </p>
                           {!latest && (
                             <button
+                              type="button"
                               onClick={() => handleSubTabChange('ingest')}
                               className={`${t.primaryBtn} px-4 py-2 text-[11px] font-bold uppercase tracking-wider cursor-pointer`}
                             >

@@ -533,7 +533,7 @@ export default function DataQualityAuditPanel({ onInspectSymbol }: DataQualityAu
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search ticker or sector…"
-              className={`pl-8 pr-3 py-1 rounded-lg border text-xs outline-none w-48 ${
+              className={`pl-8 pr-3 py-1 rounded-[var(--r-btn)] border text-xs outline-none w-48 ${
                 t.isDark
                   ? 'border-slate-700 bg-slate-900/80 text-slate-100 placeholder:text-slate-500'
                   : 'border-slate-300 bg-white text-slate-800 placeholder:text-slate-400'

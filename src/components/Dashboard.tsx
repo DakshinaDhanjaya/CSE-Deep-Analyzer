@@ -174,6 +174,7 @@ export default function Dashboard({
             <p className="text-[11px] opacity-80">{error || 'Unknown error'}</p>
           </div>
           <button
+            type="button"
             onClick={fetchData}
             className={`ml-auto px-3 py-1.5 text-[11px] uppercase tracking-widest ${t.secondaryBtn}`}
           >
@@ -215,6 +216,7 @@ export default function Dashboard({
         actions={
           <>
             <button
+              type="button"
               onClick={() => setShowApiPreview(!showApiPreview)}
               className={`flex items-center gap-2 px-3 py-1.5 text-[11px] uppercase tracking-wider ${t.secondaryBtn}`}
             >
@@ -222,6 +224,7 @@ export default function Dashboard({
               {showApiPreview ? 'Hide API Data' : 'View API Data'}
             </button>
             <button
+              type="button"
               onClick={fetchData}
               className={`flex items-center gap-2 px-3 py-1.5 text-[11px] uppercase tracking-wider ${t.primaryBtn}`}
             >
@@ -253,6 +256,7 @@ export default function Dashboard({
               <FileText size={14} /> Raw Output (CSE.LK)
             </h2>
             <button
+              type="button"
               onClick={() => setShowApiPreview(false)}
               className={`px-2.5 py-1 text-xs ${t.secondaryBtn}`}
             >

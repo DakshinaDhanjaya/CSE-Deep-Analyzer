@@ -627,7 +627,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                   type="button"
                   onClick={loadLogs}
                   disabled={logsLoading}
-                  className={cn('inline-flex items-center gap-1 px-2 py-1 rounded border text-[10px] font-semibold', subBg)}
+                  className={cn('inline-flex items-center gap-1 px-2 py-1 rounded-[var(--r-btn)] border text-[10px] font-semibold', subBg)}
                 >
                   <RefreshCw size={11} className={logsLoading ? 'animate-spin' : ''} />
                   Refresh
@@ -685,7 +685,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className={cn('px-3 py-1.5 rounded-lg border text-xs font-semibold', subBg)}
+                className={cn('px-3 py-1.5 rounded-[var(--r-btn)] border text-xs font-semibold', subBg)}
               >
                 Close
               </button>
@@ -694,7 +694,7 @@ export const CloudSyncModal: React.FC<CloudSyncModalProps> = ({
                 onClick={handlePreview}
                 disabled={previewing || pushing}
                 className={cn(
-                  'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors disabled:opacity-50',
+                  'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--r-btn)] border text-xs font-semibold transition-colors disabled:opacity-50',
                   'border-[var(--accent)]/45 text-[var(--accent-text)] hover:bg-[var(--accent-soft)]'
                 )}
               >

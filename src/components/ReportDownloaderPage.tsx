@@ -627,6 +627,7 @@ export default function ReportDownloaderPage() {
         subtitle="Select companies or sectors, preview filings with fiscal period labels, download with SHA-256 dedupe, and run deterministic extraction."
         actions={
           <button
+            type="button"
             onClick={() => handleOpenFolder(null)}
             className={`px-3 py-1.5 ${t.secondaryBtn} text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5`}
           >
@@ -713,6 +714,7 @@ export default function ReportDownloaderPage() {
           <div className="flex items-center gap-1.5 ml-auto">
             {!localExtStatus?.running ? (
               <button
+                type="button"
                 onClick={handleStartLocalExtract}
                 disabled={localExtPending !== null}
                 className="px-3 py-1.5 btn-primary text-[10px] font-bold uppercase tracking-wider disabled:opacity-50 flex items-center gap-1"
@@ -723,6 +725,7 @@ export default function ReportDownloaderPage() {
               <>
                 {localExtStatus.state === 'paused' ? (
                   <button
+                    type="button"
                     onClick={() => handleLocalExtControl('resume')}
                     disabled={localExtPending !== null}
                     className={`px-2.5 py-1.5 ${t.primaryBtn} text-[10px] font-bold uppercase flex items-center gap-1`}
@@ -731,6 +734,7 @@ export default function ReportDownloaderPage() {
                   </button>
                 ) : (
                   <button
+                    type="button"
                     onClick={() => handleLocalExtControl('pause')}
                     disabled={localExtPending !== null || localExtStatus.state === 'pausing'}
                     className={`px-2.5 py-1.5 ${t.secondaryBtn} text-[10px] font-bold uppercase flex items-center gap-1`}
@@ -739,6 +743,7 @@ export default function ReportDownloaderPage() {
                   </button>
                 )}
                 <button
+                  type="button"
                   onClick={() => handleLocalExtControl('stop')}
                   disabled={localExtPending !== null || localExtStatus.state === 'stopping'}
                   className="px-2.5 py-1.5 bg-rose-600 text-white rounded-lg text-[10px] font-bold uppercase hover:bg-rose-700 disabled:opacity-50 flex items-center gap-1"
@@ -786,6 +791,7 @@ export default function ReportDownloaderPage() {
               className={`${t.input} px-2.5 py-1 text-[11px] font-mono w-64`}
             />
             <button
+              type="button"
               onClick={handleSavePreset}
               disabled={busy === 'preset'}
               className={`px-3 py-1 ${t.primaryBtn} text-[10px] font-bold uppercase tracking-wider flex items-center gap-1`}
@@ -809,10 +815,11 @@ export default function ReportDownloaderPage() {
                     : t.subCard
                 }`}
               >
-                <button onClick={() => handleLoadPreset(p)} className={`font-bold ${t.textPrimary} hover:text-blue-500`}>
+                <button type="button" onClick={() => handleLoadPreset(p)} className={`font-bold ${t.textPrimary} hover:text-blue-500`}>
                   {p.name}
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleCheckPresetNew(p)}
                   disabled={busy !== null}
                   className={`px-2 py-0.5 ${t.secondaryBtn} text-[10px] font-bold uppercase`}
@@ -820,6 +827,7 @@ export default function ReportDownloaderPage() {
                   Check for new filings
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleRunPresetNow(p)}
                   disabled={busy !== null}
                   className="px-2 py-0.5 btn-primary text-[10px] font-bold uppercase"
@@ -827,6 +835,7 @@ export default function ReportDownloaderPage() {
                   Run preset now
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleDeletePreset(p.id)}
                   className={`${t.textMuted} hover:text-rose-500`}
                   title="Delete preset"
@@ -848,6 +857,7 @@ export default function ReportDownloaderPage() {
             { id: 4 as const, label: '4. Preview & Start' },
           ].map((s) => (
             <button
+              type="button"
               key={s.id}
               onClick={() => setStep(s.id)}
               className={`px-3 py-2 text-left rounded-lg text-[11px] font-bold uppercase tracking-wider transition-colors ${
@@ -872,6 +882,7 @@ export default function ReportDownloaderPage() {
                   ] as const
                 ).map((mode) => (
                   <button
+                    type="button"
                     key={mode.id}
                     onClick={() => setConfig((prev) => ({ ...prev, who_mode: mode.id }))}
                     className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase border ${
@@ -900,6 +911,7 @@ export default function ReportDownloaderPage() {
                     inputClassName={`${t.input} py-1.5 text-[11px]`}
                   />
                   <button
+                    type="button"
                     onClick={() =>
                       setConfig((prev) => ({
                         ...prev,
@@ -911,6 +923,7 @@ export default function ReportDownloaderPage() {
                     Select Visible ({filteredCompanies.length})
                   </button>
                   <button
+                    type="button"
                     onClick={() => setConfig((prev) => ({ ...prev, symbols: [] }))}
                     className={`px-2.5 py-1.5 ${t.secondaryBtn} text-[10px] font-bold uppercase`}
                   >
@@ -1018,6 +1031,7 @@ export default function ReportDownloaderPage() {
 
             <div className="flex justify-end">
               <button
+                type="button"
                 onClick={() => setStep(2)}
                 className={`px-4 py-1.5 ${t.primaryBtn} text-[11px] font-bold uppercase tracking-wider`}
               >
@@ -1038,6 +1052,7 @@ export default function ReportDownloaderPage() {
                 ] as const
               ).map((opt) => (
                 <button
+                  type="button"
                   key={opt.id}
                   onClick={() => setConfig((prev) => ({ ...prev, what: opt.id }))}
                   className={`px-4 py-2 rounded-lg text-[11px] font-bold uppercase ${
@@ -1058,10 +1073,11 @@ export default function ReportDownloaderPage() {
               <span>Include amended or revised filings</span>
             </label>
             <div className="flex justify-between">
-              <button onClick={() => setStep(1)} className={`px-3 py-1.5 ${t.secondaryBtn} text-[11px] font-bold uppercase`}>
+              <button type="button" onClick={() => setStep(1)} className={`px-3 py-1.5 ${t.secondaryBtn} text-[11px] font-bold uppercase`}>
                 Back
               </button>
               <button
+                type="button"
                 onClick={() => setStep(3)}
                 className={`px-4 py-1.5 ${t.primaryBtn} text-[11px] font-bold uppercase tracking-wider`}
               >
@@ -1152,10 +1168,11 @@ export default function ReportDownloaderPage() {
               Fiscal quarters and fiscal years are always labeled using each company&apos;s Fiscal Year End (e.g. 31 March vs 31 December), never raw calendar quarters.
             </div>
             <div className="flex justify-between">
-              <button onClick={() => setStep(2)} className={`px-3 py-1.5 ${t.secondaryBtn} text-[11px] font-bold uppercase`}>
+              <button type="button" onClick={() => setStep(2)} className={`px-3 py-1.5 ${t.secondaryBtn} text-[11px] font-bold uppercase`}>
                 Back
               </button>
               <button
+                type="button"
                 onClick={() => triggerScan()}
                 disabled={estimatedScopeCount === 0}
                 className={`px-4 py-1.5 ${t.primaryBtn} text-[11px] font-bold uppercase tracking-wider disabled:opacity-40`}
@@ -1171,6 +1188,7 @@ export default function ReportDownloaderPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => triggerScan()}
                   disabled={busy !== null || estimatedScopeCount === 0}
                   className={`px-3 py-1.5 ${t.primaryBtn} text-[11px] font-bold uppercase tracking-wider disabled:opacity-40`}
@@ -1223,18 +1241,21 @@ export default function ReportDownloaderPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
+                  type="button"
                   onClick={() => setSelectedKeys(new Set(filteredPreviewItems.map((i) => i.key)))}
                   className={`px-2.5 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase flex items-center gap-1`}
                 >
                   <CheckSquare size={12} /> Select All
                 </button>
                 <button
+                  type="button"
                   onClick={() => setSelectedKeys(new Set(filteredPreviewItems.filter((i) => !i.already_downloaded).map((i) => i.key)))}
                   className={`px-2.5 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase`}
                 >
                   Select New Only
                 </button>
                 <button
+                  type="button"
                   onClick={() => setSelectedKeys(new Set())}
                   className={`px-2.5 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase flex items-center gap-1`}
                 >
@@ -1242,6 +1263,7 @@ export default function ReportDownloaderPage() {
                 </button>
                 {(['all', 'new', 'annual', 'quarterly'] as const).map((f) => (
                   <button
+                    type="button"
                     key={f}
                     onClick={() => setPreviewFilter(f)}
                     className={`px-2 py-1 text-[10px] font-bold uppercase rounded-lg ${
@@ -1359,11 +1381,12 @@ export default function ReportDownloaderPage() {
             </div>
 
             <div className={`flex flex-wrap items-center justify-between gap-2 pt-2 border-t ${t.divider}`}>
-              <button onClick={() => setStep(3)} className={`px-3 py-1.5 ${t.secondaryBtn} text-[11px] font-bold uppercase`}>
+              <button type="button" onClick={() => setStep(3)} className={`px-3 py-1.5 ${t.secondaryBtn} text-[11px] font-bold uppercase`}>
                 Back
               </button>
               <div className="flex flex-wrap gap-2">
                 <button
+                  type="button"
                   onClick={() => handleStartDownload('download_only')}
                   disabled={selectedItemsList.length === 0 || busy !== null}
                   className={`px-4 py-2 ${t.primaryBtn} text-[11px] font-bold uppercase tracking-wider disabled:opacity-40 flex items-center gap-1.5`}
@@ -1371,6 +1394,7 @@ export default function ReportDownloaderPage() {
                   <Download size={13} /> Download Only ({selectedItemsList.length})
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleStartDownload('download_and_extract')}
                   disabled={selectedItemsList.length === 0 || busy !== null}
                   className={`px-4 py-2 ${t.secondaryBtn} text-[11px] font-bold uppercase tracking-wider disabled:opacity-40 flex items-center gap-1.5`}
@@ -1413,6 +1437,7 @@ export default function ReportDownloaderPage() {
                 </select>
               )}
               <button
+                type="button"
                 onClick={() => runJobControl(job.id, 'pause')}
                 disabled={job.status !== 'running' || jobControlPending !== null}
                 className={`px-2.5 py-1 ${getBadgeClass('amber', t.isDark)} rounded-lg text-[10px] font-bold uppercase disabled:opacity-40 flex items-center gap-1`}
@@ -1420,6 +1445,7 @@ export default function ReportDownloaderPage() {
                 <Pause size={11} /> {jobControlPending === 'pause' || (job as any).state === 'pausing' ? 'Pausing...' : 'Pause'}
               </button>
               <button
+                type="button"
                 onClick={() => runJobControl(job.id, 'resume')}
                 disabled={(job.status !== 'paused' && job.status !== 'pending') || jobControlPending !== null}
                 className={`px-2.5 py-1 ${getBadgeClass('emerald', t.isDark)} rounded-lg text-[10px] font-bold uppercase disabled:opacity-40 flex items-center gap-1`}
@@ -1427,6 +1453,7 @@ export default function ReportDownloaderPage() {
                 <Play size={11} /> {jobControlPending === 'resume' ? 'Resuming...' : 'Resume'}
               </button>
               <button
+                type="button"
                 onClick={() => runJobControl(job.id, 'cancel')}
                 disabled={job.status === 'cancelled' || job.status === 'completed' || jobControlPending !== null}
                 className={`px-2.5 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase disabled:opacity-40 flex items-center gap-1`}
@@ -1434,6 +1461,7 @@ export default function ReportDownloaderPage() {
                 <XCircle size={11} /> {jobControlPending === 'cancel' || (job as any).state === 'stopping' ? 'Stopping...' : 'Stop'}
               </button>
               <button
+                type="button"
                 onClick={() => runJobControl(job.id, 'retry')}
                 disabled={job.failed_items === 0}
                 className={`px-2.5 py-1 ${getBadgeClass('red', t.isDark)} rounded-lg text-[10px] font-bold uppercase disabled:opacity-40 flex items-center gap-1`}
@@ -1632,6 +1660,7 @@ export default function ReportDownloaderPage() {
                 className={`${t.input} px-2 py-1 w-64`}
               />
               <button
+                type="button"
                 onClick={handleExportCopy}
                 disabled={busy === 'export-copy'}
                 className={`px-3 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase`}
@@ -1732,6 +1761,7 @@ export default function ReportDownloaderPage() {
                           </span>
                           {it.target_path && (it.status === 'done' || it.status === 'skipped') && (
                             <button
+                              type="button"
                               onClick={() => handleOpenFolder(it.target_path, it.symbol)}
                               className={`${t.isDark ? 'text-blue-400' : 'text-blue-600'} hover:underline font-bold`}
                             >
@@ -1757,6 +1787,7 @@ export default function ReportDownloaderPage() {
 
       <div id="dl-section-library" className={`${t.card} overflow-hidden scroll-mt-4`}>
         <button
+          type="button"
           onClick={() => setLibraryExpanded((v) => !v)}
           className={`w-full px-4 py-2.5 flex items-center justify-between text-left ${t.tableRowHover}`}
         >
@@ -1778,6 +1809,7 @@ export default function ReportDownloaderPage() {
                   className={`${t.input} px-2 py-1 w-56`}
                 />
                 <button
+                  type="button"
                   onClick={async () => {
                     setBusy('export-lib');
                     try {
@@ -1798,6 +1830,7 @@ export default function ReportDownloaderPage() {
                   Export Library Copy
                 </button>
                 <button
+                  type="button"
                   onClick={handleReorganizeDryRun}
                   disabled={busy !== null}
                   className={`px-3 py-1 ${getBadgeClass('amber', t.isDark)} rounded-lg text-[10px] font-bold uppercase hover:opacity-90`}
@@ -1823,6 +1856,7 @@ export default function ReportDownloaderPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <button
+                      type="button"
                       onClick={handleReorganizeApply}
                       disabled={busy === 'reorg-apply'}
                       className={`px-3 py-1 ${t.primaryBtn} text-[10px] font-bold uppercase`}
@@ -1830,6 +1864,7 @@ export default function ReportDownloaderPage() {
                       Apply Reorganization
                     </button>
                     <button
+                      type="button"
                       onClick={() => setReorgPlan(null)}
                       className={`px-2.5 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase`}
                     >
@@ -1874,6 +1909,7 @@ export default function ReportDownloaderPage() {
                       <span className={t.textSecondary}>{comp.company_name}</span>
                     </div>
                     <button
+                      type="button"
                       onClick={() => handleOpenFolder(null, comp.symbol)}
                       className={`text-[10px] ${t.isDark ? 'text-blue-400' : 'text-blue-600'} hover:underline font-bold flex items-center gap-1`}
                     >
@@ -1903,12 +1939,14 @@ export default function ReportDownloaderPage() {
                           </div>
                           <div className="flex items-center gap-2 text-[10px]">
                             <button
+                              type="button"
                               onClick={() => handleOpenFile(f.local_path)}
                               className={`${t.isDark ? 'text-blue-400' : 'text-blue-600'} hover:underline font-bold`}
                             >
                               Open File
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleOpenFolder(f.local_path, f.symbol)}
                               className={`${t.textSecondary} hover:underline font-bold`}
                             >
@@ -1960,6 +1998,7 @@ const CompanyProgressCard = memo(function CompanyProgressCard({
       <div className="flex justify-between items-center">
         <span className={`font-bold ${textPrimary}`}>{cp.symbol}</span>
         <button
+          type="button"
           onClick={() => onOpenFolder(null, cp.symbol)}
           className={`${isDark ? 'text-blue-400' : 'text-blue-600'} hover:underline flex items-center gap-1`}
         >
