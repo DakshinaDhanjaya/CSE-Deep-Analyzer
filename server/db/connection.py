@@ -46,6 +46,7 @@ def create_database(db_path: Optional[str] = None) -> sqlite3.Connection:
     if target == ':memory:':
         _configure_connection(conn, init_wal=True)
         apply_migrations(conn)
+        _invalidate_sync_schema_cache()
     else:
         resolved = str(Path(target).resolve())
         with _init_lock:
@@ -54,7 +55,16 @@ def create_database(db_path: Optional[str] = None) -> sqlite3.Connection:
             if first_init:
                 apply_migrations(conn)
                 _migrated_paths.add(resolved)
+                _invalidate_sync_schema_cache()
     return conn
+
+
+def _invalidate_sync_schema_cache() -> None:
+    try:
+        from ..services.cloud_sync import invalidate_table_cols_cache
+        invalidate_table_cols_cache()
+    except Exception:
+        pass
 
 
 def get_db() -> sqlite3.Connection:
@@ -102,7 +112,7 @@ def transaction(conn: Optional[sqlite3.Connection] = None) -> Iterator[sqlite3.C
         if not in_tx:
             for attempt in range(5):
                 try:
-                    db.execute('BEGIN')
+                    db.execute('BEGIN IMMEDIATE')
                     break
                 except sqlite3.OperationalError as exc:
                     msg = str(exc).lower()

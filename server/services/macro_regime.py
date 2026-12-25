@@ -292,6 +292,7 @@ def apply_bounded_macro_rating_adjustment(
     flags: List[str],
     macro_impact_score: float,
 ) -> Tuple[Optional[float], str]:
+    """Bounded [-6.0, +6.0] composite adjustment; harmonized with calibration.py gates."""
     if composite is None:
         return None, rating
     macro_pts = round(clamp(macro_impact_score * 0.06, -6.0, 6.0), 1)
@@ -304,8 +305,6 @@ def apply_bounded_macro_rating_adjustment(
     next_rating = rating
     if macro_impact_score <= -35.0 and rating == 'Strong Buy':
         next_rating = 'Buy'
-    elif macro_impact_score <= -45.0 and rating == 'Buy' and adjusted_comp < 72.0:
-        next_rating = 'Hold'
     return adjusted_comp, next_rating
 
 MACRO_FACTORS_META: List[Dict[str, str]] = [

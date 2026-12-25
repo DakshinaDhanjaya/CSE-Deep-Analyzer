@@ -18,7 +18,17 @@ from ..db.scores import upsert_score, upsert_scores_bulk
 from ..db.sector_benchmarks import get_sector_benchmark
 from ..db.settings import get_settings
 from ..models import CompanyRecord, ScoreRecord, ScoringInput
-from .calibration import apply_institutional_rating_gates, calibrate_universe_ratings
+from .calibration import (
+    apply_institutional_rating_gates,
+    calibrate_universe_ratings,
+    compute_investor_trader_scores,
+)
+from .math_utils import (
+    beneish_m_score_5,
+    compute_bank_justified_pb,
+    compute_cost_of_equity,
+    detect_value_trap,
+)
 from .scoring import compute_stock_score
 from .symbols import (
     base_symbol,
@@ -152,6 +162,7 @@ def _finalize_scored_record(
     prices: Sequence[Any] = (),
     aspi_prices: Sequence[Any] = (),
     raw_rs_out: Optional[Dict[str, Optional[float]]] = None,
+    reports: Sequence[Any] = (),
 ) -> ScoreRecord:
     from .macro_regime import (
         apply_bounded_macro_rating_adjustment,
@@ -416,6 +427,166 @@ def _finalize_scored_record(
     sc.net_rr_ratio = radar.get('net_rr_ratio')
     sc.net_upside_pct = radar.get('net_upside_pct')
     sc.net_risk_pct = radar.get('net_risk_pct')
+
+    # --- Wire Institutional Quant Overlays (CBSL Rf, Beneish M5, Value Trap, IVOL, Sub-scores) ---
+    ind_map = (macro_snap or {}).get('official_indicators') or {}
+    rf_raw: Optional[float] = None
+    if isinstance(ind_map, dict):
+        opr = ind_map.get('cbsl_opr_pct')
+        if isinstance(opr, dict) and opr.get('value') is not None:
+            rf_raw = float(opr['value']) / 100.0
+        elif isinstance(opr, (int, float)):
+            rf_raw = float(opr) / 100.0
+    beta_raw = float(tv.get('beta')) if (isinstance(tv, dict) and tv.get('beta') is not None) else 1.0
+    ke_info = compute_cost_of_equity(rf_raw, beta_raw)
+    tbill_rf = ke_info['rf']
+    ke = ke_info['ke']
+    sc.drivers.tbill_rf_used = tbill_rf
+    sc.drivers.cost_of_equity = ke
+
+    pe_val = sc.drivers.metrics.pe
+    if pe_val is not None and pe_val > 0:
+        sc.drivers.earnings_yield_spread_vs_tbill = round((1.0 / float(pe_val)) - tbill_rf, 4)
+
+    is_fin_sector = sec_low in ('banks', 'diversified financials', 'insurance')
+    if is_fin_sector and sc.drivers.metrics.roe is not None:
+        roe_dec = float(sc.drivers.metrics.roe) / 100.0 if abs(float(sc.drivers.metrics.roe)) > 1.0 else float(sc.drivers.metrics.roe)
+        sc.drivers.bank_justified_pb = compute_bank_justified_pb(roe_dec, ke)
+
+    # Beneish M-Score (non-financials with >= 2 annual/TTM reports)
+    beneish_flag = False
+    beneish_m5: Optional[float] = None
+    if not is_fin_sector and len(reports) >= 2:
+        annual_reps = sorted(
+            [r for r in reports if (getattr(r, 'period', '') or '').lower() == 'annual' and (getattr(r, 'status', '') or '').lower() == 'valid'],
+            key=lambda r: int(getattr(r, 'fiscal_year', 0) or 0),
+            reverse=True,
+        )
+        if len(annual_reps) >= 2:
+            def _rep_dict(rep: Any) -> Dict[str, Optional[float]]:
+                return {
+                    'revenue': getattr(rep, 'revenue', None),
+                    'trade_receivables': getattr(rep, 'trade_receivables', None),
+                    'gross_profit': getattr(rep, 'gross_profit', None),
+                    'current_assets': getattr(rep, 'current_assets', None),
+                    'ppe': getattr(rep, 'property_plant_equipment', None),
+                    'total_assets': getattr(rep, 'total_assets', None),
+                    'net_profit': getattr(rep, 'net_profit', None),
+                    'operating_cash_flow': getattr(rep, 'operating_cash_flow', None),
+                    'depreciation_amortization': getattr(rep, 'depreciation_amortization', None),
+                }
+            b_res = beneish_m_score_5(_rep_dict(annual_reps[0]), _rep_dict(annual_reps[1]))
+            beneish_m5 = b_res.get('m_score')
+            beneish_flag = bool(b_res.get('flag'))
+            if beneish_flag:
+                msg = 'Earnings Manipulation Risk (Beneish M-Score)'
+                if msg not in sc.drivers.red_flags:
+                    sc.drivers.red_flags.append(msg)
+                if sc.drivers.safety_grade == 'Safe':
+                    sc.drivers.safety_grade = 'Caution'
+                    sc.safety_tier = 'Caution'
+
+    # Value Trap Detector (uses radar stage & RS)
+    rev_yoy_pct = None
+    if sc.drivers.metrics.operating_margin is not None and len(reports) >= 2:
+        pass
+    annual_for_vt = sorted(
+        [r for r in reports if (getattr(r, 'period', '') or '').lower() == 'annual' and (getattr(r, 'status', '') or '').lower() == 'valid'],
+        key=lambda r: int(getattr(r, 'fiscal_year', 0) or 0),
+        reverse=True,
+    )
+    margin_delta_bps = None
+    if len(annual_for_vt) >= 2:
+        r0, r1 = annual_for_vt[0], annual_for_vt[1]
+        rev0, rev1 = getattr(r0, 'revenue', None), getattr(r1, 'revenue', None)
+        np0, np1 = getattr(r0, 'net_profit', None), getattr(r1, 'net_profit', None)
+        if rev0 and rev1 and rev1 > 0:
+            rev_yoy_pct = ((rev0 - rev1) / rev1) * 100.0
+        if rev0 and rev1 and rev0 > 0 and rev1 > 0 and np0 is not None and np1 is not None:
+            margin_delta_bps = ((np0 / rev0) - (np1 / rev1)) * 10000.0
+    vt_res = detect_value_trap(
+        mos_pct=sc.mos_pct,
+        pe=sc.drivers.metrics.pe,
+        revenue_yoy_pct=rev_yoy_pct,
+        margin_or_roe_delta_bps=margin_delta_bps,
+        market_stage=sc.market_stage,
+        rs_rating=sc.rs_rating,
+        is_financial=is_fin_sector,
+    )
+    value_trap_flag = bool(vt_res['is_value_trap'])
+    if value_trap_flag:
+        vt_msg = 'Value Trap Risk'
+        if vt_msg not in sc.drivers.red_flags:
+            sc.drivers.red_flags.append(vt_msg)
+
+    # Record additive radar/liquidity diagnostics into drivers_json
+    sc.drivers.beneish_m5 = beneish_m5
+    sc.drivers.beneish_flag = beneish_flag
+    sc.drivers.value_trap_flag = value_trap_flag
+    sc.drivers.ivol_annualized = radar.get('ivol_annualized')
+    sc.drivers.max_drawdown_252d = radar.get('max_drawdown_252d')
+    sc.drivers.amihud_illiq_60d = radar.get('amihud_illiq_60d')
+    sc.drivers.zero_vol_ratio_60d = radar.get('zero_vol_ratio_60d')
+    sc.drivers.cmf_10d = radar.get('cmf_10d')
+    sc.drivers.risk_adjusted_rs = radar.get('risk_adjusted_rs')
+
+    if radar.get('speculative_flow_flag') and 'Speculative Flow — High Fundamental Risk' not in sc.flags:
+        sc.flags.append('Speculative Flow — High Fundamental Risk')
+    if radar.get('stop_clamped_flag') and 'Wide Volatility: Stop clamped at -15%' not in sc.flags:
+        sc.flags.append('Wide Volatility: Stop clamped at -15%')
+
+    # Re-apply institutional gates with full radar/forensic context (IVOL, Beneish, Value Trap, base_composite)
+    if sc.drivers.rating_eligible and sc.composite is not None:
+        scored_pillars_list = [
+            k for k, p in sc.pillars.items()
+            if k in ('valuation', 'quality', 'growth', 'momentum') and p.score is not None
+        ]
+        gated_rating, gated_note = apply_institutional_rating_gates(
+            composite=sc.composite,
+            base_composite=sc.base_composite,
+            rating_eligible=True,
+            data_source=data_source,
+            confidence=sc.confidence,
+            safety_tier=sc.drivers.safety_grade,
+            valuation_score=val_s,
+            quality_score=qual_s,
+            momentum_score=mom_score,
+            mos_pct=sc.mos_pct,
+            macro_impact_score=sc.macro_impact_score,
+            macro_stance=sc.macro_stance,
+            flags=list(sc.flags),
+            red_flags=list(sc.drivers.red_flags),
+            scored_pillars=scored_pillars_list,
+            ivol_annualized=radar.get('ivol_annualized'),
+            beneish_flag=beneish_flag,
+            value_trap_flag=value_trap_flag,
+        )
+        sc.rating = gated_rating
+        if gated_note:
+            sc.rating_note = gated_note
+        if value_trap_flag and sc.action_status not in ('AVOID / EXIT', 'WATCHLIST'):
+            sc.action_status = 'WATCHLIST'
+            sc.action_reason = f"Value Trap Risk: {', '.join(vt_res['triggers'])}"
+
+    # Unified Investor Conviction & Trader Setup sub-scores
+    sub_scores = compute_investor_trader_scores(
+        valuation_score=val_s,
+        quality_score=qual_s,
+        growth_score=grw_s,
+        momentum_score=mom_score,
+        liquidity_score=liq_s,
+        safety_tier=sc.safety_tier,
+        mos_pct=sc.mos_pct,
+        rs_rating=sc.rs_rating,
+        market_stage=sc.market_stage,
+        smart_money_signal=sc.smart_money_signal,
+        vcp_tightness=sc.vcp_tightness,
+        net_rr_ratio=sc.net_rr_ratio,
+        beneish_flag=beneish_flag,
+        value_trap_flag=value_trap_flag,
+    )
+    sc.drivers.investor_conviction_score = sub_scores['investor_conviction_score']
+    sc.drivers.trader_setup_score = sub_scores['trader_setup_score']
     return sc
 
 
@@ -500,6 +671,7 @@ def recompute_score_for_symbol(symbol: str) -> Optional[ScoreRecord]:
         settings=settings,
         prices=prices,
         aspi_prices=aspi_prices,
+        reports=reports,
     )
     upsert_score(score)
     try:
@@ -622,6 +794,7 @@ def recompute_all_scores() -> Dict[str, Any]:
                     prices=prices_map.get(sc.symbol, ()),
                     aspi_prices=aspi_prices,
                     raw_rs_out=raw_rs_map,
+                    reports=reports_cache.get(sc.symbol, ()),
                 )
             )
         rs_percentiles = assign_cse_rs_ratings(raw_rs_map)

@@ -41,10 +41,21 @@ def _has_leak_check(r: Dict[str, Any]) -> bool:
         return False
     try:
         checks = json.loads(raw) if isinstance(raw, str) else raw
-    except Exception:
-        return False
+    except (json.JSONDecodeError, TypeError, ValueError) as exc:
+        logger.warning(
+            'Malformed extraction_checks_json for report_id=%s symbol=%s; fail-safe excluding: %s',
+            r.get('id'),
+            r.get('symbol'),
+            exc,
+        )
+        return True
     if not isinstance(checks, list):
-        return False
+        logger.warning(
+            'Non-list extraction_checks_json for report_id=%s symbol=%s; fail-safe excluding',
+            r.get('id'),
+            r.get('symbol'),
+        )
+        return True
     for c in checks:
         if isinstance(c, dict) and c.get('code') in (
             'q4_annual_leak',
@@ -54,6 +65,30 @@ def _has_leak_check(r: Dict[str, Any]) -> bool:
         ):
             return True
     return False
+
+
+def _are_quarters_contiguous(ttm_quarters: List[Dict[str, Any]], q_rank: Dict[str, int]) -> bool:
+    if len(ttm_quarters) != 4:
+        return False
+    # Primary check: period_end_date span <= 395 days (~13 months)
+    dates: List[datetime] = []
+    for q in ttm_quarters:
+        raw_dt = str(q.get('period_end_date') or '').strip()[:10]
+        if raw_dt:
+            try:
+                dates.append(datetime.strptime(raw_dt, '%Y-%m-%d'))
+            except ValueError:
+                pass
+    if len(dates) == 4:
+        span_days = (max(dates) - min(dates)).days
+        if span_days > 395 or span_days < 200:
+            return False
+    # Secondary check: span <= 4 quarter slots (allows 1 excluded leak quarter, rejects multi-quarter gaps)
+    indices = sorted(
+        int(q.get('fiscal_year') or 0) * 4 + q_rank.get((q.get('period') or '').strip().lower(), 0)
+        for q in ttm_quarters
+    )
+    return (indices[-1] - indices[0]) <= 4
 
 
 def _pick_effective_reports(reports: List[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]], str]:
@@ -100,7 +135,7 @@ def _pick_effective_reports(reports: List[Dict[str, Any]]) -> Tuple[Optional[Dic
 
     latest_q = quarters[0] if quarters else None
     use_ttm_q = False
-    if len(quarters) >= 4 and latest_q is not None:
+    if len(quarters) >= 4 and latest_q is not None and _are_quarters_contiguous(quarters[:4], q_rank):
         if latest_annual is None:
             use_ttm_q = True
         else:

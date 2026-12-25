@@ -174,11 +174,16 @@ def apply_institutional_rating_gates(
     flags: List[str],
     red_flags: Optional[List[str]] = None,
     scored_pillars: Optional[List[str]] = None,
+    base_composite: Optional[float] = None,
+    ivol_annualized: Optional[float] = None,
+    beneish_flag: bool = False,
+    value_trap_flag: bool = False,
 ) -> Tuple[Rating, Optional[str]]:
     if not rating_eligible or composite is None or not math.isfinite(composite):
         return 'Insufficient data', None
 
     comp = float(composite)
+    pre_macro_comp = float(base_composite) if (base_composite is not None and math.isfinite(base_composite)) else comp
     if comp < 25.0:
         base_rating: Rating = 'Strong Sell'
     elif comp < 40.0:
@@ -203,8 +208,23 @@ def apply_institutional_rating_gates(
         return rating, rating_note
 
     all_red = set(red_flags or [])
-    caution_reds = {'Negative Profitability', 'Low Solvency', 'Accounting Caution'}
+    caution_reds = {
+        'Negative Profitability',
+        'Low Solvency',
+        'Accounting Caution',
+        'Earnings Manipulation Risk (Beneish M-Score)',
+        'Value Trap Risk',
+    }
     has_caution_red = bool(all_red & caution_reds)
+
+    if beneish_flag or 'Earnings Manipulation Risk (Beneish M-Score)' in all_red or 'Earnings Manipulation Risk (Beneish M-Score)' in flags:
+        return 'Hold', 'Capped at Hold: Earnings Manipulation Risk (Beneish M-Score)'
+
+    if value_trap_flag or 'Value Trap Risk' in all_red or 'Value Trap Risk' in flags:
+        return 'Hold', 'Capped at Hold: Value Trap Risk'
+
+    if scored_pillars is not None and len(scored_pillars) < 3:
+        return 'Hold', 'Capped at Hold: Incomplete Pillars (<3)'
 
     if data_source != 'db':
         if rating == 'Strong Buy':
@@ -226,9 +246,10 @@ def apply_institutional_rating_gates(
         return 'Hold', 'Capped at Hold: Weak Momentum'
 
     m_score = float(macro_impact_score) if macro_impact_score is not None else 0.0
+    # Evaluate headwind exemption against pre-macro base_composite to prevent double penalty
     macro_headwind_exempt = (
         safety_tier in ('Safe', 'Moderate')
-        and comp >= 70.0
+        and pre_macro_comp >= 70.0
         and mos_pct is not None
         and float(mos_pct) >= 20.0
     )
@@ -243,7 +264,9 @@ def apply_institutional_rating_gates(
             data_source == 'db'
             and confidence in ('High', 'Medium')
             and comp >= 70.5
+            and (scored_pillars is None or len(scored_pillars) >= 4)
             and safety_tier == 'Safe'
+            and (ivol_annualized is None or float(ivol_annualized) <= 0.45)
             and valuation_score is not None
             and float(valuation_score) >= 62.0
             and mos_pct is not None
@@ -387,3 +410,47 @@ def calibrate_universe_ratings(
         computed_at=computed_at,
     )
     return updated_scores, calibration
+
+
+def compute_investor_trader_scores(
+    *,
+    valuation_score: Optional[float],
+    quality_score: Optional[float],
+    growth_score: Optional[float],
+    momentum_score: Optional[float],
+    liquidity_score: Optional[float],
+    safety_tier: Optional[str],
+    mos_pct: Optional[float],
+    rs_rating: Optional[int],
+    market_stage: Optional[str],
+    smart_money_signal: Optional[str],
+    vcp_tightness: Optional[float],
+    net_rr_ratio: Optional[float],
+    beneish_flag: bool = False,
+    value_trap_flag: bool = False,
+) -> Dict[str, float]:
+    """Unified 0-100 Investor Conviction & Trader Setup sub-scores."""
+    val = float(valuation_score) if valuation_score is not None else 45.0
+    qual = float(quality_score) if quality_score is not None else 45.0
+    gr = float(growth_score) if growth_score is not None else 45.0
+    mom = float(momentum_score) if momentum_score is not None else 45.0
+    liq = float(liquidity_score) if liquidity_score is not None else 40.0
+
+    safety_bonus = 8.0 if safety_tier == 'Safe' else (2.0 if safety_tier == 'Moderate' else (-10.0 if safety_tier == 'Caution' else (-20.0 if safety_tier == 'High Risk' else 0.0)))
+    mos_bonus = max(-10.0, min(12.0, (float(mos_pct) * 0.35))) if mos_pct is not None else 0.0
+    trap_pen = (15.0 if beneish_flag else 0.0) + (12.0 if value_trap_flag else 0.0)
+    investor_raw = 0.35 * qual + 0.30 * val + 0.20 * gr + 0.15 * liq + safety_bonus + mos_bonus - trap_pen
+    investor_score = round(max(0.0, min(100.0, investor_raw)), 1)
+
+    rs_score = float(rs_rating) if rs_rating is not None else 50.0
+    stage_pts = 85.0 if market_stage == 'Stage 2 (Uptrend)' else (55.0 if market_stage == 'Stage 1 (Basing)' else (35.0 if market_stage == 'Stage 3 (Topping)' else 15.0))
+    flow_pts = 85.0 if smart_money_signal == 'Accumulation' else (50.0 if smart_money_signal == 'Neutral' else 20.0)
+    rr_pts = min(100.0, max(0.0, (float(net_rr_ratio) / 3.0) * 100.0)) if (net_rr_ratio is not None and net_rr_ratio > 0) else 20.0
+    vcp_pts = 85.0 if (vcp_tightness is not None and vcp_tightness <= 0.75) else (65.0 if (vcp_tightness is not None and vcp_tightness <= 0.95) else 45.0)
+    trader_raw = 0.25 * stage_pts + 0.25 * rs_score + 0.15 * flow_pts + 0.15 * rr_pts + 0.10 * liq + 0.10 * vcp_pts
+    trader_score = round(max(0.0, min(100.0, trader_raw)), 1)
+
+    return {
+        'investor_conviction_score': investor_score,
+        'trader_setup_score': trader_score,
+    }

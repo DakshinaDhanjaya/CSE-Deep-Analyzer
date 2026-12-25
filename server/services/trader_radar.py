@@ -1,5 +1,10 @@
 import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+from .math_utils import (
+    compute_downside_vol_and_drawdown,
+    compute_ivol_annualized,
+    median as _median,
+)
 
 CSE_ROUND_TRIP_FEE_PCT = 2.24
 
@@ -108,6 +113,84 @@ def _compute_window_return(
         return stock_ret - aspi_ret
     # Avoid comparing mismatched trading dates between illiquid stock bars and ASPI.
     return None
+
+
+def _compute_shifted_window_return(
+    stock_bars: Sequence[Dict[str, Any]],
+    aspi_by_date: Dict[str, float],
+    lookback: int,
+    skip_recent: int = 0,
+) -> Optional[float]:
+    end_idx = len(stock_bars) - 1 - skip_recent
+    start_idx = end_idx - lookback
+    if end_idx <= 0 or start_idx < 0:
+        return None
+    end_bar = stock_bars[end_idx]
+    start_bar = stock_bars[start_idx]
+    if start_bar['close'] <= 0:
+        return None
+    aspi_end = aspi_by_date.get(end_bar['date'])
+    aspi_start = aspi_by_date.get(start_bar['date'])
+    if aspi_end is None or aspi_start is None or aspi_start <= 0:
+        return None
+    stock_ret = ((end_bar['close'] - start_bar['close']) / start_bar['close']) * 100.0
+    aspi_ret = ((aspi_end - aspi_start) / aspi_start) * 100.0
+    return stock_ret - aspi_ret
+
+
+def _compute_clv_cmf_10d(bars: Sequence[Dict[str, Any]], avg_vol_20: float) -> Tuple[Optional[float], int]:
+    """Winsorized Chaikin Money Flow (CLV-weighted) over trailing 10 active sessions + up_days_10d."""
+    active: List[Tuple[Dict[str, Any], float]] = []
+    for i in range(1, len(bars)):
+        if bars[i]['volume'] > 0:
+            active.append((bars[i], bars[i - 1]['close']))
+    last_10 = active[-10:]
+    if not last_10:
+        return None, 0
+    cap = (2.5 * avg_vol_20) if avg_vol_20 > 0 else float('inf')
+    num = 0.0
+    den = 0.0
+    up_days = 0
+    for b, prev_c in last_10:
+        c, h, l = b['close'], b['high'], b['low']
+        v_cap = min(b['volume'], cap)
+        if c >= prev_c:
+            up_days += 1
+        if h > l:
+            clv = ((c - l) - (h - c)) / (h - l)
+        else:
+            clv = 1.0 if c > prev_c else (-1.0 if c < prev_c else 0.0)
+        num += clv * v_cap
+        den += v_cap
+    cmf = (num / den) if den > 0 else None
+    return (round(cmf, 4) if cmf is not None else None), up_days
+
+
+def _compute_liquidity_60d(bars: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """CSE 60-day thin-trading & robust median Amihud illiquidity metrics."""
+    tail = bars[-60:]
+    if not tail:
+        return {'zero_vol_ratio_60d': None, 'amihud_illiq_60d': None, 'median_turnover_60d': None, 'thin_trading_flag': False}
+    zero_cnt = sum(1 for b in tail if b['volume'] <= 0)
+    z_60 = zero_cnt / float(len(tail))
+    turnovers = [b['volume'] * b['close'] for b in tail if b['volume'] > 0]
+    med_tov = _median(turnovers) if turnovers else 0.0
+    amihud_vals: List[float] = []
+    for i in range(1, len(tail)):
+        v = tail[i]['volume']
+        c0 = tail[i - 1]['close']
+        c1 = tail[i]['close']
+        tov = v * c1
+        if v > 0 and c0 > 0 and tov > 0:
+            amihud_vals.append(abs((c1 - c0) / c0) / (tov / 1_000_000.0))
+    amihud_med = _median(amihud_vals) if amihud_vals else None
+    thin_flag = bool(z_60 > 0.35 or (med_tov is not None and med_tov < 250_000.0))
+    return {
+        'zero_vol_ratio_60d': round(z_60, 4),
+        'amihud_illiq_60d': round(amihud_med, 4) if amihud_med is not None else None,
+        'median_turnover_60d': round(med_tov, 0) if med_tov is not None else None,
+        'thin_trading_flag': thin_flag,
+    }
 
 
 def _fallback_rs_rating(weighted_rs: Optional[float]) -> Optional[int]:
@@ -262,6 +345,7 @@ def classify_action_and_playbooks(
         safety_tier in ('Safe', 'Moderate')
         and rating in ('Strong Buy', 'Buy', 'Hold')
         and (div_yield_pct or 0.0) >= 5.5
+        and (div_yield_pct or 0.0) <= 25.0
         and (mos_val is None or mos_val >= 0.0)
         and not any(rf in solvency_or_profit_reds for rf in red_flags)
     ):
@@ -271,6 +355,11 @@ def classify_action_and_playbooks(
     out['action_status'] = action_status
     out['action_reason'] = action_reason
     out['playbooks'] = playbooks
+    if action_status == 'AVOID / EXIT' or rating in ('Sell', 'Strong Sell') or safety_tier == 'High Risk':
+        out['target_price'] = None
+        out['net_rr_ratio'] = None
+        out['net_upside_pct'] = None
+        out['rr_invalid_reason'] = 'Blocked: Sell / High Risk / Avoid'
     return out
 
 
@@ -347,18 +436,40 @@ def compute_cse_trader_radar(
     closes = [b['close'] for b in bars]
     price = closes[-1]
 
+    # Multi-horizon CSE Momentum (Pathirawasam 2015: 6-12m ex-1m reversal noise)
+    rs_252_ex21 = _compute_shifted_window_return(bars, aspi_by_date, lookback=252, skip_recent=21)
+    rs_126d = _compute_shifted_window_return(bars, aspi_by_date, lookback=126, skip_recent=0)
     rs_63d = _compute_window_return(bars, aspi_by_date, aspi_bars, 63)
-    rs_21d = _compute_window_return(bars, aspi_by_date, aspi_bars, 21)
-    if rs_63d is not None and rs_21d is not None:
-        raw_rs = 0.65 * rs_63d + 0.35 * rs_21d
-    elif rs_63d is not None:
-        raw_rs = rs_63d
-    elif rs_21d is not None:
-        raw_rs = rs_21d
+
+    rs_parts: List[Tuple[float, float]] = []
+    if rs_252_ex21 is not None:
+        rs_parts.append((0.40, rs_252_ex21))
+    if rs_126d is not None:
+        rs_parts.append((0.35, rs_126d))
+    if rs_63d is not None:
+        rs_parts.append((0.25, rs_63d))
+    if rs_parts:
+        w_sum = sum(w for w, _ in rs_parts)
+        raw_rs: Optional[float] = sum(w * v for w, v in rs_parts) / w_sum
     else:
         raw_rs = None
 
+    # Downside risk & Idiosyncratic Volatility
+    risk_stats = compute_downside_vol_and_drawdown(closes)
+    downside_vol = risk_stats['annualized_downside_vol']
+    max_dd_252d = risk_stats['max_drawdown_252d']
+    stock_by_date = {b['date']: b['close'] for b in bars}
+    ivol_ann = compute_ivol_annualized(stock_by_date, aspi_by_date)
+    risk_adj_rs: Optional[float] = None
+    if raw_rs is not None:
+        denom = max(0.15, downside_vol if downside_vol is not None else 0.25)
+        risk_adj_rs = round(raw_rs / denom, 2)
+
     rs_rating = rs_rating_override if rs_rating_override is not None else _fallback_rs_rating(raw_rs)
+
+    # Trailing 60D CSE Liquidity (zero-vol ratio + median Amihud + median turnover)
+    liq_60 = _compute_liquidity_60d(bars)
+    eff_illiquid = bool(illiquid or liq_60['thin_trading_flag'])
 
     active_vols_all = [b['volume'] for b in bars if b['volume'] > 0]
     active_vols = [b['volume'] for b in bars[:-1] if b['volume'] > 0][-20:]
@@ -375,6 +486,9 @@ def compute_cse_trader_radar(
     avg_60_inc = (sum(vols_60_inc) / float(len(vols_60_inc))) if vols_60_inc else 0.0
     vol_20d_60d = (avg_20_inc / avg_60_inc) if (avg_20_inc > 0 and avg_60_inc > 0) else 1.0
 
+    # Winsorized CLV / CMF-10D Smart Money Confirmation (blocks single-day crossing pumps)
+    cmf_10d, up_days_10d = _compute_clv_cmf_10d(bars, avg_vol_20)
+
     active_sessions: List[Tuple[float, float, float]] = []
     for i in range(1, len(bars)):
         if bars[i]['volume'] > 0:
@@ -383,8 +497,9 @@ def compute_cse_trader_radar(
     up_vol = 0.0
     avg_turnover_10d = 0.0
     if last_10:
-        up_vol = sum(v for c, pc, v in last_10 if c >= pc)
-        down_vol = sum(v for c, pc, v in last_10 if c < pc)
+        vol_cap = (2.5 * avg_vol_20) if avg_vol_20 > 0 else float('inf')
+        up_vol = sum(min(v, vol_cap) for c, pc, v in last_10 if c >= pc)
+        down_vol = sum(min(v, vol_cap) for c, pc, v in last_10 if c < pc)
         avg_vol_10d = sum(v for _, _, v in last_10) / float(len(last_10))
         avg_turnover_10d = avg_vol_10d * price
         if avg_vol_20 <= 0.0:
@@ -402,10 +517,13 @@ def compute_cse_trader_radar(
         accum_ratio_10d = None
 
     latest_change_up = bars[-1]['close'] >= bars[-2]['close']
+    speculative_flow_flag = False
     if (
-        not illiquid
+        not eff_illiquid
         and len(last_10) >= 5
         and up_vol > 0.0
+        and up_days_10d >= 4
+        and (cmf_10d is None or cmf_10d >= 0.0)
         and accum_ratio_10d is not None
         and accum_ratio_10d >= 1.50
         and rvol_20d is not None
@@ -414,8 +532,11 @@ def compute_cse_trader_radar(
         and avg_turnover_10d >= 500_000.0
     ):
         smart_money_signal = 'Accumulation'
+        if safety_tier == 'High Risk' or rating in ('Sell', 'Strong Sell'):
+            speculative_flow_flag = True
     elif (
         (accum_ratio_10d is not None and accum_ratio_10d <= 0.65)
+        or (cmf_10d is not None and cmf_10d <= -0.15)
         or (rvol_20d is not None and rvol_20d >= 1.50 and not latest_change_up)
     ):
         smart_money_signal = 'Distribution'
@@ -424,6 +545,12 @@ def compute_cse_trader_radar(
 
     sma20 = _sma(closes, 20)
     sma50 = _sma(closes, 50)
+    sma50_prev10 = _sma(closes[:-10], 50) if len(closes) >= 60 else None
+    sma50_slope_10d = (
+        (sma50 - sma50_prev10) / sma50_prev10
+        if (sma50 is not None and sma50_prev10 is not None and sma50_prev10 > 0)
+        else 0.0
+    )
     sma200 = _sma(closes, 200)
 
     bars_52w = bars[-252:]
@@ -435,20 +562,36 @@ def compute_cse_trader_radar(
     atr50 = _sma(trs, 50)
     vcp_tightness = _r2(atr14 / atr50) if atr50 is not None and atr50 > 0 else None
 
-    mom_val = float(momentum) if momentum is not None else 50.0
+    # Fixed Weinstein Stage ordering (Phase 1.1): Stage 4 evaluated BEFORE Stage 3 with 1.5% anti-whipsaw band
     if sma50 is None:
         market_stage = 'Stage 1 (Basing)'
     else:
         stage2_trend = (sma50 >= sma200) if sma200 is not None else ((sma20 or sma50) > sma50)
-        stage4_trend = (sma50 < sma200) if sma200 is not None else (mom_val < 38.0)
-        if price > sma50 and stage2_trend and (pct_from_52w_high is None or pct_from_52w_high >= -22.0):
-            market_stage = 'Stage 2 (Uptrend)'
-        elif abs(price - sma50) / sma50 <= 0.08 and mom_val >= 38.0:
-            market_stage = 'Stage 1 (Basing)'
-        elif price < sma50 and ((sma200 is not None and price >= sma200) or (accum_ratio_10d is not None and accum_ratio_10d < 0.8)):
-            market_stage = 'Stage 3 (Topping)'
-        elif price < sma50 and stage4_trend:
+        is_stage4 = (
+            price < 0.985 * sma50
+            and (
+                (sma200 is not None and sma50 < sma200)
+                or (sma200 is not None and price < sma200 and sma50_slope_10d < 0.0)
+                or (sma200 is None and sma50_slope_10d < -0.01)
+            )
+        )
+        if is_stage4:
             market_stage = 'Stage 4 (Downtrend)'
+        elif (
+            price > 1.015 * sma50
+            and stage2_trend
+            and sma50_slope_10d >= -0.005
+            and (pct_from_52w_high is None or pct_from_52w_high >= -22.0)
+        ):
+            market_stage = 'Stage 2 (Uptrend)'
+        elif (
+            price < sma50
+            and (
+                (sma200 is not None and price >= sma200)
+                or (sma200 is not None and sma50 >= sma200 and accum_ratio_10d is not None and accum_ratio_10d < 0.80)
+            )
+        ):
+            market_stage = 'Stage 3 (Topping)'
         else:
             market_stage = 'Stage 1 (Basing)'
 
@@ -463,11 +606,27 @@ def compute_cse_trader_radar(
     atr_stop = price - 2.0 * atr14
     raw_stop = min(swing_low_20d, atr_stop)
     stop_loss = _r2(max(price * 0.85, min(price * 0.94, raw_stop)))
+    stop_clamped_flag = raw_stop < price * 0.85
 
-    if fair_value is not None and fair_value > price * 1.05:
+    # Phase 1.2 + Finalize: Never project upside target / Net R:R on Sell, Strong Sell, or High Risk stocks
+    target_price: Optional[float] = None
+    rr_invalid_reason: Optional[str] = None
+    is_blocked_risk = rating in ('Sell', 'Strong Sell') or safety_tier == 'High Risk'
+    is_overvalued = fair_value is not None and fair_value <= price * 1.05
+    if is_blocked_risk:
+        target_price = None
+        rr_invalid_reason = 'Blocked: Sell / High Risk / Avoid'
+    elif is_overvalued and market_stage in ('Stage 3 (Topping)', 'Stage 4 (Downtrend)'):
+        target_price = None
+        rr_invalid_reason = 'No valid risk-reward: overvalued / downtrend'
+    elif fair_value is not None and fair_value > price * 1.05:
         target_price = _r2(max(price * 1.03, min(float(fair_value), price * 2.0)))
+    elif market_stage == 'Stage 2 (Uptrend)':
+        tech_cap = min(high_52w, price + 2.5 * atr14) if high_52w > price else (price + 2.5 * atr14)
+        target_price = _r2(max(price * 1.03, tech_cap))
     else:
-        target_price = _r2(max(price * 1.03, min(max(high_52w, price + 3.0 * atr14), price * 2.0)))
+        target_price = None
+        rr_invalid_reason = 'No valid risk-reward: awaiting fair value or Stage 2 confirmation'
 
     net_upside_pct: Optional[float] = None
     net_risk_pct: Optional[float] = None
@@ -497,6 +656,20 @@ def compute_cse_trader_radar(
         'net_upside_pct': net_upside_pct,
         'net_risk_pct': net_risk_pct,
         'net_rr_ratio': net_rr_ratio,
+        # Additive institutional diagnostics (backward-compatible)
+        'cmf_10d': cmf_10d,
+        'up_days_10d': up_days_10d,
+        'sma50_slope_10d': round(sma50_slope_10d, 4),
+        'annualized_downside_vol': downside_vol,
+        'max_drawdown_252d': max_dd_252d,
+        'ivol_annualized': ivol_ann,
+        'risk_adjusted_rs': risk_adj_rs,
+        'zero_vol_ratio_60d': liq_60['zero_vol_ratio_60d'],
+        'amihud_illiq_60d': liq_60['amihud_illiq_60d'],
+        'median_turnover_60d': liq_60['median_turnover_60d'],
+        'stop_clamped_flag': stop_clamped_flag,
+        'speculative_flow_flag': speculative_flow_flag,
+        'rr_invalid_reason': rr_invalid_reason,
     }
     return classify_action_and_playbooks(
         radar,

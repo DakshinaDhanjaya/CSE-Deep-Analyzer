@@ -101,7 +101,9 @@ def test_entry_timing_separation_buy_now_accumulate_and_trader_momentum():
         tech_signal='Bearish',
         rs_rating_override=25,
     )
-    assert accumulate['action_status'] == 'ACCUMULATE (Value Dip)'
+    # Phase 1.1: Stage 4 (P < SMA50 < SMA200) + Distribution now triggers AVOID / EXIT
+    assert accumulate['market_stage'] == 'Stage 4 (Downtrend)'
+    assert accumulate['action_status'] == 'AVOID / EXIT'
     assert accumulate['action_status'] != 'BUY NOW (Aligned)'
 
     accum_closes = [100.0 + i * 0.2 for i in range(210)]
@@ -324,8 +326,9 @@ def test_bounded_accum_ratio_fallback_target_rr_and_buy_now_rs_gate():
         safety_tier='Moderate',
         fair_value=None,
     )
-    assert crash_res['target_price'] <= 20.0
-    assert crash_res['net_rr_ratio'] <= 15.0
+    # Phase 1.2: Crashed stock without FV returns None target (no fake 52W high bounce)
+    assert crash_res['target_price'] is None or crash_res['target_price'] <= 20.0
+    assert crash_res['net_rr_ratio'] is None or crash_res['net_rr_ratio'] <= 15.0
 
     lagging_stage1 = compute_cse_trader_radar(
         prices=_make_bars('LAGG.N0000', [100.0 for _ in range(60)]),

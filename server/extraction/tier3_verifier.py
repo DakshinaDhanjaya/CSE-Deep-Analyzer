@@ -741,6 +741,19 @@ def verify_and_persist_tier3(
     if tdebt_v is None and any(x is not None for x in (std_v, ltd_v, lease_v)):
         tdebt_v = sum(x for x in (std_v, ltd_v, lease_v) if x is not None)
 
+    payload_warnings = list(getattr(payload, 'validation_warnings', None) or [])
+    for pw in payload_warnings:
+        issues.append(
+            ValidationIssue(
+                code='ai_payload_warning',
+                severity='warning',
+                message=str(pw),
+            )
+        )
+    has_payload_warnings = bool(payload_warnings)
+    persisted_status = 'needs_review' if has_payload_warnings else 'valid'
+    persisted_extraction_status = 'needs_review' if has_payload_warnings else 'auto_verified'
+
     now_iso = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
     report_payload: Dict[str, Any] = {
         'symbol': company.symbol,
@@ -750,15 +763,15 @@ def verify_and_persist_tier3(
         'units_multiplier': mult,
         'units_source': 'extracted',
         'needs_unit_confirmation': 0,
-        'extraction_status': 'auto_verified',
+        'extraction_status': persisted_extraction_status,
         'extraction_checks_json': json.dumps([i.model_dump() for i in issues]),
         'profile_used': profile_name,
         'pdf_path': pdf_path,
         'period_end_date': period_end_date,
         'months_covered': payload.period_months,
         'fiscal_year_end_month': fiscal_year_end_month,
-        'verified_at': now_iso,
-        'status': 'valid',
+        'verified_at': None if has_payload_warnings else now_iso,
+        'status': persisted_status,
         'revenue': scaled_vals.get('revenue'),
         'cost_of_sales': scaled_vals.get('cost_of_sales'),
         'gross_profit': scaled_vals.get('gross_profit'),
@@ -824,10 +837,12 @@ def verify_and_persist_tier3(
         if matched_ids:
             for mid in matched_ids:
                 db.execute(
-                    "UPDATE download_items SET extraction_status = 'auto_verified' WHERE id = ?",
-                    (mid,),
+                    "UPDATE download_items SET extraction_status = ? WHERE id = ?",
+                    (persisted_extraction_status, mid),
                 )
             db.commit()
     except Exception:
         pass
+    if has_payload_warnings:
+        return False, f"needs_review:ai_payload_warning({payload_warnings[0]})", saved.id
     return True, f'auto_verified({provider})', saved.id

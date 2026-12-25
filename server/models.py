@@ -256,6 +256,22 @@ class ScoreDriversPayload(StrictBase):
     cross_check_warning: Optional[str] = None
     stale_filing_warning: Optional[str] = None
     extraction_method: Optional[str] = None
+    # Additive Institutional Quant Diagnostics (nullable, backward-compatible)
+    investor_conviction_score: Optional[float] = None
+    trader_setup_score: Optional[float] = None
+    tbill_rf_used: Optional[float] = None
+    cost_of_equity: Optional[float] = None
+    earnings_yield_spread_vs_tbill: Optional[float] = None
+    bank_justified_pb: Optional[float] = None
+    beneish_m5: Optional[float] = None
+    beneish_flag: Optional[bool] = None
+    value_trap_flag: Optional[bool] = None
+    ivol_annualized: Optional[float] = None
+    max_drawdown_252d: Optional[float] = None
+    amihud_illiq_60d: Optional[float] = None
+    zero_vol_ratio_60d: Optional[float] = None
+    cmf_10d: Optional[float] = None
+    risk_adjusted_rs: Optional[float] = None
 
 
 class ScoreRecord(StrictBase):

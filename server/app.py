@@ -1,3 +1,4 @@
+import logging
 import os
 import socket
 from contextlib import asynccontextmanager
@@ -57,6 +58,11 @@ def create_app(serve_static: bool = False) -> FastAPI:
     async def value_error_handler(_req: Request, exc: ValueError):
         return JSONResponse(status_code=400, content={'error': str(exc)})
 
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(req: Request, exc: Exception):
+        logging.getLogger(__name__).exception('Unhandled error on %s %s', req.method, req.url.path)
+        return JSONResponse(status_code=500, content={'error': 'Internal server error'})
+
     @app.get('/api/health')
     async def health():
         return {'status': 'ok'}
@@ -89,10 +95,12 @@ def create_app(serve_static: bool = False) -> FastAPI:
         if assets_dir.exists():
             app.mount('/assets', StaticFiles(directory=str(assets_dir)), name='assets')
         if dist_dir.exists():
+            dist_root = dist_dir.resolve()
+
             @app.get('/{full_path:path}')
             async def spa_fallback(full_path: str):
-                candidate = dist_dir / full_path
-                if full_path and candidate.is_file():
+                candidate = (dist_dir / full_path).resolve()
+                if full_path and candidate.is_relative_to(dist_root) and candidate.is_file():
                     return FileResponse(str(candidate))
                 index_file = dist_dir / 'index.html'
                 if index_file.exists():
