@@ -13,7 +13,6 @@ import {
   Layers,
   Plus,
   RefreshCw,
-  RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -202,9 +201,23 @@ interface MacroContext {
       age_days: number | null;
       status: string;
       note: string;
+      evidence?: string;
     }>;
   };
 }
+
+const TOP10_CATEGORY_LABELS: Record<string, string> = {
+  rates_curve: 'CBSL Rates & Curve',
+  inflation: 'Inflation (CCPI)',
+  fx_usd_lkr: 'FX (USD/LKR)',
+  reserves_cover: 'FX Reserves & Cover',
+  fiscal_tax: 'Fiscal & Tax Policy',
+  imf_debt: 'IMF & Debt',
+  gdp_credit: 'GDP & Credit',
+  remittances_tourism: 'Remittances & Tourism',
+  commodities_freight: 'Commodities & Freight',
+  political_regulatory: 'Political & Regulatory',
+};
 
 interface ExecutionPlanStock {
   symbol: string;
@@ -371,11 +384,10 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
   const [aiReview, setAiReview] = useState<AiReviewResponse | null>(null);
 
   const [enableMacroOverlay, setEnableMacroOverlay] = useState(true);
-  const [macroExpanded, setMacroExpanded] = useState(false);
+  const [showMacroSources, setShowMacroSources] = useState(false);
   const [macroLoading, setMacroLoading] = useState(false);
   const [macroNotice, setMacroNotice] = useState<string | null>(null);
   const [macroSnapshot, setMacroSnapshot] = useState<MacroContext | null>(null);
-  const [macroWhatIf, setMacroWhatIf] = useState<Record<string, number> | null>(null);
   const [macroDiagnostics, setMacroDiagnostics] = useState<MacroDiagnostics | null>(null);
   const [settingsSavedMsg, setSettingsSavedMsg] = useState<string | null>(null);
 
@@ -429,7 +441,6 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
 
   const runAnalysis = async (
     overrideUseSaved = false,
-    overrideMacroFactors?: Record<string, number> | null,
     overrideMacroEnabled?: boolean,
     explicitOverrides?: {
       riskProfile?: 'conservative' | 'balanced' | 'growth';
@@ -452,7 +463,6 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
         .filter((h) => h.symbol.trim() && Number(h.value_lkr) > 0)
         .map((h) => ({ symbol: h.symbol.trim().toUpperCase(), value_lkr: Number(h.value_lkr) }));
 
-      const effWhatIf = overrideMacroFactors !== undefined ? overrideMacroFactors : macroWhatIf;
       const effMacroEnabled = overrideMacroEnabled !== undefined ? overrideMacroEnabled : enableMacroOverlay;
       const effRisk = explicitOverrides?.riskProfile ?? riskProfile;
       const effMode = explicitOverrides?.mode ?? mode;
@@ -486,7 +496,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
           reinvest_dividends: effDrip,
           expected_inflation_pct: effInfl,
           enable_macro_overlay: effMacroEnabled,
-          macro_override_factors: effWhatIf && Object.keys(effWhatIf).length > 0 ? effWhatIf : null,
+          macro_override_factors: null,
           current_holdings: overrideUseSaved ? [] : parsedHoldings,
           use_saved_portfolio: overrideUseSaved,
         }),
@@ -494,7 +504,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(data.error || data.detail || 'Optimization failed');
       setResult(data);
-      if (data.macro_context && !effWhatIf) {
+      if (data.macro_context) {
         setMacroSnapshot(data.macro_context);
       }
     } catch (err: any) {
@@ -541,7 +551,6 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
           setEnableMacroOverlay(macroOn);
           await runAnalysis(
             false,
-            undefined,
             macroOn,
             {
               riskProfile: rp,
@@ -560,7 +569,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
         }
       } catch {
       }
-      await runAnalysis(false, undefined, undefined, undefined, true);
+      await runAnalysis(false, undefined, undefined, true);
     };
     boot();
   }, []);
@@ -587,9 +596,8 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
       }
       if (data?.snapshot) setMacroSnapshot(data.snapshot);
       if (data?.diagnostics) setMacroDiagnostics(data.diagnostics);
-      setMacroWhatIf(null);
       if (data?.message) setMacroNotice(data.message);
-      await runAnalysis(false, null, enableMacroOverlay, undefined, true);
+      await runAnalysis(false, enableMacroOverlay, undefined, true);
     } catch (err: any) {
       if (err?.name === 'AbortError') {
         setMacroNotice('Macro refresh timed out after 60s. Existing cached macro data remains active.');
@@ -598,24 +606,6 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
       }
     } finally {
       window.clearTimeout(timer);
-      setMacroLoading(false);
-    }
-  };
-
-  const handleResetMacroToLive = async () => {
-    setMacroLoading(true);
-    setMacroNotice(null);
-    try {
-      const res = await fetch('/api/macro-regime/reset', { method: 'POST' });
-      if (res.ok) {
-        const snap = await res.json();
-        setMacroSnapshot(snap);
-      }
-      setMacroWhatIf(null);
-      await runAnalysis(false, null, enableMacroOverlay, undefined, true);
-    } catch (err: any) {
-      setMacroNotice(err?.message || 'Failed to reset macro regime.');
-    } finally {
       setMacroLoading(false);
     }
   };
@@ -1079,7 +1069,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
               {(() => {
                 const liveTop10 = result?.macro_context?.top10_macro ?? macroSnapshot.top10_macro;
                 const displayScore =
-                  macroWhatIf || liveTop10 == null
+                  liveTop10 == null
                     ? (result?.macro_context?.overall_macro_score ?? macroSnapshot.overall_macro_score)
                     : liveTop10.overall_score;
                 const displayVersion =
@@ -1150,7 +1140,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                       </span>
                     ))}
                     <span className={`text-[10px] font-mono ${mutedCls}`}>
-                      Updated: {macroSnapshot.as_of_date} ({macroWhatIf ? 'what_if_scenario' : displayVersion}) | VolMult{' '}
+                      Updated: {macroSnapshot.as_of_date} ({displayVersion}) | VolMult{' '}
                       {(result?.macro_context?.volatility_multiplier ?? macroSnapshot.volatility_multiplier).toFixed(2)}x
                       {macroSnapshot.freshness_summary?.median_staleness_days != null
                         ? ` | MedAge ${macroSnapshot.freshness_summary.median_staleness_days}d`
@@ -1175,26 +1165,12 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                   onChange={(e) => {
                     const next = e.target.checked;
                     setEnableMacroOverlay(next);
-                    runAnalysis(false, macroWhatIf, next);
+                    runAnalysis(false, next);
                   }}
                   className="rounded border-slate-400 text-[var(--accent-text)] focus:ring-[var(--accent)]"
                 />
                 Apply SL Macro &amp; Political Overlay
               </label>
-              {macroWhatIf && (
-                <button
-                  type="button"
-                  onClick={handleResetMacroToLive}
-                  className={`inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase border rounded ${
-                    isDark
-                      ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <RotateCcw size={10} />
-                  Reset to Live
-                </button>
-              )}
               <button
                 type="button"
                 onClick={() => handleRefreshMacro(false)}
@@ -1208,355 +1184,257 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                 type="button"
                 onClick={() => handleRefreshMacro(true)}
                 disabled={macroLoading}
-                className={`inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase border rounded disabled:opacity-60 ${
-                  isDark
-                    ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                    : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-100'
-                }`}
+                className="inline-flex items-center gap-1 px-2.5 py-1 btn-secondary text-[10px] font-bold uppercase disabled:opacity-60"
                 title="Force re-fetch CBSL, IMF, World Bank & grounded AI rubric"
               >
                 <RefreshCw size={10} className={macroLoading ? 'animate-spin' : ''} />
                 Force Re-Fetch
               </button>
-              <button
-                type="button"
-                onClick={() => setMacroExpanded((v) => !v)}
-                className={`inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase border rounded ${
-                  isDark
-                    ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                    : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                {macroExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                {macroExpanded ? 'Hide Sliders' : 'What-If Sliders'}
-              </button>
             </div>
           </div>
 
-          {macroExpanded && (
-            <div className="p-4 space-y-3">
-              {macroNotice && (
-                <div
-                  className={`p-2 text-[11px] font-mono border rounded ${
-                    isDark ? 'bg-amber-950/40 border-amber-800/60 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-900'
-                  }`}
-                >
-                  {macroNotice}
-                </div>
-              )}
-              {macroDiagnostics && (
-                <div className={`p-2 rounded border flex flex-wrap items-center gap-2 text-[10px] font-mono ${subCardCls}`}>
-                  <span className="font-bold">
-                    {macroDiagnostics.provider_used === 'gemini' ? 'Gemini Grounded' : 'AI Macro Pipeline'}:{' '}
-                    {macroDiagnostics.calls_succeeded}/{macroDiagnostics.calls_total} OK
-                    {macroDiagnostics.model_used
-                      ? macroDiagnostics.provider_used === 'gemini'
-                        ? ` (${macroDiagnostics.model_used})`
-                        : ` (${macroDiagnostics.model_used} + Live Official RSS)`
-                      : ''}
-                  </span>
-                  {typeof macroDiagnostics.evidence_items_fetched === 'number' && macroDiagnostics.evidence_items_fetched > 0 && (
-                    <span
-                      className={`px-1.5 py-0.5 border rounded font-bold ${
-                        'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent)]/35'
-                      }`}
-                    >
-                      Official Evidence: {macroDiagnostics.evidence_items_fetched} articles
-                    </span>
-                  )}
-                  {macroDiagnostics.call_statuses.map((cs) => (
-                    <span
-                      key={cs.name}
-                      title={cs.error || `${cs.extracted_count} items extracted`}
-                      className={`px-1.5 py-0.5 border rounded font-bold ${
-                        cs.status === 'ok'
-                          ? isDark
-                            ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60'
-                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : isDark
-                            ? 'bg-red-950/60 text-red-300 border-red-700/60'
-                            : 'bg-red-50 text-red-700 border-red-200'
-                      }`}
-                    >
-                      {cs.name} {cs.status === 'ok' ? 'OK' : 'ERR'}
-                    </span>
-                  ))}
-                </div>
-              )}
-              <p className={`text-xs ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>{macroSnapshot.summary}</p>
-              {(result?.macro_context?.top10_macro ?? macroSnapshot.top10_macro)?.categories && (
-                <div className={`p-3 rounded space-y-2 ${subCardCls}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className={`text-[10px] font-bold uppercase ${mutedCls}`}>
-                      Top-10 CSE Macro Categories (Calibrated Engine)
-                    </span>
-                    {(() => {
-                      const t10 = result?.macro_context?.top10_macro ?? macroSnapshot.top10_macro;
-                      if (!t10) return null;
-                      return (
-                        <span className={`text-[10px] font-mono ${mutedCls}`}>
-                          Base {t10.base_score >= 0 ? '+' : ''}{t10.base_score}
-                          {t10.event_overlay_pts ? ` | Events ${t10.event_overlay_pts >= 0 ? '+' : ''}${t10.event_overlay_pts}` : ''}
-                          {' '}| Overall {t10.overall_score >= 0 ? '+' : ''}{t10.overall_score} | Coverage {(t10.coverage * 100).toFixed(0)}%
-                        </span>
-                      );
-                    })()}
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 text-[10px] font-mono">
-                    {((result?.macro_context?.top10_macro ?? macroSnapshot.top10_macro)?.categories || []).map((cat) => {
-                      const isMissing = cat.status === 'missing' || cat.score == null;
-                      const catLabel = cat.label || cat.key.replace(/_/g, ' ');
-                      return (
-                        <div
-                          key={cat.key}
-                          title={cat.note || `${catLabel} (${Math.round(cat.weight * 100)}% wt)`}
-                          className={`p-2 border rounded space-y-1 ${
-                            isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className={`font-sans font-bold capitalize truncate ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
-                              {catLabel}
-                            </span>
-                            <span className={mutedCls}>{Math.round(cat.weight * 100)}%</span>
-                          </div>
-                          {isMissing ? (
-                            <div className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
-                              Missing (Skipped)
-                            </div>
-                          ) : (
-                            <div
-                              className={`text-xs font-bold ${
-                                (cat.score ?? 0) > 0.1
-                                  ? isDark ? 'text-emerald-400' : 'text-emerald-700'
-                                  : (cat.score ?? 0) < -0.1
-                                    ? isDark ? 'text-red-400' : 'text-red-700'
-                                    : mutedCls
-                              }`}
-                            >
-                              {(cat.score ?? 0) >= 0 ? `+${Number(cat.score).toFixed(2)}` : Number(cat.score).toFixed(2)}
-                            </div>
-                          )}
-                          <div className={`text-[9px] ${mutedCls}`}>
-                            {cat.age_days != null ? `${cat.age_days}d old` : 'No date'} · {Math.round((cat.freshness_mult ?? 1) * 100)}% fresh
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                {macroSnapshot.factors.map((f) => {
-                  const val = macroWhatIf && macroWhatIf[f.key] !== undefined ? macroWhatIf[f.key] : f.score;
-                  const pct = Math.round(((val + 1) / 2) * 100);
-                  return (
-                    <div key={f.key} className={`p-2.5 rounded space-y-1.5 ${subCardCls}`}>
-                      <div className="flex items-center justify-between gap-2 text-xs font-mono">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-sans font-bold">{f.label}</span>
-                          {f.method && (
-                            <span
-                              className={`px-1 py-0.5 text-[8px] font-bold uppercase border rounded ${
-                                f.method === 'Official Math'
-                                  ? isDark
-                                    ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent)]/35'
-                                    : 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent)]/35'
-                                  : isDark
-                                    ? 'bg-purple-950/60 text-purple-300 border-purple-800/60'
-                                    : 'bg-purple-50 text-purple-700 border-purple-200'
-                              }`}
-                            >
-                              {f.method}
-                            </span>
-                          )}
-                        </div>
-                        <span
-                          className={`font-bold ${
-                            val > 0.1
-                              ? isDark
-                                ? 'text-emerald-400'
-                                : 'text-emerald-700'
-                              : val < -0.1
-                                ? isDark
-                                  ? 'text-red-400'
-                                  : 'text-red-700'
-                                : mutedCls
-                          }`}
-                        >
-                          {val >= 0 ? `+${val.toFixed(2)}` : val.toFixed(2)}
-                        </span>
-                      </div>
-                      <div className={`w-full h-1.5 rounded overflow-hidden ${isDark ? 'bg-slate-700' : 'bg-slate-200'}`}>
-                        <div
-                          className={`h-full ${val >= 0 ? 'bg-emerald-500' : 'bg-red-500'}`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                      <input
-                        type="range"
-                        min={-1}
-                        max={1}
-                        step={0.05}
-                        value={val}
-                        onChange={(e) => {
-                          const nextVal = Number(e.target.value);
-                          setMacroWhatIf((prev) => ({ ...(prev || {}), [f.key]: nextVal }));
-                        }}
-                        onMouseUp={() => runAnalysis(false)}
-                        onTouchEnd={() => runAnalysis(false)}
-                        className="w-full accent-[var(--accent)] cursor-pointer"
-                      />
-                      <div className={`text-[10px] leading-snug ${mutedCls}`}>{f.rationale}</div>
-                    </div>
-                  );
-                })}
+          <div className="p-4 space-y-3">
+            {macroNotice && (
+              <div
+                className={`p-2 text-[11px] font-mono border rounded ${
+                  isDark ? 'bg-amber-950/40 border-amber-800/60 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-900'
+                }`}
+              >
+                {macroNotice}
               </div>
-
-              {(macroSnapshot.official_indicators && Object.keys(macroSnapshot.official_indicators).length > 0) ||
-              (macroSnapshot.sources && macroSnapshot.sources.length > 0) ||
-              (macroSnapshot.forward_risks && macroSnapshot.forward_risks.length > 0) ? (
-                <div className="space-y-3">
-                  {macroSnapshot.official_indicators && Object.keys(macroSnapshot.official_indicators).length > 0 && (
-                    <div className={`p-3 rounded space-y-2 ${subCardCls}`}>
-                      <div className={`text-[10px] font-bold uppercase ${mutedCls}`}>
-                        Verified Sri Lanka Indicators Grid
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[10px] font-mono">
-                        {(Object.values(macroSnapshot.official_indicators) as MacroOfficialIndicator[]).map((ind) => (
-                          <div
-                            key={ind.key}
-                            className={`p-2 border rounded flex flex-col justify-between gap-1 ${
-                              isDark ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-white border-slate-200 text-slate-800'
-                            }`}
-                            title={`${ind.source_org} (${ind.as_of_date})`}
-                          >
-                            <div className="flex items-center justify-between gap-1">
-                              <span className={`font-sans font-bold ${mutedCls}`}>{ind.label}</span>
-                              {ind.source_tier && (
-                                <span
-                                  className={`px-1 py-0.5 text-[8px] font-bold uppercase border rounded ${
-                                    ind.source_tier === 'Tier 1'
-                                      ? isDark
-                                        ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60'
-                                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                      : isDark
-                                        ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent)]/35'
-                                        : 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent)]/35'
-                                  }`}
-                                >
-                                  {ind.source_tier}
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-xs font-bold">
-                              {ind.text_value
-                                ? ind.text_value
-                                : ind.unit === 'USD' && ind.value != null
-                                  ? `$${(ind.value / 1e9).toFixed(2)}B`
-                                  : ind.value != null
-                                    ? `${ind.value}${ind.unit === '%' || ind.unit === '% GDP' ? ind.unit : ` ${ind.unit}`}`
-                                    : '-'}
-                            </div>
-                            <div className={`text-[9px] ${mutedCls}`}>
-                              {ind.source_org} &middot; {ind.as_of_date}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                      {macroSnapshot.sources && macroSnapshot.sources.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          {macroSnapshot.sources.map((src, idx) => (
-                            <a
-                              key={`${src.url}-${idx}`}
-                              href={src.url || '#'}
-                              target="_blank"
-                              rel="noreferrer"
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-mono border rounded hover:underline ${
-                                isDark
-                                  ? 'bg-emerald-950/40 text-emerald-300 border-emerald-800/60'
-                                  : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                              }`}
-                              title={`${src.title} (${src.date})`}
-                            >
-                              {src.tier ? `[${src.tier}] ` : ''}
-                              {src.organization}
-                              <ExternalLink size={9} />
-                            </a>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {((macroSnapshot.forward_risks && macroSnapshot.forward_risks.length > 0) ||
-                    (macroSnapshot.sector_catalysts && Object.keys(macroSnapshot.sector_catalysts).length > 0)) && (
-                    <div className={`p-3 rounded space-y-2 ${subCardCls}`}>
-                      <div className={`text-[10px] font-bold uppercase ${mutedCls}`}>
-                        Forward Outlook &amp; Key Catalysts (Next 6&ndash;18 Months)
-                      </div>
-                      {macroSnapshot.forward_risks && macroSnapshot.forward_risks.length > 0 && (
-                        <ul className="space-y-1 text-[11px]">
-                          {macroSnapshot.forward_risks.map((fr, idx) => (
-                            <li key={idx} className="flex items-start gap-1.5">
-                              <ArrowRight size={11} className="shrink-0 mt-0.5 text-[var(--accent-text)]" />
-                              <span>{fr}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      {macroSnapshot.sector_catalysts && Object.keys(macroSnapshot.sector_catalysts).length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          {Object.entries(macroSnapshot.sector_catalysts).map(([sec, note]) => (
-                            <span
-                              key={sec}
-                              className={`px-2 py-0.5 text-[10px] font-mono border rounded ${
-                                isDark ? 'bg-slate-900 border-slate-700 text-slate-300' : 'bg-white border-slate-200 text-slate-700'
-                              }`}
-                            >
-                              <strong>{sec}:</strong> {String(note)}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ) : null}
-
-              {macroWhatIf && (
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await fetch('/api/macro-regime/override', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ factors: macroWhatIf }),
-                      });
-                      setSettingsSavedMsg('Macro Scenario Saved');
-                      setTimeout(() => setSettingsSavedMsg(null), 2000);
-                      await runAnalysis(false, macroWhatIf, enableMacroOverlay, undefined, true);
-                    }}
-                    className={`px-3 py-1 text-[10px] font-bold uppercase border rounded ${
-                      isDark
-                        ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-                        : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+            )}
+            {macroDiagnostics && (
+              <div className={`p-2 rounded border flex flex-wrap items-center gap-2 text-[10px] font-mono ${subCardCls}`}>
+                <span className="font-bold">
+                  {macroDiagnostics.provider_used === 'gemini' ? 'Gemini Grounded' : 'AI Macro Pipeline'}:{' '}
+                  {macroDiagnostics.calls_succeeded}/{macroDiagnostics.calls_total} OK
+                  {macroDiagnostics.model_used
+                    ? macroDiagnostics.provider_used === 'gemini'
+                      ? ` (${macroDiagnostics.model_used})`
+                      : ` (${macroDiagnostics.model_used} + Live Official RSS)`
+                    : ''}
+                </span>
+                {typeof macroDiagnostics.evidence_items_fetched === 'number' && macroDiagnostics.evidence_items_fetched > 0 && (
+                  <span className="px-1.5 py-0.5 border rounded font-bold bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent)]/35">
+                    Official Evidence: {macroDiagnostics.evidence_items_fetched} articles
+                  </span>
+                )}
+                {macroDiagnostics.call_statuses.map((cs) => (
+                  <span
+                    key={cs.name}
+                    title={cs.error || `${cs.extracted_count} items extracted`}
+                    className={`px-1.5 py-0.5 border rounded font-bold ${
+                      cs.status === 'ok'
+                        ? isDark
+                          ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60'
+                          : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : isDark
+                          ? 'bg-red-950/60 text-red-300 border-red-700/60'
+                          : 'bg-red-50 text-red-700 border-red-200'
                     }`}
                   >
-                    Save Override to DB
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => runAnalysis(false)}
-                    className="px-3 py-1 btn-primary text-[10px] font-bold uppercase"
-                  >
-                    Apply What-If Scenario
-                  </button>
+                    {cs.name} {cs.status === 'ok' ? 'OK' : 'ERR'}
+                  </span>
+                ))}
+              </div>
+            )}
+            {(result?.macro_context?.top10_macro ?? macroSnapshot.top10_macro)?.categories && (
+              <div className={`p-3 rounded space-y-2 ${subCardCls}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className={`text-[10px] font-bold uppercase ${mutedCls}`}>
+                    Top-10 CSE Macro Categories (Automated Read-Only)
+                  </span>
+                  {(() => {
+                    const t10 = result?.macro_context?.top10_macro ?? macroSnapshot.top10_macro;
+                    if (!t10) return null;
+                    return (
+                      <span className={`text-[10px] font-mono ${mutedCls}`}>
+                        Base {t10.base_score >= 0 ? '+' : ''}{t10.base_score}
+                        {t10.event_overlay_pts ? ` | Events ${t10.event_overlay_pts >= 0 ? '+' : ''}${t10.event_overlay_pts}` : ''}
+                        {' '}| Overall {t10.overall_score >= 0 ? '+' : ''}{t10.overall_score} | Coverage {(t10.coverage * 100).toFixed(0)}%
+                      </span>
+                    );
+                  })()}
                 </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 text-[10px] font-mono">
+                  {((result?.macro_context?.top10_macro ?? macroSnapshot.top10_macro)?.categories || []).map((cat) => {
+                    const isMissing = cat.status === 'missing' || cat.score == null;
+                    const catLabel = TOP10_CATEGORY_LABELS[cat.key] || cat.label || cat.key.replace(/_/g, ' ');
+                    const evidenceText = isMissing
+                      ? 'No verified live data'
+                      : (cat.evidence || cat.note || 'Verified official series');
+                    return (
+                      <div
+                        key={cat.key}
+                        title={`${catLabel} (${Math.round(cat.weight * 100)}% wt) — ${evidenceText}`}
+                        className={`p-2.5 border rounded flex flex-col justify-between gap-1 ${
+                          isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-1">
+                          <span className={`font-sans font-bold leading-tight ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                            {catLabel}
+                          </span>
+                          <span className={`${mutedCls} shrink-0`}>{Math.round(cat.weight * 100)}%</span>
+                        </div>
+                        {isMissing ? (
+                          <div className="text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                            Missing (Skipped)
+                          </div>
+                        ) : (
+                          <div
+                            className={`text-sm font-bold tabular-nums ${
+                              (cat.score ?? 0) > 0.1
+                                ? isDark ? 'text-emerald-400' : 'text-emerald-700'
+                                : (cat.score ?? 0) < -0.1
+                                  ? isDark ? 'text-red-400' : 'text-red-700'
+                                  : mutedCls
+                            }`}
+                          >
+                            {(cat.score ?? 0) >= 0 ? `+${Number(cat.score).toFixed(2)}` : Number(cat.score).toFixed(2)}
+                          </div>
+                        )}
+                        <div className={`text-[9.5px] leading-snug break-words ${mutedCls}`}>
+                          {evidenceText}
+                        </div>
+                        <div className={`text-[9px] pt-0.5 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'} ${mutedCls}`}>
+                          {cat.age_days != null ? `${cat.age_days}d old` : 'No date'} · {Math.round((cat.freshness_mult ?? 1) * 100)}% fresh
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <p className={`text-[11px] leading-snug ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                {macroSnapshot.summary}
+              </p>
+              {((macroSnapshot.official_indicators && Object.keys(macroSnapshot.official_indicators).length > 0) ||
+                (macroSnapshot.sources && macroSnapshot.sources.length > 0) ||
+                (macroSnapshot.forward_risks && macroSnapshot.forward_risks.length > 0)) && (
+                <button
+                  type="button"
+                  onClick={() => setShowMacroSources((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2 py-1 btn-secondary text-[10px] font-bold uppercase shrink-0"
+                >
+                  {showMacroSources ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                  {showMacroSources ? 'Hide Sources' : 'Indicators & Sources'}
+                </button>
               )}
             </div>
-          )}
+
+            {showMacroSources &&
+            ((macroSnapshot.official_indicators && Object.keys(macroSnapshot.official_indicators).length > 0) ||
+              (macroSnapshot.sources && macroSnapshot.sources.length > 0) ||
+              (macroSnapshot.forward_risks && macroSnapshot.forward_risks.length > 0)) ? (
+              <div className="space-y-3">
+                {macroSnapshot.official_indicators && Object.keys(macroSnapshot.official_indicators).length > 0 && (
+                  <div className={`p-3 rounded space-y-2 ${subCardCls}`}>
+                    <div className={`text-[10px] font-bold uppercase ${mutedCls}`}>
+                      Verified Sri Lanka Indicators Grid
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[10px] font-mono">
+                      {(Object.values(macroSnapshot.official_indicators) as MacroOfficialIndicator[]).map((ind) => (
+                        <div
+                          key={ind.key}
+                          className={`p-2 border rounded flex flex-col justify-between gap-1 ${
+                            isDark ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-white border-slate-200 text-slate-800'
+                          }`}
+                          title={`${ind.source_org} (${ind.as_of_date})`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className={`font-sans font-bold ${mutedCls}`}>{ind.label}</span>
+                            {ind.source_tier && (
+                              <span
+                                className={`px-1 py-0.5 text-[8px] font-bold uppercase border rounded ${
+                                  ind.source_tier === 'Tier 1'
+                                    ? isDark
+                                      ? 'bg-emerald-950/60 text-emerald-300 border-emerald-700/60'
+                                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : 'bg-[var(--accent-soft)] text-[var(--accent-text)] border-[var(--accent)]/35'
+                                }`}
+                              >
+                                {ind.source_tier}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs font-bold">
+                            {ind.text_value
+                              ? ind.text_value
+                              : ind.unit === 'USD' && ind.value != null
+                                ? `$${(ind.value / 1e9).toFixed(2)}B`
+                                : ind.value != null
+                                  ? `${ind.value}${ind.unit === '%' || ind.unit === '% GDP' ? ind.unit : ` ${ind.unit}`}`
+                                  : '-'}
+                          </div>
+                          <div className={`text-[9px] ${mutedCls}`}>
+                            {ind.source_org} &middot; {ind.as_of_date}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    {macroSnapshot.sources && macroSnapshot.sources.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {macroSnapshot.sources.map((src, idx) => (
+                          <a
+                            key={`${src.url}-${idx}`}
+                            href={src.url || '#'}
+                            target="_blank"
+                            rel="noreferrer"
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-mono border rounded hover:underline ${
+                              isDark
+                                ? 'bg-emerald-950/40 text-emerald-300 border-emerald-800/60'
+                                : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            }`}
+                            title={`${src.title} (${src.date})`}
+                          >
+                            {src.tier ? `[${src.tier}] ` : ''}
+                            {src.organization}
+                            <ExternalLink size={9} />
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {((macroSnapshot.forward_risks && macroSnapshot.forward_risks.length > 0) ||
+                  (macroSnapshot.sector_catalysts && Object.keys(macroSnapshot.sector_catalysts).length > 0)) && (
+                  <div className={`p-3 rounded space-y-2 ${subCardCls}`}>
+                    <div className={`text-[10px] font-bold uppercase ${mutedCls}`}>
+                      Forward Outlook &amp; Key Catalysts (Next 6&ndash;18 Months)
+                    </div>
+                    {macroSnapshot.forward_risks && macroSnapshot.forward_risks.length > 0 && (
+                      <ul className="space-y-1 text-[11px]">
+                        {macroSnapshot.forward_risks.map((fr, idx) => (
+                          <li key={idx} className="flex items-start gap-1.5">
+                            <ArrowRight size={11} className="shrink-0 mt-0.5 text-[var(--accent-text)]" />
+                            <span>{fr}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {macroSnapshot.sector_catalysts && Object.keys(macroSnapshot.sector_catalysts).length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {Object.entries(macroSnapshot.sector_catalysts).map(([sec, note]) => (
+                          <span
+                            key={sec}
+                            className={`px-2 py-0.5 text-[10px] font-mono border rounded ${
+                              isDark ? 'bg-slate-900 border-slate-700 text-slate-300' : 'bg-white border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            <strong>{sec}:</strong> {String(note)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : null}
+          </div>
         </div>
       )}
 

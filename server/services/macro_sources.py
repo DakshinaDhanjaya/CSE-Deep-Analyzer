@@ -242,7 +242,7 @@ def compute_top10_macro_score(
         cf = sum(p[1] for p in parts) / len(parts)
         ages = [p[2] for p in parts if p[2] is not None]
         age = min(ages) if ages else None
-        note = ', '.join(p[3] for p in parts)
+        note = ' · '.join(p[3] for p in parts)
         return round(clamp(sc, -1.0, 1.0), 3), round(clamp(cf, 0.1, 1.0), 3), age, note
 
     cat_raw: Dict[str, Tuple[Optional[float], float, Optional[int], str]] = {}
@@ -276,7 +276,8 @@ def compute_top10_macro_score(
         cv = float(chosen_cpi['value'])
         c_score = _piecewise_linear(cv, [(-3.0, 0.10), (1.5, 0.40), (4.8, 0.55), (6.0, 0.10), (7.5, -0.35), (10.0, -0.65), (15.0, -0.90), (25.0, -1.0)])
         c_conf = 0.92 if ccpi else (0.72 if imf_cpi else 0.55)
-        cat_raw['inflation'] = (round(clamp(c_score, -1.0, 1.0), 3), c_conf, compute_staleness_days(chosen_cpi.get('as_of_date'), now), f'CPI {cv:.2f}%')
+        cpi_label = 'CCPI' if ccpi else ('IMF CPI' if imf_cpi else 'WB CPI')
+        cat_raw['inflation'] = (round(clamp(c_score, -1.0, 1.0), 3), c_conf, compute_staleness_days(chosen_cpi.get('as_of_date'), now), f'{cpi_label} {cv:.2f}% vs 5.0% target')
     else:
         cat_raw['inflation'] = (None, 0.0, None, 'Missing CPI/CCPI data')
 
@@ -367,6 +368,19 @@ def compute_top10_macro_score(
     cov_num = 0.0
     categories: List[Dict[str, Any]] = []
 
+    top10_labels = {
+        'rates_curve': 'CBSL Rates & Curve',
+        'inflation': 'Inflation (CCPI)',
+        'fx_usd_lkr': 'FX (USD/LKR)',
+        'reserves_cover': 'FX Reserves & Cover',
+        'fiscal_tax': 'Fiscal & Tax Policy',
+        'imf_debt': 'IMF & Debt',
+        'gdp_credit': 'GDP & Credit',
+        'remittances_tourism': 'Remittances & Tourism',
+        'commodities_freight': 'Commodities & Freight',
+        'political_regulatory': 'Political & Regulatory',
+    }
+
     for key, w in TOP10_MACRO_WEIGHTS.items():
         sc, cf, age, note = cat_raw[key]
         fm = compute_top10_freshness_mult(key, age) if sc is not None else 0.0
@@ -378,6 +392,7 @@ def compute_top10_macro_score(
         categories.append(
             {
                 'key': key,
+                'label': top10_labels.get(key, key.replace('_', ' ').title()),
                 'weight': w,
                 'score': sc,
                 'confidence': cf,
@@ -386,6 +401,7 @@ def compute_top10_macro_score(
                 'effective_weight': round(ei, 4),
                 'status': 'ok' if sc is not None else 'missing',
                 'note': note,
+                'evidence': note if sc is not None else 'No verified live data',
                 'sources': TOP10_PRIMARY_SOURCES.get(key, []),
             }
         )
