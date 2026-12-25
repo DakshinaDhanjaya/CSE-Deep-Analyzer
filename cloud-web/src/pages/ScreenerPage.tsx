@@ -1423,7 +1423,11 @@ export default function ScreenerPage() {
       {compareTray.length > 0 &&
         typeof document !== 'undefined' &&
         createPortal(
-          <div className="compare-tray-wrap fixed bottom-20 md:bottom-4 left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-1.5rem)] glass-card px-4 py-2.5 flex flex-wrap items-center justify-center gap-2.5 shadow-2xl border border-sky-500/40 bg-[var(--bg-surface)]">
+          <div
+            role="region"
+            aria-label="Stock comparison bar"
+            className="compare-tray-wrap fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-1.5rem)] rounded-[var(--radius-panel)] bg-[var(--bg-surface)] px-4 py-2.5 flex flex-wrap items-center justify-center gap-2.5 shadow-2xl border border-sky-500/45"
+          >
             <div className="flex flex-wrap items-center gap-1.5">
               {compareTray.map((s) => (
                 <span
@@ -1442,7 +1446,7 @@ export default function ScreenerPage() {
                 </span>
               ))}
               {compareTray.length === 1 && (
-                <span className="text-[10px] font-sans text-[var(--text-muted)] px-1">Pick 1 more</span>
+                <span className="text-[10px] font-sans text-[var(--text-muted)] px-1">Select 1 more</span>
               )}
             </div>
             <div className="flex items-center gap-1.5">
@@ -1459,7 +1463,7 @@ export default function ScreenerPage() {
                 onClick={() => navigate(`/compare?symbols=${encodeURIComponent(compareTray.join(','))}`)}
                 className="px-3 py-1.5 btn-primary font-semibold text-xs flex items-center gap-1 disabled:opacity-40 whitespace-nowrap"
               >
-                <GitCompare size={13} /> Compare ({compareTray.length})
+                <GitCompare size={13} /> Compare ({compareTray.length}) →
               </button>
             </div>
           </div>,
