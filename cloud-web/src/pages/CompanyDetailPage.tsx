@@ -356,7 +356,34 @@ export default function CompanyDetailPage() {
               <div className="flex justify-between"><span className="text-slate-400">Market Cap</span><span>{fmtCompactLkr(ratio?.market_cap ?? company.market_cap)}</span></div>
               <div className="flex justify-between"><span className="text-slate-400">Macro Stance</span><span>{score?.macro_stance || '—'}</span></div>
               {score?.base_composite != null && score?.composite != null && (
-                <div className="flex justify-between"><span className="text-slate-400">Base → Final</span><span>{fmtNum(score.base_composite, 1)} → {fmtNum(score.composite, 1)} ({fmtSigned(score.macro_impact_score, 1)})</span></div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Base → Final</span>
+                  <span>
+                    {fmtNum(score.base_composite, 1)} → {fmtNum(score.composite, 1)}
+                    {score.macro_adjustment_pts != null ? ` (${fmtSigned(score.macro_adjustment_pts, 1)} pts)` : ` (${fmtSigned(score.macro_impact_score, 1)})`}
+                  </span>
+                </div>
+              )}
+              {score?.base_rating && score?.rating && score.base_rating !== score.rating && (
+                <div className="flex justify-between"><span className="text-slate-400">Rating Shift</span><span className="text-amber-300">{score.base_rating} → {score.rating}</span></div>
+              )}
+              {(score?.macro_price_bear != null || score?.macro_price_base != null || score?.macro_price_bull != null) && (
+                <div className="pt-2 border-t border-white/10 space-y-1">
+                  <div className="flex items-center justify-between text-[10px] font-sans">
+                    <span className="uppercase tracking-wider text-slate-400 font-semibold">Macro Price Band (1Y)</span>
+                    <span className="text-slate-500">≠ Intrinsic FV</span>
+                  </div>
+                  <div className="flex justify-between text-[11px]">
+                    <span className="text-rose-400">Bear {fmtNum(score.macro_price_bear, 2)}</span>
+                    <span className="text-white font-bold">Base {fmtNum(score.macro_price_base, 2)}</span>
+                    <span className="text-emerald-400">Bull {fmtNum(score.macro_price_bull, 2)}</span>
+                  </div>
+                  <div className="flex justify-between text-[10px] text-slate-400">
+                    <span>95% Risk: {score.macro_downside_risk_pct != null ? `-${score.macro_downside_risk_pct.toFixed(1)}%` : '—'}</span>
+                    <span>R:R: {score.macro_risk_reward_ratio != null ? `${score.macro_risk_reward_ratio.toFixed(2)}x` : '—'}</span>
+                    <span>{score.macro_risk_level || '—'}</span>
+                  </div>
+                </div>
               )}
               {quant.tbillRfUsed !== null && (
                 <div className="flex justify-between"><span className="text-slate-400">CBSL Rf</span><span>{fmtDecPct(quant.tbillRfUsed, 2)}</span></div>

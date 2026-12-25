@@ -28,6 +28,7 @@ from ..services.cse_client import get_company_chart_data, get_company_info_summa
 from ..services.diagnostics import build_symbol_debug_report
 from ..services.explain import explain_score_locally
 from ..services.macro_regime import (
+    compute_stock_macro_price_band,
     compute_symbol_macro_impact,
     get_current_macro_regime,
     normalize_sector,
@@ -180,13 +181,69 @@ async def get_signal(symbol: str):
     )
     macro_snap = get_current_macro_regime()
     canon_sector = normalize_sector(company.sector if company else 'Unknown')
-    m_score, m_stance, m_ret_adj, m_drivers = compute_symbol_macro_impact(
-        sector=canon_sector,
-        macro_snap=macro_snap,
-        db_metrics=score.drivers.metrics.model_dump() if score else {},
-        green_flags=score.drivers.green_flags if score else [],
-        mos_pct=fair_value_summary.get('margin_of_safety_pct'),
+    has_persisted_v2 = bool(
+        score
+        and score.macro_regime_version == macro_snap.get('macro_regime_version')
+        and score.macro_impact_score is not None
     )
+    if has_persisted_v2 and score is not None:
+        m_score = float(score.macro_impact_score)
+        m_stance = str(score.macro_stance or 'Neutral')
+        m_ret_adj = float(score.macro_return_shift_pct or 0.0)
+        m_drivers = str(score.macro_drivers or '')
+        m_band = {
+            'macro_regime_version': score.macro_regime_version,
+            'macro_coverage': score.macro_coverage,
+            'macro_adjustment_pts': score.macro_adjustment_pts,
+            'macro_return_shift_pct': score.macro_return_shift_pct,
+            'macro_price_bear': score.macro_price_bear,
+            'macro_price_base': score.macro_price_base,
+            'macro_price_bull': score.macro_price_bull,
+            'macro_upside_pct': score.macro_upside_pct,
+            'macro_downside_pct': score.macro_downside_pct,
+            'macro_downside_risk_pct': score.macro_downside_risk_pct,
+            'macro_risk_level': score.macro_risk_level,
+            'macro_risk_reward_ratio': score.macro_risk_reward_ratio,
+        }
+    else:
+        de_v = db_metrics.get('debt_equity')
+        ic_v = db_metrics.get('interest_coverage')
+        g_fl = score.drivers.green_flags if score else []
+        is_nc = (de_v is not None and float(de_v) <= 0.10) or ('Net Cash' in g_fl)
+        px_v = latest_px.close if latest_px else None
+        fv_v = (score.fair_value if (score and score.fair_value is not None) else fair_value_summary.get('fair_value'))
+        mos_v = (score.mos_pct if (score and score.mos_pct is not None) else fair_value_summary.get('margin_of_safety_pct'))
+        band_calc = compute_stock_macro_price_band(
+            price=px_v,
+            sector=canon_sector,
+            macro_snap=macro_snap,
+            fair_value=fv_v,
+            mos_pct=mos_v,
+            debt_to_equity=float(de_v) if de_v is not None else None,
+            interest_coverage=float(ic_v) if ic_v is not None else None,
+            is_net_cash=is_nc,
+            roe_pct=float(db_metrics['roe']) if db_metrics.get('roe') is not None else None,
+            flags=list(score.flags) if score else [],
+            symbol=clean,
+        )
+        m_score = float(band_calc['macro_impact_score'])
+        m_stance = str(band_calc['macro_stance'])
+        m_ret_adj = float(band_calc['macro_return_shift_pct'])
+        m_drivers = str(band_calc['macro_drivers'])
+        m_band = {
+            'macro_regime_version': macro_snap.get('macro_regime_version'),
+            'macro_coverage': macro_snap.get('macro_coverage'),
+            'macro_adjustment_pts': score.macro_adjustment_pts if score else None,
+            'macro_return_shift_pct': band_calc['macro_return_shift_pct'],
+            'macro_price_bear': band_calc['macro_price_bear'],
+            'macro_price_base': band_calc['macro_price_base'],
+            'macro_price_bull': band_calc['macro_price_bull'],
+            'macro_upside_pct': band_calc['macro_upside_pct'],
+            'macro_downside_pct': band_calc['macro_downside_pct'],
+            'macro_downside_risk_pct': band_calc['macro_downside_risk_pct'],
+            'macro_risk_level': band_calc['macro_risk_level'],
+            'macro_risk_reward_ratio': band_calc['macro_risk_reward_ratio'],
+        }
     if score and score.drivers.rating_eligible:
         scored_pillars = [
             k
@@ -230,10 +287,13 @@ async def get_signal(symbol: str):
         elif score.rating_note and not fair_value_summary.get('valuation_guard_reason'):
             fair_value_summary['valuation_guard_reason'] = score.rating_note
 
-    if score:
+    if score and not has_persisted_v2:
         score.macro_impact_score = m_score
         score.macro_stance = m_stance
         score.macro_drivers = m_drivers
+        for bk, bv in m_band.items():
+            if hasattr(score, bk):
+                setattr(score, bk, bv)
 
     company_payload = company.model_dump() if company else {'symbol': clean, 'name': clean, 'sector': 'Unknown'}
     company_payload['sector'] = canon_sector
@@ -260,6 +320,7 @@ async def get_signal(symbol: str):
             'macro_stance': m_stance,
             'macro_return_adj_pct': m_ret_adj,
             'macro_drivers': m_drivers,
+            **m_band,
             'regime_label': macro_snap.get('regime_label'),
             'overall_macro_score': macro_snap.get('overall_macro_score'),
             'as_of_date': macro_snap.get('as_of_date'),

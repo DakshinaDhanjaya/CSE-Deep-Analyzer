@@ -48,6 +48,7 @@ LOCAL_META: Dict[str, Tuple[str, str, Optional[str]]] = {
     'sector_benchmarks': ('sector_benchmarks', 'sector', None),
     'macro_official_indicators': ('macro_official_indicators', 'indicator_key', None),
     'macro_regime_snapshots': ('macro_regime_snapshots', 'id', None),
+    'macro_event_overlays': ('macro_event_overlays', 'id', None),
     'calibration': ('calibration', 'id', None),
     'announcements': ('announcements', 'id', 'symbol'),
     'report_qualitative_scans': ('report_qualitative_scans', 'id', 'ticker'),
@@ -180,6 +181,7 @@ def _extract_table_rows(
         'sector_benchmarks': ptc.extract_sector_benchmarks,
         'macro_official_indicators': ptc.extract_macro_official_indicators,
         'macro_regime_snapshots': ptc.extract_macro_regime_snapshots,
+        'macro_event_overlays': ptc.extract_macro_event_overlays,
         'calibration': ptc.extract_calibration,
         'announcements': ptc.extract_announcements,
         'report_qualitative_scans': ptc.extract_report_qualitative_scans,
@@ -535,6 +537,10 @@ def push_sync(
             for i in range(0, len(rows), batch_size):
                 batch = rows[i : i + batch_size]
                 ok, err_msg = _send(sb_table, batch, ctx_client)
+                if not ok and sb_table == 'macro_event_overlays' and ('HTTP 404' in err_msg or 'PGRST205' in err_msg):
+                    logger.warning('Skipping macro_event_overlays sync: remote Supabase table not yet created (%s)', err_msg)
+                    skipped += len(rows) - i
+                    break
                 if ok:
                     t_synced += len(batch)
                     if meta and 'sync_status' in _table_cols(db, meta[0]):

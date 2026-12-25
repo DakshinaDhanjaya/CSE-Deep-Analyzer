@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import type { ScreenerItem } from '../types.ts';
 import { DualConvictionBadges, QuantInsightsStrip } from '../components/QuantInsights.tsx';
-import { extractQuantInsights } from '../lib/quantInsights.ts';
+import { extractQuantInsights, extractScoreDrivers } from '../lib/quantInsights.ts';
 import { TagInfoButton } from '../components/TagExplainer.tsx';
 import { fetchScreenerData } from '../lib/data.ts';
 import {
@@ -1203,12 +1203,19 @@ export default function ScreenerPage() {
                               </div>
                             )}
                             <div className="space-y-1 text-[11px]">
-                              {(it.drivers_json?.positive_drivers || []).slice(0, 3).map((d, i) => (
-                                <div key={`p-${i}`} className="text-emerald-700 dark:text-emerald-300">+ {d.label}: <span className="text-[var(--text-secondary)]">{d.detail}</span></div>
-                              ))}
-                              {(it.drivers_json?.negative_drivers || []).slice(0, 3).map((d, i) => (
-                                <div key={`n-${i}`} className="text-rose-700 dark:text-rose-300">- {d.label}: <span className="text-[var(--text-secondary)]">{d.detail}</span></div>
-                              ))}
+                              {(() => {
+                                const drv = extractScoreDrivers(it as any);
+                                return (
+                                  <>
+                                    {drv.positive.slice(0, 3).map((d, i) => (
+                                      <div key={`p-${i}`} className="text-emerald-700 dark:text-emerald-300">+ {d.label}{d.detail ? <>: <span className="text-[var(--text-secondary)]">{d.detail}</span></> : null}</div>
+                                    ))}
+                                    {drv.negative.slice(0, 3).map((d, i) => (
+                                      <div key={`n-${i}`} className="text-rose-700 dark:text-rose-300">- {d.label}{d.detail ? <>: <span className="text-[var(--text-secondary)]">{d.detail}</span></> : null}</div>
+                                    ))}
+                                  </>
+                                );
+                              })()}
                             </div>
                             {it.macro_drivers && <div className="text-[10px] text-[var(--text-muted)] pt-1 border-t border-[var(--border-subtle)]">Macro: {it.macro_drivers}</div>}
                           </div>
@@ -1322,6 +1329,50 @@ export default function ScreenerPage() {
                             </div>
                           </div>
                           <QuantInsightsStrip row={it as any} />
+                          {(it.macro_price_bear != null || it.macro_price_base != null || it.macro_price_bull != null || it.macro_risk_level) && (
+                            <div className="mt-2 pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-sans font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                                  1Y Macro-Conditioned Range <span className="font-normal normal-case opacity-75">(≠ Intrinsic FV)</span>
+                                </span>
+                                <span className="text-rose-700 dark:text-rose-400 font-semibold">Bear {it.macro_price_bear != null ? `Rs. ${it.macro_price_bear.toFixed(2)}` : '—'}</span>
+                                <span className="text-[var(--text-primary)] font-bold">Base {it.macro_price_base != null ? `Rs. ${it.macro_price_base.toFixed(2)}` : '—'}</span>
+                                <span className="text-emerald-700 dark:text-emerald-400 font-semibold">Bull {it.macro_price_bull != null ? `Rs. ${it.macro_price_bull.toFixed(2)}` : '—'}</span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                {it.macro_downside_risk_pct != null && (
+                                  <span className="text-[var(--text-muted)]">95% Risk: <strong className="text-rose-700 dark:text-rose-400">-{it.macro_downside_risk_pct.toFixed(1)}%</strong></span>
+                                )}
+                                {it.macro_risk_reward_ratio != null && (
+                                  <span className="text-[var(--text-muted)]">Macro R:R: <strong className="text-[var(--text-primary)]">{it.macro_risk_reward_ratio.toFixed(2)}x</strong></span>
+                                )}
+                                {it.base_composite != null && it.composite != null && (
+                                  <span className="text-[var(--text-muted)]">
+                                    Base→Final: <strong className="text-[var(--text-primary)]">{it.base_composite.toFixed(1)}→{it.composite.toFixed(1)}</strong>
+                                    {it.macro_adjustment_pts != null ? ` (${fmtSigned(it.macro_adjustment_pts, 1)})` : ''}
+                                  </span>
+                                )}
+                                {it.base_rating && it.base_rating !== it.rating && (
+                                  <span className="px-1.5 py-0.5 rounded border border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-200 text-[9px] font-sans font-semibold">
+                                    {it.base_rating} → {it.rating}
+                                  </span>
+                                )}
+                                {it.macro_risk_level && (
+                                  <span className={`px-1.5 py-0.5 rounded border text-[9px] font-sans font-semibold ${
+                                    it.macro_risk_level === 'Low'
+                                      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                      : it.macro_risk_level === 'Moderate'
+                                        ? 'border-sky-500/35 bg-sky-500/10 text-sky-700 dark:text-sky-300'
+                                        : it.macro_risk_level === 'Elevated'
+                                          ? 'border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+                                          : 'border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                                  }`}>
+                                    Risk: {it.macro_risk_level}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          )}
                         </div>
 
                         <div className="flex flex-wrap items-center justify-between gap-3 pt-1.5 border-t border-[var(--border-subtle)]">

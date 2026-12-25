@@ -463,6 +463,9 @@ export interface ScreenerRow {
   macro_downside_risk_pct?: number | null;
   macro_risk_level?: string | null;
   macro_risk_reward_ratio?: number | null;
+  macro_regime_stale?: boolean;
+  optimizer_eligible?: boolean;
+  optimizer_exclusion_reason?: string | null;
   rs_rating?: number | null;
   rs_vs_aspi_63d_pct?: number | null;
   rvol_20d?: number | null;
@@ -582,6 +585,9 @@ export interface FairValueSummary {
   macro_downside_risk_pct?: number | null;
   macro_risk_level?: string | null;
   macro_risk_reward_ratio?: number | null;
+  macro_regime_stale?: boolean;
+  optimizer_eligible?: boolean;
+  optimizer_exclusion_reason?: string | null;
   rs_rating?: number | null;
   rs_vs_aspi_63d_pct?: number | null;
   rvol_20d?: number | null;

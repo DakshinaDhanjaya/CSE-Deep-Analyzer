@@ -7,6 +7,7 @@ from ..db.pipelines import (
     apply_valuation_and_core_guards,
     compute_fair_value_and_risk,
     compute_institutional_factors,
+    compute_mos_pct,
     compute_tv_preview_scores,
     get_latest_technical_signals_map,
     get_latest_usable_reports_map,
@@ -304,6 +305,61 @@ def _finalize_scored_record(
         if note_nv not in sc.drivers.overrides:
             sc.drivers.overrides.append(note_nv)
 
+    # Compute longitudinal profile + live CBSL cost-of-equity BEFORE Fair Value so Justified P/B runs ONCE
+    sl_infl_5y = 0.12
+    ind_map_pre = (macro_snap or {}).get('official_indicators') or {}
+    if isinstance(ind_map_pre, dict):
+        infl_entry = ind_map_pre.get('ccpi_yoy_pct') or ind_map_pre.get('ncpi_yoy_pct')
+        if isinstance(infl_entry, dict) and infl_entry.get('value') is not None:
+            sl_infl_5y = max(0.04, min(0.25, float(infl_entry['value']) / 100.0))
+    longi = compute_longitudinal_profile(
+        reports,
+        sector_model=sc.drivers.sector_model,
+        sl_infl_5y=sl_infl_5y,
+    )
+    div_paid_cnt: Optional[int] = None
+    if longi.get('dividend_years_paid_5y'):
+        try:
+            div_paid_cnt = int(str(longi['dividend_years_paid_5y']).split('/')[0])
+        except (ValueError, IndexError):
+            div_paid_cnt = None
+
+    ind_map = (macro_snap or {}).get('official_indicators') or {}
+    rf_raw: Optional[float] = None
+    if isinstance(ind_map, dict):
+        opr = ind_map.get('cbsl_opr_pct')
+        if isinstance(opr, dict) and opr.get('value') is not None:
+            rf_raw = float(opr['value']) / 100.0
+        elif isinstance(opr, (int, float)):
+            rf_raw = float(opr) / 100.0
+    from .math_utils import compute_raw_beta as _compute_raw_beta
+    _stock_by_dt = {str(getattr(b, 'date', '') if not isinstance(b, dict) else b.get('date', '')): float(getattr(b, 'close', 0) if not isinstance(b, dict) else (b.get('close') or 0)) for b in prices if (getattr(b, 'close', 0) if not isinstance(b, dict) else (b.get('close') or 0)) > 0}
+    _aspi_by_dt = {str(getattr(b, 'date', '') if not isinstance(b, dict) else b.get('date', '')): float(getattr(b, 'close', 0) if not isinstance(b, dict) else (b.get('close') or 0)) for b in aspi_prices if (getattr(b, 'close', 0) if not isinstance(b, dict) else (b.get('close') or 0)) > 0}
+    _pre_beta = _compute_raw_beta(_stock_by_dt, _aspi_by_dt)
+    if _pre_beta is not None:
+        beta_raw = float(_pre_beta)
+    elif isinstance(tv, dict) and tv.get('beta') is not None:
+        beta_raw = float(tv['beta'])
+    else:
+        beta_raw = 1.0
+    ke_info = compute_cost_of_equity(rf_raw, beta_raw)
+    tbill_rf = ke_info['rf']
+    ke = ke_info['ke']
+    sc.drivers.tbill_rf_used = tbill_rf
+    sc.drivers.cost_of_equity = ke
+
+    pe_val = sc.drivers.metrics.pe
+    if pe_val is not None and pe_val > 0:
+        sc.drivers.earnings_yield_spread_vs_tbill = round((1.0 / float(pe_val)) - tbill_rf, 4)
+
+    is_fin_sector = sec_low in ('banks', 'diversified financials', 'insurance')
+    norm_roe_pct: Optional[float] = None
+    if is_fin_sector and sc.drivers.metrics.roe is not None:
+        roe_base = longi.get('roe_normalized') if longi.get('roe_normalized') is not None else sc.drivers.metrics.roe
+        roe_dec = float(roe_base) / 100.0 if abs(float(roe_base)) > 1.0 else float(roe_base)
+        norm_roe_pct = roe_dec * 100.0
+        sc.drivers.bank_justified_pb = compute_bank_justified_pb(roe_dec, ke)
+
     mos_val: Optional[float] = None
     fv_val: Optional[float] = None
     rating_note: Optional[str] = None
@@ -320,6 +376,8 @@ def _finalize_scored_record(
             symbol=sc.symbol,
             risk_free_rate=settings.risk_free_rate,
             market_risk_premium=settings.market_risk_premium,
+            cost_of_equity=ke,
+            normalized_roe_pct=norm_roe_pct,
         )
         fv_val = fv.get('fair_value')
         mos_val = fv.get('margin_of_safety_pct')
@@ -353,19 +411,40 @@ def _finalize_scored_record(
         sc.base_composite = sc.composite
         sc.base_mos_pct = mos_val
 
+        val_s = sc.pillars['valuation'].score if 'valuation' in sc.pillars else None
+        qual_s = sc.pillars['quality'].score if 'quality' in sc.pillars else None
+        # True PRE-MACRO base_rating evaluated strictly against base_composite and neutral macro
+        pre_macro_rating, pre_macro_note = apply_institutional_rating_gates(
+            composite=sc.base_composite,
+            base_composite=sc.base_composite,
+            rating_eligible=True,
+            data_source=data_source,
+            confidence=sc.confidence,
+            safety_tier=sc.drivers.safety_grade,
+            valuation_score=val_s,
+            quality_score=qual_s,
+            momentum_score=mom_score,
+            mos_pct=mos_val,
+            macro_impact_score=0.0,
+            macro_stance='Neutral',
+            flags=list(sc.flags),
+            red_flags=list(sc.drivers.red_flags),
+            scored_pillars=scored_pillars,
+        )
+        sc.base_rating = pre_macro_rating
+
         adj_comp = apply_bounded_macro_rating_adjustment(
-            sc.composite,
-            sc.rating,
+            sc.base_composite,
+            pre_macro_rating,
             True,
             list(sc.flags),
             m_score,
         )[0]
         sc.composite = adj_comp
 
-        val_s = sc.pillars['valuation'].score if 'valuation' in sc.pillars else None
-        qual_s = sc.pillars['quality'].score if 'quality' in sc.pillars else None
         final_rating, rating_note = apply_institutional_rating_gates(
             composite=sc.composite,
+            base_composite=sc.base_composite,
             rating_eligible=True,
             data_source=data_source,
             confidence=sc.confidence,
@@ -382,8 +461,9 @@ def _finalize_scored_record(
         )
         if not rating_note and val_guard_reason and final_rating == 'Hold':
             rating_note = val_guard_reason
+        elif not rating_note and pre_macro_note and final_rating == pre_macro_rating:
+            rating_note = pre_macro_note
         sc.rating = final_rating
-        sc.base_rating = final_rating
     else:
         m_score, m_stance, _, m_drivers = compute_symbol_macro_impact(
             sector=canon_sector,
@@ -402,7 +482,7 @@ def _finalize_scored_record(
 
     sc.data_source = data_source
     sc.fair_value = round(float(fv_val), 2) if fv_val is not None else None
-    sc.mos_pct = round(float(mos_val), 2) if mos_val is not None else None
+    sc.mos_pct = compute_mos_pct(sc.fair_value, price) if sc.fair_value is not None else None
     sc.safety_tier = sc.drivers.safety_grade
     sc.rating_note = rating_note
 
@@ -411,77 +491,6 @@ def _finalize_scored_record(
     grw_s = sc.pillars['growth'].score if 'growth' in sc.pillars else None
     liq_s = sc.pillars['liquidity'].score if 'liquidity' in sc.pillars else None
     illiquid = 'Illiquid' in sc.flags
-    # Run 5-10Y Longitudinal Financial Timeline Engine early so radar/PB/flags can consume it
-    sl_infl_5y = 0.12
-    ind_map_pre = (macro_snap or {}).get('official_indicators') or {}
-    if isinstance(ind_map_pre, dict):
-        infl_entry = ind_map_pre.get('ccpi_yoy_pct') or ind_map_pre.get('ncpi_yoy_pct')
-        if isinstance(infl_entry, dict) and infl_entry.get('value') is not None:
-            sl_infl_5y = max(0.04, min(0.25, float(infl_entry['value']) / 100.0))
-    longi = compute_longitudinal_profile(
-        reports,
-        sector_model=sc.drivers.sector_model,
-        sl_infl_5y=sl_infl_5y,
-    )
-    div_paid_cnt: Optional[int] = None
-    if longi.get('dividend_years_paid_5y'):
-        try:
-            div_paid_cnt = int(str(longi['dividend_years_paid_5y']).split('/')[0])
-        except (ValueError, IndexError):
-            div_paid_cnt = None
-
-    # --- Pre-radar Unified Valuation Blend (CBSL Rf, live Beta Ke, Bank Justified P/B, Cyclical Peak Margin) ---
-    # Must execute BEFORE compute_cse_trader_radar() so target_price, net_rr_ratio, and action_status match final FV!
-    ind_map = (macro_snap or {}).get('official_indicators') or {}
-    rf_raw: Optional[float] = None
-    if isinstance(ind_map, dict):
-        opr = ind_map.get('cbsl_opr_pct')
-        if isinstance(opr, dict) and opr.get('value') is not None:
-            rf_raw = float(opr['value']) / 100.0
-        elif isinstance(opr, (int, float)):
-            rf_raw = float(opr) / 100.0
-    from .math_utils import compute_raw_beta as _compute_raw_beta
-    _stock_by_dt = {str(getattr(b, 'date', '') if not isinstance(b, dict) else b.get('date', '')): float(getattr(b, 'close', 0) if not isinstance(b, dict) else (b.get('close') or 0)) for b in prices if (getattr(b, 'close', 0) if not isinstance(b, dict) else (b.get('close') or 0)) > 0}
-    _aspi_by_dt = {str(getattr(b, 'date', '') if not isinstance(b, dict) else b.get('date', '')): float(getattr(b, 'close', 0) if not isinstance(b, dict) else (b.get('close') or 0)) for b in aspi_prices if (getattr(b, 'close', 0) if not isinstance(b, dict) else (b.get('close') or 0)) > 0}
-    _pre_beta = _compute_raw_beta(_stock_by_dt, _aspi_by_dt)
-    if _pre_beta is not None:
-        beta_raw = float(_pre_beta)
-    elif isinstance(tv, dict) and tv.get('beta') is not None:
-        beta_raw = float(tv['beta'])
-    else:
-        beta_raw = 1.0
-    ke_info = compute_cost_of_equity(rf_raw, beta_raw)
-    tbill_rf = ke_info['rf']
-    ke = ke_info['ke']
-    sc.drivers.tbill_rf_used = tbill_rf
-    sc.drivers.cost_of_equity = ke
-
-    pe_val = sc.drivers.metrics.pe
-    if pe_val is not None and pe_val > 0:
-        sc.drivers.earnings_yield_spread_vs_tbill = round((1.0 / float(pe_val)) - tbill_rf, 4)
-
-    is_fin_sector = sec_low in ('banks', 'diversified financials', 'insurance')
-    if is_fin_sector and sc.drivers.metrics.roe is not None:
-        roe_base = longi.get('roe_normalized') if longi.get('roe_normalized') is not None else sc.drivers.metrics.roe
-        roe_dec = float(roe_base) / 100.0 if abs(float(roe_base)) > 1.0 else float(roe_base)
-        just_pb = compute_bank_justified_pb(roe_dec, ke)
-        sc.drivers.bank_justified_pb = just_pb
-        pb_cur = sc.drivers.metrics.pb
-        if (
-            just_pb is not None
-            and price is not None
-            and price > 0
-            and pb_cur is not None
-            and pb_cur > 0
-            and sc.fair_value is not None
-            and sc.fair_value > 0
-        ):
-            bvps = float(price) / float(pb_cur)
-            just_fv = bvps * float(just_pb)
-            if just_fv > 0:
-                blended_bank_fv = 0.50 * float(sc.fair_value) + 0.50 * just_fv
-                sc.fair_value = round(blended_bank_fv, 2)
-                sc.mos_pct = round(((sc.fair_value - float(price)) / sc.fair_value) * 100.0, 2)
 
     normalized_fv_blend_used = False
     sec_model_low = (sc.drivers.sector_model or '').lower()
@@ -503,7 +512,7 @@ def _finalize_scored_record(
             norm_ratio = max(0.50, min(0.95, norm_ratio))
             blended_fv = sc.fair_value * (0.50 + 0.50 * norm_ratio)
             sc.fair_value = round(blended_fv, 2)
-            sc.mos_pct = round(((sc.fair_value - price) / sc.fair_value) * 100.0, 2) if sc.fair_value > 0 else sc.mos_pct
+            sc.mos_pct = compute_mos_pct(sc.fair_value, price)
 
     radar = compute_cse_trader_radar(
         prices=prices,
@@ -850,6 +859,35 @@ def _finalize_scored_record(
             k for k, p in sc.pillars.items()
             if k in ('valuation', 'quality', 'growth', 'momentum') and p.score is not None
         ]
+        # Refresh true PRE-MACRO base_rating using final post-blend MoS & forensic flags (neutral macro)
+        pre_macro_gated, _ = apply_institutional_rating_gates(
+            composite=sc.base_composite,
+            base_composite=sc.base_composite,
+            rating_eligible=True,
+            data_source=data_source,
+            confidence=sc.confidence,
+            safety_tier=sc.drivers.safety_grade,
+            valuation_score=val_s,
+            quality_score=qual_s,
+            momentum_score=mom_score,
+            mos_pct=sc.mos_pct,
+            macro_impact_score=0.0,
+            macro_stance='Neutral',
+            flags=list(sc.flags),
+            red_flags=list(sc.drivers.red_flags),
+            scored_pillars=scored_pillars_list,
+            ivol_annualized=radar.get('ivol_annualized'),
+            beneish_flag=beneish_flag,
+            value_trap_flag=value_trap_flag,
+        )
+        if severe_stale and pre_macro_gated in ('Buy', 'Strong Buy'):
+            pre_macro_gated = 'Hold'
+        elif q_det_flag and pre_macro_gated == 'Strong Buy':
+            pre_macro_gated = 'Buy'
+        elif weak_5y_ccr_flag and pre_macro_gated == 'Strong Buy':
+            pre_macro_gated = 'Buy'
+        sc.base_rating = pre_macro_gated
+
         gated_rating, gated_note = apply_institutional_rating_gates(
             composite=sc.composite,
             base_composite=sc.base_composite,
@@ -886,6 +924,8 @@ def _finalize_scored_record(
         elif sc.rating in ('Buy', 'Strong Buy') and sc.rating_note and 'insufficient margin of safety' in sc.rating_note.lower():
             # Clear obsolete pre-blend MoS cap note when post-blend FV cleanly upgraded rating
             sc.rating_note = None
+        else:
+            sc.rating_note = None
         if sc.rating == 'Strong Buy' and macro_downgrade_triggered:
             sc.rating = 'Buy'
             _mw_msg = 'Macro Headwind / High Downside Risk'
@@ -899,6 +939,15 @@ def _finalize_scored_record(
         if q_det_flag and sc.action_status == 'BUY NOW (Aligned)':
             sc.action_status = 'WAIT FOR BREAKOUT'
             sc.action_reason = 'Quarterly earnings deteriorating (YoY <= -30%); wait for earnings stabilization.'
+
+    # Hygiene: null macro price bands on severely stale (>18m), Stage-4 forensic-blocked, or Insufficient data stocks
+    if severe_stale or stage4_forensic_block or sc.rating == 'Insufficient data':
+        sc.macro_price_bear = None
+        sc.macro_price_base = None
+        sc.macro_price_bull = None
+        sc.macro_upside_pct = None
+        sc.macro_downside_pct = None
+        sc.macro_risk_reward_ratio = None
 
     # Unified Investor Conviction & Trader Setup sub-scores
     sub_scores = compute_investor_trader_scores(
@@ -1180,6 +1229,19 @@ def recompute_all_scores() -> Dict[str, Any]:
                     valid_market_dates=valid_market_dates,
                 )
             )
+        # Strict dual-class Fair Value consistency: .X0000 sharing fundamentals with .N0000 gets 0.85 * voting FV
+        voting_fv_by_stem: Dict[str, float] = {}
+        for sc in finalized:
+            if sc.symbol.endswith('.N0000') and sc.fair_value is not None and float(sc.fair_value) > 0:
+                voting_fv_by_stem[base_symbol(sc.symbol)] = float(sc.fair_value)
+        for sc in finalized:
+            if sc.symbol.endswith('.X0000'):
+                v_fv = voting_fv_by_stem.get(base_symbol(sc.symbol))
+                if v_fv is not None and v_fv > 0:
+                    capped_x_fv = round(v_fv * 0.85, 2)
+                    sc.fair_value = capped_x_fv
+                    sc.mos_pct = compute_mos_pct(capped_x_fv, latest_px_map.get(sc.symbol))
+
         rs_percentiles = assign_cse_rs_ratings(raw_rs_map)
         for sc in finalized:
             pct_rs = rs_percentiles.get(sc.symbol)
@@ -1243,6 +1305,48 @@ def recompute_all_scores() -> Dict[str, Any]:
             sc.target_price = re_radar.get('target_price')
             sc.net_rr_ratio = re_radar.get('net_rr_ratio')
             sc.net_upside_pct = re_radar.get('net_upside_pct')
+
+            # Recompute Investor Conviction & Trader Setup AFTER true percentile rs_rating & final radar
+            post_sub = compute_investor_trader_scores(
+                valuation_score=sc.pillars['valuation'].score if 'valuation' in sc.pillars else None,
+                quality_score=sc.pillars['quality'].score if 'quality' in sc.pillars else None,
+                growth_score=sc.pillars['growth'].score if 'growth' in sc.pillars else None,
+                momentum_score=sc.pillars['momentum'].score if 'momentum' in sc.pillars else None,
+                liquidity_score=sc.pillars['liquidity'].score if 'liquidity' in sc.pillars else None,
+                safety_tier=sc.safety_tier,
+                mos_pct=sc.mos_pct,
+                rs_rating=sc.rs_rating,
+                market_stage=sc.market_stage,
+                smart_money_signal=sc.smart_money_signal,
+                vcp_tightness=sc.vcp_tightness,
+                net_rr_ratio=sc.net_rr_ratio,
+                beneish_flag=bool(sc.drivers.beneish_flag),
+                value_trap_flag=bool(sc.drivers.value_trap_flag),
+                rating=sc.rating,
+                flags=list(sc.flags),
+                max_drawdown_252d=sc.drivers.max_drawdown_252d,
+                ivol_annualized=sc.drivers.ivol_annualized,
+            )
+            inv_s = post_sub['investor_conviction_score']
+            sec_low_p = normalize_sector_name((comp_map.get(sc.symbol).sector if sc.symbol in comp_map else '') or '').lower()
+            is_fin_p = sec_low_p in ('banks', 'diversified financials', 'insurance')
+            if (sc.drivers.crisis_survival_score or 0.0) >= 80.0:
+                inv_s += 2.0
+            if (sc.drivers.ccr_5y_cum or 0.0) >= 0.85 and not is_fin_p:
+                inv_s += 1.0
+            if (sc.drivers.gross_profit_to_assets or 0.0) >= 0.25 and not is_fin_p:
+                inv_s += 1.0
+            if (sc.drivers.earnings_stability_score or 0.0) >= 70.0:
+                inv_s += 1.0
+            if any('Weak 5Y Cash Conversion' in rf for rf in (sc.drivers.red_flags or ())):
+                inv_s -= 10.0
+            if any('Heavy Share Dilution' in rf for rf in (sc.drivers.red_flags or ())):
+                inv_s -= 8.0
+            inv_s = round(max(0.0, min(100.0, inv_s)), 1)
+            if 'Severely stale filing (>18m)' in sc.flags:
+                inv_s = min(inv_s, 45.0)
+            sc.drivers.investor_conviction_score = inv_s
+            sc.drivers.trader_setup_score = post_sub['trader_setup_score']
         saved_count = upsert_scores_bulk(finalized, calibration)
         try:
             from .ratios import recompute_all_computed_ratios

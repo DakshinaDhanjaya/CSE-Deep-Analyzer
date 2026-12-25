@@ -600,6 +600,17 @@ def _resolve_valuation_profile(sector: str, symbol: Optional[str], roe_pct: Opti
     return 'general_industrial'
 
 
+def compute_mos_pct(fair_value: Optional[float], price: Optional[float]) -> Optional[float]:
+    """Canonical Margin of Safety % shared across pipelines.py and recompute.py."""
+    fv = _to_float(fair_value)
+    px = _to_float(price)
+    if fv is None or px is None or fv <= 0.0 or px <= 0.0:
+        return None
+    if fv >= px:
+        return round(((fv - px) / fv) * 100.0, 2)
+    return round(max(-99.9, ((fv - px) / px) * 100.0), 2)
+
+
 def compute_fair_value_and_risk(
     price: Optional[float],
     sector: str,
@@ -611,6 +622,8 @@ def compute_fair_value_and_risk(
     symbol: Optional[str] = None,
     risk_free_rate: Optional[float] = None,
     market_risk_premium: Optional[float] = None,
+    cost_of_equity: Optional[float] = None,
+    normalized_roe_pct: Optional[float] = None,
 ) -> Dict[str, Any]:
     metrics = db_metrics or {}
     rep = report or {}
@@ -772,7 +785,16 @@ def compute_fair_value_and_risk(
     eff_rf = clamp(float(risk_free_rate if risk_free_rate is not None else 0.095), 0.02, 0.30)
     eff_mrp = clamp(float(market_risk_premium if market_risk_premium is not None else 0.05), 0.02, 0.15)
     req_return = clamp(eff_rf + max(0.04, eff_mrp * 0.9), 0.10, 0.28)
-    fin_ke = clamp(eff_rf + max(0.065, eff_mrp * 1.4), 0.13, 0.30)
+    fin_ke = (
+        clamp(float(cost_of_equity), 0.13, 0.30)
+        if cost_of_equity is not None and math.isfinite(float(cost_of_equity))
+        else clamp(eff_rf + max(0.065, eff_mrp * 1.4), 0.13, 0.30)
+    )
+    eff_fin_roe_pct = (
+        float(normalized_roe_pct)
+        if (normalized_roe_pct is not None and math.isfinite(float(normalized_roe_pct)) and float(normalized_roe_pct) > 0)
+        else eff_roe_pct
+    )
     roe_for_g = db_roe_pct if (db_roe_pct is not None and db_roe_pct > 0) else tv_roe_pct
     g_ddm = clamp((roe_for_g * 0.35) / 100.0, 0.02, 0.08) if (roe_for_g is not None and roe_for_g > 0) else 0.03
 
@@ -790,8 +812,8 @@ def compute_fair_value_and_risk(
     active_keys: tuple[str, ...]
     if val_profile in ('bank', 'finance_lfc'):
         valuation_method_label = 'Bank Justified P/B + P/E' if val_profile == 'bank' else 'Finance Justified P/B + P/E'
-        if eff_bvps is not None and eff_bvps > 0 and eff_roe_pct is not None and eff_roe_pct > 0:
-            roe_dec = eff_roe_pct / 100.0
+        if eff_bvps is not None and eff_bvps > 0 and eff_fin_roe_pct is not None and eff_fin_roe_pct > 0:
+            roe_dec = eff_fin_roe_pct / 100.0
             g_bank = clamp(roe_dec * 0.35, 0.02, 0.06)
             justified_pb = clamp((roe_dec - g_bank) / max(0.04, fin_ke - g_bank), 0.25, 3.0)
             models['justified_pb'] = {
@@ -807,8 +829,8 @@ def compute_fair_value_and_risk(
         active_keys = ('justified_pb', 'sector_pe', 'ddm')
     elif val_profile == 'insurance':
         valuation_method_label = 'Insurance Justified P/B + P/E'
-        if eff_bvps is not None and eff_bvps > 0 and eff_roe_pct is not None and eff_roe_pct > 0:
-            roe_dec = eff_roe_pct / 100.0
+        if eff_bvps is not None and eff_bvps > 0 and eff_fin_roe_pct is not None and eff_fin_roe_pct > 0:
+            roe_dec = eff_fin_roe_pct / 100.0
             g_ins = clamp(roe_dec * 0.35, 0.02, 0.06)
             justified_pb = clamp((roe_dec - g_ins) / max(0.04, fin_ke - g_ins), 0.25, 3.0)
             models['justified_pb'] = {
@@ -956,14 +978,11 @@ def compute_fair_value_and_risk(
     upside_pct: Optional[float] = None
     valuation_status = 'N/A'
     if fair_value is not None and fair_value > 0 and ref_px is not None and ref_px > 0:
-        if fair_value >= ref_px:
-            margin_of_safety_pct = round(((fair_value - ref_px) / fair_value) * 100.0, 2)
-        else:
-            margin_of_safety_pct = round(max(-99.9, ((fair_value - ref_px) / ref_px) * 100.0), 2)
+        margin_of_safety_pct = compute_mos_pct(fair_value, ref_px)
         upside_pct = round(((fair_value - ref_px) / ref_px) * 100.0, 2)
-        if margin_of_safety_pct >= 15.0:
+        if margin_of_safety_pct is not None and margin_of_safety_pct >= 15.0:
             valuation_status = 'Undervalued'
-        elif margin_of_safety_pct <= -15.0:
+        elif margin_of_safety_pct is not None and margin_of_safety_pct <= -15.0:
             valuation_status = 'Overvalued'
         else:
             valuation_status = 'Fairly Valued'

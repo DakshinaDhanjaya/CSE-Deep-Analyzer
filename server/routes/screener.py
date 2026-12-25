@@ -27,6 +27,7 @@ from ..services.macro_regime import (
     get_current_macro_regime,
     normalize_sector,
 )
+from ..services.portfolio_optimizer import evaluate_optimizer_eligibility
 from ..services.recompute import get_recompute_status, recompute_all_scores
 from ..services.symbols import is_equity_symbol
 from ..services.tech_confluence import compute_tech_confluence
@@ -196,6 +197,7 @@ async def get_screener(
             else (not rating_eligible and mom_score is not None)
         )
         default_reason = 'no reports, no price history' if latest_price is None else 'no reports'
+        opt_elig = evaluate_optimizer_eligibility(score)
         rows.append(
             {
                 'symbol': c.symbol,
@@ -305,8 +307,11 @@ async def get_screener(
                 'macro_stance': (score.macro_stance if (score and score.macro_stance) else m_stance),
                 'macro_return_adj_pct': _r2(score.macro_return_shift_pct if (score and score.macro_return_shift_pct is not None) else m_ret_adj),
                 'macro_drivers': (score.macro_drivers if (score and score.macro_drivers) else m_drivers),
-                'macro_regime_version': (score.macro_regime_version if score else None) or macro_snap.get('macro_regime_version'),
-                'macro_coverage': score.macro_coverage if (score and score.macro_coverage is not None) else macro_snap.get('macro_coverage'),
+                'macro_regime_version': score.macro_regime_version if score else None,
+                'macro_regime_stale': bool(
+                    (score.macro_regime_version if score else None) != macro_snap.get('macro_regime_version')
+                ),
+                'macro_coverage': score.macro_coverage if (score and score.macro_coverage is not None) else None,
                 'macro_adjustment_pts': _r2(score.macro_adjustment_pts) if score else None,
                 'macro_return_shift_pct': _r2(score.macro_return_shift_pct if (score and score.macro_return_shift_pct is not None) else m_ret_adj),
                 'macro_price_bear': _r2(score.macro_price_bear) if score else None,
@@ -334,6 +339,8 @@ async def get_screener(
                 'cost_of_equity': score.drivers.cost_of_equity if score else None,
                 'zero_vol_ratio_60d': score.drivers.zero_vol_ratio_60d if score else None,
                 'ivol_annualized': score.drivers.ivol_annualized if score else None,
+                'optimizer_eligible': opt_elig['optimizer_eligible'],
+                'optimizer_exclusion_reason': opt_elig['optimizer_exclusion_reason'],
                 **score_to_radar_dict(score),
             }
         )
@@ -415,6 +422,9 @@ async def get_screener(
 
     filtered.sort(key=key_fn, reverse=reverse)
 
+    active_ver = macro_snap.get('macro_regime_version')
+    stale_macro_rows_count = sum(1 for r in rows if r.get('macro_regime_version') != active_ver)
+
     return {
         'items': filtered,
         'sectors': sectors,
@@ -426,12 +436,14 @@ async def get_screener(
             'volatility_multiplier': macro_snap.get('volatility_multiplier'),
             'as_of_date': macro_snap.get('as_of_date'),
             'source': macro_snap.get('source'),
-            'macro_regime_version': macro_snap.get('macro_regime_version'),
+            'macro_regime_version': active_ver,
             'macro_coverage': macro_snap.get('macro_coverage'),
+            'stale_macro_rows_count': stale_macro_rows_count,
             'top10_macro': macro_snap.get('top10_macro'),
             'interactions': macro_snap.get('interactions'),
             'sector_macro_impacts': macro_snap.get('sector_macro_impacts'),
             'calibration_meta': macro_snap.get('calibration_meta'),
+            'active_event_overlays': macro_snap.get('active_event_overlays') or [],
         },
     }
 

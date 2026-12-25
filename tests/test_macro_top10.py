@@ -317,4 +317,127 @@ def test_calibrate_sector_betas_small_sample_shrinkage_and_sign_guard():
     assert res['calibrated_betas']['interest_rates_cbsl'] > 0.0
 
 
+def test_top10_drives_stock_overlay_and_skips_missing():
+    from server.services.macro_regime import compute_stock_macro_overlay
+
+    # Legacy 6-factor dict says strongly POSITIVE, while Top-10 says strongly NEGATIVE (with missing categories skipped)
+    snap_neg = {
+        'source': 'official_grounded',
+        'factors': [{'key': 'interest_rates_cbsl', 'score': 0.9, 'confidence': 0.9}],
+        'top10_macro': {
+            'categories': [
+                {'key': 'rates_curve', 'label': 'CBSL Rates', 'weight': 0.20, 'score': -0.7, 'confidence': 0.9, 'freshness_mult': 1.0, 'status': 'ok'},
+                {'key': 'inflation', 'label': 'Inflation', 'weight': 0.12, 'score': -0.6, 'confidence': 0.9, 'freshness_mult': 1.0, 'status': 'ok'},
+                {'key': 'remittances_tourism', 'label': 'Remit', 'weight': 0.08, 'score': None, 'confidence': 0.0, 'freshness_mult': 0.0, 'status': 'missing'},
+            ]
+        },
+        'active_event_overlays': [],
+    }
+    snap_pos = {
+        'source': 'official_grounded',
+        'factors': [{'key': 'interest_rates_cbsl', 'score': -0.9, 'confidence': 0.9}],
+        'top10_macro': {
+            'categories': [
+                {'key': 'rates_curve', 'label': 'CBSL Rates', 'weight': 0.20, 'score': 0.7, 'confidence': 0.9, 'freshness_mult': 1.0, 'status': 'ok'},
+                {'key': 'inflation', 'label': 'Inflation', 'weight': 0.12, 'score': 0.6, 'confidence': 0.9, 'freshness_mult': 1.0, 'status': 'ok'},
+                {'key': 'remittances_tourism', 'label': 'Remit', 'weight': 0.08, 'score': None, 'confidence': 0.0, 'freshness_mult': 0.0, 'status': 'missing'},
+            ]
+        },
+        'active_event_overlays': [],
+    }
+    s_neg, stance_neg, _, _ = compute_stock_macro_overlay(sector='Banks', macro_snap=snap_neg)
+    s_pos, stance_pos, _, _ = compute_stock_macro_overlay(sector='Banks', macro_snap=snap_pos)
+    assert s_neg < -20.0
+    assert s_pos > 20.0
+    assert stance_neg in ('Headwind', 'Strong Headwind')
+    assert stance_pos in ('Tailwind', 'Strong Tailwind')
+
+
+def test_mos_helper_screener_stale_unmasked_signals_v2_and_optimizer_eligibility():
+    from fastapi.testclient import TestClient
+    from server.app import create_app
+    from server.db.companies import upsert_company
+    from server.db.connection import create_database, set_db_for_tests
+    from server.db.pipelines import compute_mos_pct
+    from server.db.prices import upsert_prices_bulk
+    from server.db.scores import upsert_score
+    from server.models import CompanyRecord, PillarScore, PriceBar, ScoreDriversMetrics, ScoreDriversPayload, ScoreRecord
+    from server.services.portfolio_optimizer import evaluate_optimizer_eligibility
+
+    assert compute_mos_pct(120.0, 100.0) == 16.67
+    assert compute_mos_pct(80.0, 100.0) == -20.0
+    assert compute_mos_pct(None, 100.0) is None
+
+    excl = evaluate_optimizer_eligibility({
+        'rating': 'Strong Buy',
+        'confidence': 'High',
+        'safety_tier': 'Safe',
+        'market_stage': 'Stage 4 (Downtrend)',
+        'flags': [],
+        'red_flags': [],
+    })
+    assert excl['optimizer_eligible'] is False
+    assert 'Stage 4' in (excl['optimizer_exclusion_reason'] or '')
+
+    ok = evaluate_optimizer_eligibility({
+        'rating': 'Buy',
+        'confidence': 'High',
+        'safety_tier': 'Safe',
+        'market_stage': 'Stage 2 (Uptrend)',
+        'flags': [],
+        'red_flags': [],
+    })
+    assert ok['optimizer_eligible'] is True
+    assert ok['optimizer_exclusion_reason'] is None
+
+    conn = create_database(':memory:')
+    set_db_for_tests(conn)
+    try:
+        upsert_company(CompanyRecord(symbol='STALE.N0000', name='Stale Co', sector='Banks'))
+        upsert_company(CompanyRecord(symbol='FRESH.N0000', name='Fresh Co', sector='Banks'))
+        upsert_prices_bulk([PriceBar(symbol='STALE.N0000', date='2026-12-20', close=100.0, volume=5000, turnover=500000)])
+        upsert_prices_bulk([PriceBar(symbol='FRESH.N0000', date='2026-12-20', close=100.0, volume=5000, turnover=500000)])
+        pillars = {
+            'valuation': PillarScore(key='valuation', label='Valuation', score=75.0, weight=30, effective_weight=30),
+            'quality': PillarScore(key='quality', label='Quality', score=75.0, weight=30, effective_weight=30),
+            'growth': PillarScore(key='growth', label='Growth', score=65.0, weight=15, effective_weight=15),
+            'momentum': PillarScore(key='momentum', label='Momentum', score=60.0, weight=15, effective_weight=15),
+        }
+        upsert_score(ScoreRecord(
+            symbol='STALE.N0000', composite=72.0, base_composite=72.0, rating='Strong Buy', base_rating='Strong Buy',
+            confidence='High', pillars=pillars, drivers=ScoreDriversPayload(rating_eligible=True, safety_grade='Safe', metrics=ScoreDriversMetrics(pe=5.0, pb=0.8, roe=18.0)),
+            flags=[], computed_at='2026-12-20T00:00:00Z', data_source='db', market_stage='Stage 4 (Downtrend)',
+            macro_regime_version=None,
+        ))
+        upsert_score(ScoreRecord(
+            symbol='FRESH.N0000', composite=71.0, base_composite=73.5, rating='Buy', base_rating='Strong Buy',
+            confidence='High', pillars=pillars, drivers=ScoreDriversPayload(rating_eligible=True, safety_grade='Safe', metrics=ScoreDriversMetrics(pe=5.0, pb=0.8, roe=18.0)),
+            flags=[], computed_at='2026-12-25T00:00:00Z', data_source='db', market_stage='Stage 2 (Uptrend)',
+            macro_regime_version='top10_v2_calibrated', macro_impact_score=-41.5, macro_stance='Strong Headwind',
+            macro_drivers='CBSL Rates (-0.8)', macro_adjustment_pts=-2.5, macro_price_bear=80.0, macro_price_base=98.0,
+            macro_price_bull=120.0, macro_risk_level='High', macro_risk_reward_ratio=0.72,
+        ))
+        client = TestClient(create_app())
+        sc_res = client.get('/api/screener').json()
+        assert sc_res['macro_context']['stale_macro_rows_count'] == 1
+        assert 'active_event_overlays' in sc_res['macro_context']
+        by_sym = {r['symbol']: r for r in sc_res['items']}
+        assert by_sym['STALE.N0000']['macro_regime_version'] is None
+        assert by_sym['STALE.N0000']['macro_regime_stale'] is True
+        assert by_sym['STALE.N0000']['optimizer_eligible'] is False
+        assert by_sym['FRESH.N0000']['macro_regime_stale'] is False
+        assert by_sym['FRESH.N0000']['optimizer_eligible'] is True
+
+        # GET /api/signals/{symbol} must preserve persisted v2 macro fields instead of overwriting with legacy 6-factor
+        sig_res = client.get('/api/signals/FRESH.N0000').json()
+        assert sig_res['score']['macro_impact_score'] == -41.5
+        assert sig_res['macro_impact']['macro_impact_score'] == -41.5
+        assert sig_res['macro_impact']['macro_price_base'] == 98.0
+        assert sig_res['macro_impact']['macro_risk_level'] == 'High'
+    finally:
+        set_db_for_tests(None)
+        conn.close()
+
+
+
 

@@ -654,6 +654,78 @@ def _adaptive_holdings_count(budget_lkr: float, profile_default: int) -> int:
     return max(7, min(10, profile_default))
 
 
+SEVERITY_EXCLUDED_RATINGS = {'Sell', 'Strong Sell', 'Insufficient data'}
+
+
+def evaluate_optimizer_eligibility(
+    score_row: Any,
+    *,
+    exclude_illiquid: bool = True,
+    min_confidence: str = 'Medium',
+) -> Dict[str, Any]:
+    """Shared Institutional Trap Shield diagnostics matching _select_diversified_candidates()."""
+    if score_row is None:
+        return {'optimizer_eligible': False, 'optimizer_exclusion_reason': 'No score'}
+
+    if isinstance(score_row, dict):
+        rating = str(score_row.get('rating') or 'Insufficient data')
+        confidence = str(score_row.get('confidence') or 'Low')
+        safety_tier = str(score_row.get('safety_tier') or score_row.get('safety_grade') or 'Moderate')
+        market_stage = str(score_row.get('market_stage') or '')
+        flags = list(score_row.get('flags') or [])
+        red_flags = list(score_row.get('red_flags') or [])
+        drv = score_row.get('drivers') if isinstance(score_row.get('drivers'), dict) else {}
+        beneish_flag = bool(score_row.get('beneish_flag') or drv.get('beneish_flag'))
+        value_trap_flag = bool(score_row.get('value_trap_flag') or drv.get('value_trap_flag'))
+        zv60 = score_row.get('zero_vol_ratio_60d') if score_row.get('zero_vol_ratio_60d') is not None else drv.get('zero_vol_ratio_60d')
+        mdd252 = score_row.get('max_drawdown_252d') if score_row.get('max_drawdown_252d') is not None else drv.get('max_drawdown_252d')
+        liq_pen = float(score_row.get('liquidity_penalty') if score_row.get('liquidity_penalty') is not None else (drv.get('liquidity_penalty') or 0.0))
+        rating_note = str(score_row.get('rating_note') or '')
+    else:
+        drv_obj = getattr(score_row, 'drivers', None)
+        rating = str(getattr(score_row, 'rating', 'Insufficient data') or 'Insufficient data')
+        confidence = str(getattr(score_row, 'confidence', 'Low') or 'Low')
+        safety_tier = str(getattr(score_row, 'safety_tier', None) or getattr(drv_obj, 'safety_grade', None) or 'Moderate')
+        market_stage = str(getattr(score_row, 'market_stage', '') or '')
+        flags = list(getattr(score_row, 'flags', None) or [])
+        red_flags = list(getattr(drv_obj, 'red_flags', None) or [])
+        beneish_flag = bool(getattr(drv_obj, 'beneish_flag', False))
+        value_trap_flag = bool(getattr(drv_obj, 'value_trap_flag', False))
+        zv60 = getattr(drv_obj, 'zero_vol_ratio_60d', None)
+        mdd252 = getattr(drv_obj, 'max_drawdown_252d', None)
+        liq_pen = float(getattr(drv_obj, 'liquidity_penalty', 0.0) or 0.0)
+        rating_note = str(getattr(score_row, 'rating_note', '') or '')
+
+    reasons: List[str] = []
+    if rating in SEVERITY_EXCLUDED_RATINGS:
+        reasons.append(f'Rating: {rating}')
+    if safety_tier in ('Caution', 'High Risk'):
+        reasons.append(f'Safety: {safety_tier}')
+    if exclude_illiquid and (('Illiquid' in flags) or liq_pen >= 12.0):
+        reasons.append('Illiquid')
+    if zv60 is not None and float(zv60) > 0.35:
+        reasons.append('Low trading days (>35% zero-vol)')
+    if mdd252 is not None and float(mdd252) >= 75.0:
+        reasons.append(f'Extreme drawdown ({float(mdd252):.0f}%)')
+    if beneish_flag:
+        reasons.append('Beneish risk')
+    if value_trap_flag:
+        reasons.append('Value trap')
+    if 'Severely stale filing (>18m)' in flags or 'severely stale filing' in rating_note.lower():
+        reasons.append('Stale filing (>18m)')
+    if any(f in SEVERE_TRAP_FLAGS for f in flags) or any(f in SEVERE_TRAP_FLAGS for f in red_flags):
+        reasons.append('Severe distress/audit flag')
+    if market_stage.startswith('Stage 3') or market_stage.startswith('Stage 4'):
+        reasons.append(market_stage)
+    if CONFIDENCE_RANK.get(confidence, 1) < CONFIDENCE_RANK.get(min_confidence, 2):
+        reasons.append(f'Low confidence ({confidence})')
+
+    return {
+        'optimizer_eligible': len(reasons) == 0,
+        'optimizer_exclusion_reason': '; '.join(reasons) if reasons else None,
+    }
+
+
 def _select_diversified_candidates(
     universe: Dict[str, _CandidateStock],
     profile: RiskProfile,

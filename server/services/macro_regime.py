@@ -350,6 +350,98 @@ def compute_active_event_delta(
     return round(clamp(total, -10.0, 10.0), 2)
 
 
+DEFAULT_SECTOR_TOP10_BETAS: Dict[str, float] = {
+    'rates_curve': 0.45,
+    'inflation': 0.40,
+    'fx_usd_lkr': 0.25,
+    'reserves_cover': 0.30,
+    'fiscal_tax': 0.40,
+    'imf_debt': 0.40,
+    'gdp_credit': 0.45,
+    'remittances_tourism': 0.30,
+    'commodities_freight': 0.25,
+    'political_regulatory': 0.45,
+}
+
+SECTOR_TOP10_BETAS: Dict[str, Dict[str, float]] = {
+    'Banks': {
+        'rates_curve': 0.65, 'inflation': 0.20, 'fx_usd_lkr': 0.25, 'reserves_cover': 0.35,
+        'fiscal_tax': 0.70, 'imf_debt': 0.75, 'gdp_credit': 0.70, 'remittances_tourism': 0.25,
+        'commodities_freight': 0.10, 'political_regulatory': 0.55,
+    },
+    'Diversified Financials': {
+        'rates_curve': 0.75, 'inflation': 0.30, 'fx_usd_lkr': 0.25, 'reserves_cover': 0.30,
+        'fiscal_tax': 0.65, 'imf_debt': 0.60, 'gdp_credit': 0.70, 'remittances_tourism': 0.20,
+        'commodities_freight': 0.10, 'political_regulatory': 0.50,
+    },
+    'Insurance': {
+        'rates_curve': 0.20, 'inflation': 0.30, 'fx_usd_lkr': 0.25, 'reserves_cover': 0.25,
+        'fiscal_tax': 0.50, 'imf_debt': 0.55, 'gdp_credit': 0.40, 'remittances_tourism': 0.20,
+        'commodities_freight': 0.10, 'political_regulatory': 0.45,
+    },
+    'Food, Beverage & Tobacco': {
+        'rates_curve': 0.25, 'inflation': 0.65, 'fx_usd_lkr': 0.20, 'reserves_cover': 0.20,
+        'fiscal_tax': 0.25, 'imf_debt': 0.20, 'gdp_credit': 0.40, 'remittances_tourism': 0.45,
+        'commodities_freight': 0.40, 'political_regulatory': 0.30,
+    },
+    'Materials': {
+        'rates_curve': 0.40, 'inflation': 0.25, 'fx_usd_lkr': -0.30, 'reserves_cover': 0.20,
+        'fiscal_tax': 0.30, 'imf_debt': 0.25, 'gdp_credit': 0.45, 'remittances_tourism': 0.25,
+        'commodities_freight': 0.50, 'political_regulatory': 0.40,
+    },
+    'Capital Goods': {
+        'rates_curve': 0.60, 'inflation': 0.35, 'fx_usd_lkr': 0.25, 'reserves_cover': 0.30,
+        'fiscal_tax': 0.50, 'imf_debt': 0.45, 'gdp_credit': 0.60, 'remittances_tourism': 0.30,
+        'commodities_freight': 0.30, 'political_regulatory': 0.65,
+    },
+    'Consumer Services': {
+        'rates_curve': 0.35, 'inflation': 0.20, 'fx_usd_lkr': -0.45, 'reserves_cover': 0.15,
+        'fiscal_tax': 0.35, 'imf_debt': 0.30, 'gdp_credit': 0.35, 'remittances_tourism': 0.90,
+        'commodities_freight': 0.25, 'political_regulatory': 0.65,
+    },
+    'Retailing': {
+        'rates_curve': 0.45, 'inflation': 0.80, 'fx_usd_lkr': 0.55, 'reserves_cover': 0.50,
+        'fiscal_tax': 0.30, 'imf_debt': 0.25, 'gdp_credit': 0.45, 'remittances_tourism': 0.30,
+        'commodities_freight': 0.40, 'political_regulatory': 0.40,
+    },
+    'Telecommunication Services': {
+        'rates_curve': 0.40, 'inflation': 0.45, 'fx_usd_lkr': 0.35, 'reserves_cover': 0.25,
+        'fiscal_tax': 0.40, 'imf_debt': 0.35, 'gdp_credit': 0.40, 'remittances_tourism': 0.25,
+        'commodities_freight': 0.15, 'political_regulatory': 0.40,
+    },
+    'Utilities': {
+        'rates_curve': 0.45, 'inflation': 0.20, 'fx_usd_lkr': 0.30, 'reserves_cover': 0.25,
+        'fiscal_tax': 0.55, 'imf_debt': 0.50, 'gdp_credit': 0.25, 'remittances_tourism': 0.15,
+        'commodities_freight': 0.35, 'political_regulatory': 0.60,
+    },
+    'Energy': {
+        'rates_curve': 0.30, 'inflation': 0.25, 'fx_usd_lkr': 0.45, 'reserves_cover': 0.45,
+        'fiscal_tax': 0.45, 'imf_debt': 0.40, 'gdp_credit': 0.30, 'remittances_tourism': 0.20,
+        'commodities_freight': 0.55, 'political_regulatory': 0.50,
+    },
+    'Health Care Equipment & Services': {
+        'rates_curve': 0.25, 'inflation': 0.45, 'fx_usd_lkr': 0.40, 'reserves_cover': 0.35,
+        'fiscal_tax': 0.25, 'imf_debt': 0.20, 'gdp_credit': 0.30, 'remittances_tourism': 0.20,
+        'commodities_freight': 0.20, 'political_regulatory': 0.30,
+    },
+    'Real Estate': {
+        'rates_curve': 0.75, 'inflation': 0.30, 'fx_usd_lkr': 0.20, 'reserves_cover': 0.25,
+        'fiscal_tax': 0.45, 'imf_debt': 0.40, 'gdp_credit': 0.60, 'remittances_tourism': 0.35,
+        'commodities_freight': 0.20, 'political_regulatory': 0.65,
+    },
+    'Transportation': {
+        'rates_curve': 0.30, 'inflation': 0.25, 'fx_usd_lkr': -0.35, 'reserves_cover': 0.20,
+        'fiscal_tax': 0.35, 'imf_debt': 0.25, 'gdp_credit': 0.40, 'remittances_tourism': 0.75,
+        'commodities_freight': 0.50, 'political_regulatory': 0.40,
+    },
+    'Automobiles & Components': {
+        'rates_curve': 0.55, 'inflation': 0.65, 'fx_usd_lkr': 0.65, 'reserves_cover': 0.65,
+        'fiscal_tax': 0.45, 'imf_debt': 0.35, 'gdp_credit': 0.50, 'remittances_tourism': 0.25,
+        'commodities_freight': 0.40, 'political_regulatory': 0.40,
+    },
+}
+
+
 def compute_stock_macro_overlay(
     *,
     sector: Optional[str],
@@ -363,39 +455,85 @@ def compute_stock_macro_overlay(
     event_overlays: Optional[List[Dict[str, Any]]] = None,
 ) -> Tuple[float, str, float, str]:
     canon_sec = normalize_sector(sector)
-    betas = dict(SECTOR_MACRO_BETAS.get(canon_sec, DEFAULT_SECTOR_MACRO_BETAS))
-    factors = macro_snap.get('factors') or []
-    factor_map = {str(f['key']): f for f in factors if isinstance(f, dict) and 'key' in f}
-
     high_leverage = (debt_to_equity is not None and debt_to_equity >= 1.2) or (
         interest_coverage is not None and interest_coverage < 2.5
     )
-    if high_leverage:
-        betas['interest_rates_cbsl'] = betas.get('interest_rates_cbsl', 0.45) * 1.35
-        betas['political_stability'] = betas.get('political_stability', 0.50) * 1.20
+
+    t10 = macro_snap.get('top10_macro')
+    t10_cats = (
+        t10.get('categories')
+        if isinstance(t10, dict) and isinstance(t10.get('categories'), list)
+        else None
+    )
+    use_top10 = (
+        macro_snap.get('source') != 'manual_override'
+        and t10_cats is not None
+        and any(
+            isinstance(c, dict) and c.get('status') != 'missing' and c.get('score') is not None
+            for c in t10_cats
+        )
+    )
 
     contributions: List[Tuple[float, str, float]] = []
     weighted_impact = 0.0
     weight_norm = 0.0
 
-    for k, beta in betas.items():
-        f_obj = factor_map.get(k)
-        if not f_obj:
-            continue
-        f_score = clamp(float(f_obj.get('score') or 0.0), -1.0, 1.0)
-        f_conf = clamp(float(f_obj.get('confidence') or 0.75), 0.1, 1.0)
-        eff_beta = beta
-        if is_net_cash and f_score < 0.0 and k in ('interest_rates_cbsl', 'political_stability') and eff_beta > 0:
-            eff_beta *= 0.65
-        if (mos_pct >= 20.0 or roe_pct >= 18.0) and f_score < 0.0 and k in ('inflation_purchasing_power', 'fiscal_imf_tax_policy') and eff_beta > 0:
-            eff_beta *= 0.75
-        contrib = eff_beta * f_score * f_conf
-        weighted_impact += contrib
-        weight_norm += abs(eff_beta) * f_conf
-        short_lbl = str(f_obj.get('short_label') or k)
-        contributions.append((abs(contrib), short_lbl, contrib))
+    if use_top10 and t10_cats is not None:
+        betas_10 = dict(SECTOR_TOP10_BETAS.get(canon_sec, DEFAULT_SECTOR_TOP10_BETAS))
+        if high_leverage:
+            # Bounded <= 1.25x / 1.15x to avoid double-counting against the Quality pillar
+            betas_10['rates_curve'] = betas_10.get('rates_curve', 0.45) * 1.25
+            betas_10['political_regulatory'] = betas_10.get('political_regulatory', 0.45) * 1.15
+        for cat in t10_cats:
+            if not isinstance(cat, dict):
+                continue
+            if cat.get('status') == 'missing' or cat.get('score') is None:
+                continue
+            ck = str(cat.get('key') or '')
+            if ck not in betas_10:
+                continue
+            c_score = clamp(float(cat['score']), -1.0, 1.0)
+            c_conf = clamp(float(cat.get('confidence') if cat.get('confidence') is not None else 0.75), 0.1, 1.0)
+            c_w = clamp(float(cat.get('weight') if cat.get('weight') is not None else 0.10), 0.01, 0.50)
+            c_fresh = clamp(float(cat.get('freshness_mult') if cat.get('freshness_mult') is not None else 1.0), 0.20, 1.0)
+            eff_beta = betas_10[ck]
+            if is_net_cash and c_score < 0.0 and ck in ('rates_curve', 'political_regulatory') and eff_beta > 0:
+                eff_beta *= 0.65
+            if (mos_pct >= 20.0 or roe_pct >= 18.0) and c_score < 0.0 and ck in ('inflation', 'fiscal_tax') and eff_beta > 0:
+                eff_beta *= 0.80
+            eff_w = abs(eff_beta) * c_w * c_fresh * c_conf
+            contrib = eff_beta * c_score * c_w * c_fresh * c_conf
+            weighted_impact += contrib
+            weight_norm += eff_w
+            short_lbl = str(cat.get('label') or ck.replace('_', ' ').title())
+            contributions.append((abs(contrib), short_lbl, contrib * 10.0))
+        raw_ratio = (weighted_impact / max(1e-6, weight_norm)) if weight_norm > 0 else 0.0
+    else:
+        # Legacy 6-factor fallback ONLY when top10_macro is absent or manual_override is active
+        betas = dict(SECTOR_MACRO_BETAS.get(canon_sec, DEFAULT_SECTOR_MACRO_BETAS))
+        factors = macro_snap.get('factors') or []
+        factor_map = {str(f['key']): f for f in factors if isinstance(f, dict) and 'key' in f}
+        if high_leverage:
+            betas['interest_rates_cbsl'] = betas.get('interest_rates_cbsl', 0.45) * 1.25
+            betas['political_stability'] = betas.get('political_stability', 0.50) * 1.15
 
-    raw_ratio = (weighted_impact / max(1.0, weight_norm)) if weight_norm > 0 else 0.0
+        for k, beta in betas.items():
+            f_obj = factor_map.get(k)
+            if not f_obj:
+                continue
+            f_score = clamp(float(f_obj.get('score') or 0.0), -1.0, 1.0)
+            f_conf = clamp(float(f_obj.get('confidence') or 0.75), 0.1, 1.0)
+            eff_beta = beta
+            if is_net_cash and f_score < 0.0 and k in ('interest_rates_cbsl', 'political_stability') and eff_beta > 0:
+                eff_beta *= 0.65
+            if (mos_pct >= 20.0 or roe_pct >= 18.0) and f_score < 0.0 and k in ('inflation_purchasing_power', 'fiscal_imf_tax_policy') and eff_beta > 0:
+                eff_beta *= 0.80
+            contrib = eff_beta * f_score * f_conf
+            weighted_impact += contrib
+            weight_norm += abs(eff_beta) * f_conf
+            short_lbl = str(f_obj.get('short_label') or k)
+            contributions.append((abs(contrib), short_lbl, contrib))
+        raw_ratio = (weighted_impact / max(1.0, weight_norm)) if weight_norm > 0 else 0.0
     raw_tilts = macro_snap.get('sector_tilts') or {}
     sector_tilts: Dict[str, float] = {}
     for sk, sv in raw_tilts.items():
@@ -687,7 +825,7 @@ def compute_stock_macro_price_band(
 
     if eff_impact < 0.0 or sov_int > 0.0:
         stress = abs(min(0.0, eff_impact)) / 100.0
-        extra_amp = (0.10 if high_lev else 0.0) + (0.06 if is_fin_high_beta else 0.0)
+        extra_amp = (0.08 if high_lev else 0.0) + (0.05 if is_fin_high_beta else 0.0)
         downside_mult = clamp(1.0 + stress * (0.45 + extra_amp) + sov_int * 0.18, 1.0, 1.45)
         upside_mult = clamp(1.0 + stress * 0.06, 0.95, 1.10)
     else:

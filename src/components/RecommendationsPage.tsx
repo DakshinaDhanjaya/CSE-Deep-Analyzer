@@ -57,7 +57,9 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
       shrinkage_alpha?: number;
       mode?: string;
     };
+    stale_macro_rows_count?: number;
   } | null>(null);
+  const [applySlMacro, setApplySlMacro] = useState(true);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [syncingTv, setSyncingTv] = useState(false);
@@ -652,6 +654,17 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
               />
               Hide Low Confidence
             </label>
+            <label
+              className="inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+              title="Toggle between final macro-adjusted (Composite / Rating) and pre-macro (Base Composite / Base Rating)"
+            >
+              <input
+                type="checkbox"
+                checked={applySlMacro}
+                onChange={(e) => setApplySlMacro(e.target.checked)}
+              />
+              Apply SL Macro
+            </label>
           </div>
 
           <div className="flex flex-wrap items-center gap-4">
@@ -737,7 +750,37 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
       </div>
 
       {(() => {
-        const displayedItems = items.filter((r) => {
+        const ratingRankMap: Record<string, number> = {
+          'Strong Buy': 5,
+          Buy: 4,
+          Hold: 3,
+          Sell: 2,
+          'Strong Sell': 1,
+          'Insufficient data': 0,
+        };
+        const effectiveItems = applySlMacro
+          ? items
+          : items
+              .map((r) => ({
+                ...r,
+                composite: r.base_composite ?? r.composite,
+                rating: (r.base_rating as ScreenerRow['rating']) || r.rating,
+              }))
+              .sort((a, b) => {
+                const dir = sortDir === 'asc' ? 1 : -1;
+                if (sortBy === 'actionable') {
+                  const rDiff = (ratingRankMap[a.rating] ?? 0) - (ratingRankMap[b.rating] ?? 0);
+                  if (rDiff !== 0) return rDiff * dir;
+                  const iDiff = (a.investor_conviction_score ?? -1) - (b.investor_conviction_score ?? -1);
+                  if (iDiff !== 0) return iDiff * dir;
+                  return ((a.composite ?? -1) - (b.composite ?? -1)) * dir;
+                }
+                if (sortBy === 'composite') {
+                  return ((a.composite ?? -1) - (b.composite ?? -1)) * dir;
+                }
+                return 0;
+              });
+        const displayedItems = effectiveItems.filter((r) => {
           if (safetyFilter === 'Safe' && r.safety_grade !== 'Safe') return false;
           if (
             safetyFilter === 'SafeModerate' &&
@@ -919,6 +962,22 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
         const tailwindCount = displayedItems.filter((r) => r.macro_stance?.includes('Tailwind')).length;
         return (
       <>
+      {(macroContext?.stale_macro_rows_count ?? 0) > 0 && (
+        <div
+          className={`px-3.5 py-2 border rounded-xl flex flex-wrap items-center gap-2 text-[11px] font-mono ${
+            isDark
+              ? 'bg-amber-950/35 border-amber-700/50 text-amber-200'
+              : 'bg-amber-50 border-amber-300 text-amber-900'
+          }`}
+        >
+          <AlertTriangle size={13} className="shrink-0" />
+          <span>
+            <strong>{macroContext?.stale_macro_rows_count}</strong> stocks computed under an older macro engine — run{' '}
+            <strong>Recompute</strong> in System tab to populate Top-10 v2 price bands.
+          </span>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <KpiCard label="Total Screened" value={displayedItems.length} subtext={`of ${items.length} listed equities`} />
         <KpiCard label="Strong Buy / Buy" value={buyCount} tone="emerald" subtext="Fundamental buy-rated" />
@@ -1714,6 +1773,23 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                           {r.sector_benchmark_note && (
                             <div className={`text-[11px] ${t.muted}`}>{r.sector_benchmark_note}</div>
                           )}
+                          {(note || (r.optimizer_eligible === false && (r.rating === 'Strong Buy' || r.rating === 'Buy'))) && (
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                              {note && (
+                                <StatusBadge variant="amber">
+                                  <AlertTriangle size={10} /> {note}
+                                </StatusBadge>
+                              )}
+                              {r.optimizer_eligible === false && (r.rating === 'Strong Buy' || r.rating === 'Buy') && (
+                                <StatusBadge
+                                  variant="slate"
+                                  title="Excluded by Portfolio Optimizer Institutional Trap Shield"
+                                >
+                                  Optimizer Excluded: {r.optimizer_exclusion_reason || 'Trap/Risk Shield'}
+                                </StatusBadge>
+                              )}
+                            </div>
+                          )}
                           {(r.cross_check_warning || r.stale_filing_warning) && (
                             <div className="flex flex-wrap gap-2 text-[10px]">
                               {r.cross_check_warning && (
@@ -1842,7 +1918,8 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                           <div className={`mt-2 pt-2 border-t ${isDark ? 'border-white/10' : 'border-slate-200'} flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums`}>
                             <div className="flex flex-wrap items-center gap-2">
                               <span className={`font-bold uppercase tracking-wider ${t.muted}`}>
-                                Macro Price Band (1Y)
+                                1Y Macro-Conditioned Range{' '}
+                                <span className="font-normal normal-case opacity-75">(≠ Intrinsic FV)</span>
                               </span>
                               <span className={isDark ? 'text-rose-400 font-semibold' : 'text-rose-700 font-semibold'}>
                                 Bear {r.macro_price_bear != null ? `Rs. ${r.macro_price_bear.toFixed(2)}` : '-'}
@@ -1879,6 +1956,11 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                                     ? ` (${r.macro_adjustment_pts >= 0 ? '+' : ''}${r.macro_adjustment_pts.toFixed(1)})`
                                     : ''}
                                 </span>
+                              )}
+                              {r.base_rating && r.base_rating !== r.rating && (
+                                <StatusBadge variant="amber">
+                                  {r.base_rating} → {r.rating}
+                                </StatusBadge>
                               )}
                               {r.macro_risk_level && (
                                 <StatusBadge

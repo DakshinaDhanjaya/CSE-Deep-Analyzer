@@ -89,6 +89,7 @@ TABLE_CONFLICT_KEYS: Dict[str, str] = {
     'sector_benchmarks': 'sector',
     'macro_official_indicators': 'indicator_key',
     'macro_regime_snapshots': 'id',
+    'macro_event_overlays': 'id',
     'calibration': 'id',
     'prices_daily': 'symbol,date',
     'price_monthly': 'symbol,month',
@@ -115,6 +116,7 @@ FULL_SYNC_ORDER: Tuple[str, ...] = (
     'sector_benchmarks',
     'macro_official_indicators',
     'macro_regime_snapshots',
+    'macro_event_overlays',
     'calibration',
     'prices_daily',
     'price_monthly',
@@ -315,6 +317,21 @@ def extract_macro_regime_snapshots(db: sqlite3.Connection) -> List[Dict[str, Any
     return [sanitize_row(r) for r in rows]
 
 
+def extract_macro_event_overlays(db: sqlite3.Connection) -> List[Dict[str, Any]]:
+    exists = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='macro_event_overlays'"
+    ).fetchone()
+    if not exists:
+        return []
+    rows = _rows_from_query(db, 'SELECT * FROM macro_event_overlays ORDER BY id')
+    for r in rows:
+        r['sectors_json'] = parse_json_safe(r.get('sectors_json'), default=[])
+        r['symbols_json'] = parse_json_safe(r.get('symbols_json'), default=[])
+        if 'verified' in r:
+            r['verified'] = _to_bool(r.get('verified'))
+    return [sanitize_row(r) for r in rows]
+
+
 def extract_calibration(db: sqlite3.Connection) -> List[Dict[str, Any]]:
     rows = _rows_from_query(db, 'SELECT * FROM calibration ORDER BY id')
     for r in rows:
@@ -510,6 +527,7 @@ def build_payload(
         'sector_benchmarks': lambda: extract_sector_benchmarks(db),
         'macro_official_indicators': lambda: extract_macro_official_indicators(db),
         'macro_regime_snapshots': lambda: extract_macro_regime_snapshots(db),
+        'macro_event_overlays': lambda: extract_macro_event_overlays(db),
         'calibration': lambda: extract_calibration(db),
         'prices_daily': lambda: daily_rows,
         'price_monthly': lambda: compute_price_monthly(daily_rows),
@@ -576,7 +594,13 @@ def _upsert_table(
                     last_err = RuntimeError(f'HTTP {resp.status_code} on {table}: {resp.text[:200]}')
                     time.sleep(min(8.0, 0.8 * (2 ** attempt)))
                     continue
+                if resp.status_code == 404 and table == 'macro_event_overlays':
+                    print(f'  SKIPPED {table}: remote Supabase table not yet created (404)')
+                    return
                 if resp.status_code >= 400:
+                    if table == 'macro_event_overlays' and 'PGRST205' in resp.text:
+                        print(f'  SKIPPED {table}: remote Supabase table not yet created (PGRST205)')
+                        return
                     raise RuntimeError(f'HTTP {resp.status_code} on {table}: {resp.text[:300]}')
                 last_err = None
                 break
