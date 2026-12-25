@@ -116,8 +116,31 @@ export default function ReportDownloaderPage() {
 
   useEffect(() => {
     if (!localExtStatus || !localExtStatus.running) return;
-    const id = window.setInterval(fetchLocalExtStatus, 800);
-    return () => window.clearInterval(id);
+    let cancelled = false;
+    let timerId: number | null = null;
+    const ac = new AbortController();
+    const tick = async () => {
+      if (cancelled) return;
+      try {
+        const r = await fetch('/api/downloader/extract-local/status', { signal: ac.signal });
+        if (!cancelled && r.ok) {
+          const d = await r.json();
+          setLocalExtStatus(d);
+          if (!d.running) return;
+        }
+      } catch {
+        if (cancelled) return;
+      }
+      if (!cancelled) {
+        timerId = window.setTimeout(tick, 1500);
+      }
+    };
+    timerId = window.setTimeout(tick, 1500);
+    return () => {
+      cancelled = true;
+      ac.abort();
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
   }, [localExtStatus?.running]);
 
   const handleStartLocalExtract = async () => {
@@ -1725,7 +1748,7 @@ export default function ReportDownloaderPage() {
           </div>
 
           <div id="dl-section-logs" className="bg-slate-950 text-slate-100 border border-slate-800 rounded-lg p-2.5 text-[10px] font-mono max-h-36 overflow-y-auto space-y-0.5 scroll-mt-4">
-            {job.logs.map((line, i) => (
+            {job.logs.slice(-250).map((line, i) => (
               <div key={i}>{line}</div>
             ))}
           </div>

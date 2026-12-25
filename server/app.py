@@ -32,6 +32,8 @@ async def _lifespan(_app: FastAPI):
         yield
     finally:
         stop_all_jobs(timeout_sec=5.0)
+        from .services.worker_pool import shutdown_pdf_worker_pool
+        shutdown_pdf_worker_pool()
         from .services.cse_client import close_shared_client
         await close_shared_client()
         close_db()

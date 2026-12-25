@@ -138,9 +138,39 @@ def _push_event(ev: Dict[str, Any]) -> None:
         _tier3_status['recent_events'] = events[:30]
 
 
+_providers_cache: Dict[str, Any] = {
+    'gemini_configured': 0,
+    'groq_configured': 0,
+    'openrouter_configured': 0,
+    'has_any': False,
+}
+_providers_cache_ts: float = 0.0
+_PROVIDERS_CACHE_TTL_SEC = 15.0
+
+
+def _get_cached_providers() -> Dict[str, Any]:
+    """Keep /status zero-DB during high-frequency polling by caching key counts for 15s."""
+    global _providers_cache, _providers_cache_ts
+    now_m = time.monotonic()
+    if now_m - _providers_cache_ts < _PROVIDERS_CACHE_TTL_SEC and _providers_cache_ts > 0:
+        return dict(_providers_cache)
+    try:
+        keys = list_api_keys_masked()
+        ready_keys = [k for k in keys if k['enabled'] and k['last_status'] != 'invalid_key']
+        _providers_cache = {
+            'gemini_configured': sum(1 for k in ready_keys if k['provider'] == 'gemini'),
+            'groq_configured': sum(1 for k in ready_keys if k['provider'] == 'groq'),
+            'openrouter_configured': sum(1 for k in ready_keys if k['provider'] == 'openrouter'),
+            'has_any': len(ready_keys) > 0,
+        }
+        _providers_cache_ts = now_m
+    except Exception:
+        pass
+    return dict(_providers_cache)
+
+
 def get_tier3_backfill_status() -> Dict[str, Any]:
-    keys = list_api_keys_masked()
-    ready_keys = [k for k in keys if k['enabled'] and k['last_status'] != 'invalid_key']
+    provs = _get_cached_providers()
     with _tier3_lock:
         telemetry = _compute_telemetry_locked()
         return {
@@ -148,12 +178,7 @@ def get_tier3_backfill_status() -> Dict[str, Any]:
             **telemetry,
             'rejection_reasons': dict(_tier3_status['rejection_reasons']),
             'recent_events': list(_tier3_status['recent_events']),
-            'providers': {
-                'gemini_configured': sum(1 for k in ready_keys if k['provider'] == 'gemini'),
-                'groq_configured': sum(1 for k in ready_keys if k['provider'] == 'groq'),
-                'openrouter_configured': sum(1 for k in ready_keys if k['provider'] == 'openrouter'),
-                'has_any': len(ready_keys) > 0,
-            },
+            'providers': provs,
         }
 
 

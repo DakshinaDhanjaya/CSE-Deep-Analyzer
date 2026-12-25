@@ -31,11 +31,42 @@ _migrated_paths: Set[str] = set()
 
 def _configure_connection(conn: sqlite3.Connection, init_wal: bool = False) -> None:
     conn.row_factory = sqlite3.Row
-    conn.execute('PRAGMA busy_timeout = 30000;')
+    conn.execute('PRAGMA busy_timeout = 15000;')
     if init_wal:
         conn.execute('PRAGMA journal_mode = WAL;')
     conn.execute('PRAGMA foreign_keys = ON;')
     conn.execute('PRAGMA synchronous = NORMAL;')
+    conn.execute('PRAGMA temp_store = MEMORY;')
+    conn.execute('PRAGMA cache_size = -32000;')
+
+
+def get_read_db() -> sqlite3.Connection:
+    """Return a non-blocking read-only WAL snapshot connection (NEVER starts BEGIN IMMEDIATE)."""
+    if _test_db_override is not None:
+        return _test_db_override
+    target = get_default_db_path()
+    if target == ':memory:':
+        return get_db()
+    conn: Optional[sqlite3.Connection] = getattr(_thread_local, 'read_conn', None)
+    conn_path: Optional[str] = getattr(_thread_local, 'read_db_path', None)
+    if conn is not None and conn_path == target:
+        return conn
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:
+            pass
+    # Ensure database exists & WAL initialized on primary path before opening read-only URI
+    get_db()
+    uri = f'file:{Path(target).resolve().as_posix()}?mode=ro'
+    new_conn = sqlite3.connect(uri, uri=True, check_same_thread=False, isolation_level=None, timeout=15.0)
+    new_conn.row_factory = sqlite3.Row
+    new_conn.execute('PRAGMA busy_timeout = 15000;')
+    new_conn.execute('PRAGMA temp_store = MEMORY;')
+    new_conn.execute('PRAGMA cache_size = -32000;')
+    _thread_local.read_conn = new_conn
+    _thread_local.read_db_path = target
+    return new_conn
 
 
 def create_database(db_path: Optional[str] = None) -> sqlite3.Connection:
@@ -94,6 +125,13 @@ def set_db_for_tests(db: Optional[sqlite3.Connection]) -> None:
 def close_db() -> None:
     global _test_db_override
     _test_db_override = None
+    rconn: Optional[sqlite3.Connection] = getattr(_thread_local, 'read_conn', None)
+    if rconn is not None:
+        try:
+            rconn.close()
+        finally:
+            _thread_local.read_conn = None
+            _thread_local.read_db_path = None
     conn: Optional[sqlite3.Connection] = getattr(_thread_local, 'conn', None)
     if conn is not None:
         try:
@@ -128,3 +166,6 @@ def transaction(conn: Optional[sqlite3.Connection] = None) -> Iterator[sqlite3.C
             if not in_tx and db.in_transaction:
                 db.execute('ROLLBACK')
             raise
+
+
+write_transaction = transaction

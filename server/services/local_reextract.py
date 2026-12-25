@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional
 
@@ -21,6 +22,22 @@ from ..extraction.secondary import extract_secondary_fields_deterministic
 from ..models import CompanyRecord
 from .job_runtime import JobControl, PDF_EXTRACT_SEM
 from .recompute import recompute_all_scores
+from .worker_pool import submit_pdf_task
+
+
+def _worker_extract_secondary(
+    pdf_path: str,
+    unit_multiplier: int,
+    existing: Dict[str, Any],
+    reference_shares: Optional[float],
+) -> Any:
+    """Top-level picklable pure-CPU worker (NO SQLite connections inside worker)."""
+    return extract_secondary_fields_deterministic(
+        pdf_path,
+        unit_multiplier=unit_multiplier,
+        existing_values=existing,
+        reference_shares=reference_shares,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -268,12 +285,22 @@ def run_local_reextract(
                         'lease_liabilities': item.get('lease_liabilities'),
                     }
                     with PDF_EXTRACT_SEM:
-                        found, _ = extract_secondary_fields_deterministic(
-                            pdf_path,
-                            unit_multiplier=int(item.get('units_multiplier') or 1),
-                            existing_values=existing,
-                            reference_shares=comp.quantity_issued if comp else None,
-                        )
+                        use_proc_pool = os.environ.get('CSE_DISABLE_PDF_POOL') != '1' and os.environ.get('PYTEST_CURRENT_TEST') is None
+                        if use_proc_pool:
+                            found, _ = submit_pdf_task(
+                                _worker_extract_secondary,
+                                pdf_path,
+                                int(item.get('units_multiplier') or 1),
+                                existing,
+                                comp.quantity_issued if comp else None,
+                            ).result(timeout=120)
+                        else:
+                            found, _ = extract_secondary_fields_deterministic(
+                                pdf_path,
+                                unit_multiplier=int(item.get('units_multiplier') or 1),
+                                existing_values=existing,
+                                reference_shares=comp.quantity_issued if comp else None,
+                            )
                     updates = {k: v for k, v in found.items() if existing.get(k) is None and v is not None}
                     if updates:
                         set_clause = ', '.join(f'{k} = ?' for k in updates)
@@ -295,6 +322,7 @@ def run_local_reextract(
                 finally:
                     with _state_lock:
                         _status['processed'] += 1
+                    time.sleep(0.01)
                 continue
 
             # pending_and_review / force_all: run full local deterministic pipeline (0 API)
@@ -337,6 +365,7 @@ def run_local_reextract(
             finally:
                 with _state_lock:
                     _status['processed'] += 1
+                time.sleep(0.01)
 
         if _control.is_stopped():
             _control.mark_stopped()

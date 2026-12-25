@@ -233,22 +233,35 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
 
   useEffect(() => {
     if (!unlinkedJob?.running) return;
-    const id = window.setInterval(async () => {
+    let cancelled = false;
+    let timerId: number | null = null;
+    const ac = new AbortController();
+    const tick = async () => {
+      if (cancelled) return;
       try {
-        const res = await fetch('/api/extraction/extract-unlinked/status');
-        if (res.ok) {
+        const res = await fetch('/api/extraction/extract-unlinked/status', { signal: ac.signal });
+        if (!cancelled && res.ok) {
           const d = await res.json();
           setUnlinkedJob(d);
           if (!d.running) {
             fetchAiCenterData();
             fetchVerReports();
+            return;
           }
         }
       } catch {
-        // ignore transient poll error
+        if (cancelled) return;
       }
-    }, 2000);
-    return () => window.clearInterval(id);
+      if (!cancelled) {
+        timerId = window.setTimeout(tick, 2000);
+      }
+    };
+    timerId = window.setTimeout(tick, 2000);
+    return () => {
+      cancelled = true;
+      ac.abort();
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
   }, [unlinkedJob?.running]);
 
   const handleRunTier3 = async () => {
@@ -535,13 +548,32 @@ export default function DataCoveragePage({ onOpenExplorer }: DataCoveragePagePro
 
   useEffect(() => {
     if (!isBatchActive) return;
-    const t = setInterval(() => {
-      fetchTier3Status();
-      fetchAiCenterData();
-      fetchVerReports();
-      fetchStatus();
-    }, 2500);
-    return () => clearInterval(t);
+    let cancelled = false;
+    let timerId: number | null = null;
+    let tickCount = 0;
+    const poll = async () => {
+      if (cancelled) return;
+      tickCount += 1;
+      try {
+        // Fast <2ms in-memory status poll every cycle; heavy DB refreshes throttled sequentially every 4th tick (~10s)
+        await fetchTier3Status();
+        if (!cancelled && tickCount % 4 === 0) {
+          await fetchAiCenterData();
+          if (!cancelled) await fetchVerReports();
+          if (!cancelled) await fetchStatus();
+        }
+      } catch {
+        // ignore transient poll error
+      }
+      if (!cancelled) {
+        timerId = window.setTimeout(poll, 2500);
+      }
+    };
+    timerId = window.setTimeout(poll, 2500);
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
   }, [isBatchActive]);
 
   const coverageRows: CompanyCoverageRow[] = (status?.coverage || []).filter((row) => {
