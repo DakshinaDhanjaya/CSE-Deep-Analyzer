@@ -327,16 +327,10 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
   const [macroDiagnostics, setMacroDiagnostics] = useState<MacroDiagnostics | null>(null);
   const [settingsSavedMsg, setSettingsSavedMsg] = useState<string | null>(null);
 
-  const cardCls = isDark
-    ? 'bg-slate-900/80 border border-slate-700/70 text-slate-100'
-    : 'bg-white border border-slate-200 text-slate-900';
-  const subCardCls = isDark
-    ? 'bg-slate-800/70 border border-slate-700/60 text-slate-100'
-    : 'bg-slate-50 border border-slate-200 text-slate-900';
-  const mutedCls = isDark ? 'text-slate-400' : 'text-slate-500';
-  const inputCls = isDark
-    ? 'bg-slate-950 border border-slate-700 text-slate-100 rounded px-2.5 py-1.5'
-    : 'bg-white border border-slate-300 text-slate-900 rounded px-2.5 py-1.5';
+  const cardCls = 'glass-card text-[var(--text-primary)]';
+  const subCardCls = 'glass-sub text-[var(--text-primary)]';
+  const mutedCls = 'text-[var(--text-muted)]';
+  const inputCls = 'glass-input px-2.5 py-1.5 text-[var(--text-primary)]';
 
   const macroBadgeClass = (stance?: string) => {
     if (stance?.includes('Tailwind')) {
@@ -1012,7 +1006,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
         <div className={`${cardCls} shadow-sm rounded-lg overflow-hidden`}>
           <div
             className={`px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 ${
-              isDark ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200'
+              isDark ? 'bg-[var(--bg-inset)] border-[var(--border-hairline)]' : 'bg-slate-50 border-slate-200'
             }`}
           >
             <div className="flex flex-wrap items-center gap-2.5">
@@ -1457,16 +1451,16 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
 
           {result.execution_plan && (
             <div className={`${cardCls} shadow-sm rounded-lg overflow-hidden`}>
-              <div className={`grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px ${isDark ? 'bg-slate-800' : 'bg-slate-200'}`}>
-                <div className={`p-3 ${isDark ? 'bg-slate-900' : 'bg-white'}`}>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-[var(--border-hairline)]">
+                <div className="p-3 bg-[var(--bg-card)]">
                   <div className={`text-[10px] font-bold uppercase ${mutedCls}`}>Available Cash</div>
                   <div className="text-sm font-mono font-bold mt-0.5">{fmtLkr2(result.execution_plan.planned_budget_lkr)}</div>
                 </div>
-                <div className={`p-3 ${isDark ? 'bg-slate-900' : 'bg-white'}`}>
+                <div className="p-3 bg-[var(--bg-card)]">
                   <div className={`text-[10px] font-bold uppercase ${mutedCls}`}>Shares Cost</div>
                   <div className="text-sm font-mono font-bold mt-0.5">{fmtLkr2(result.execution_plan.gross_share_cost_lkr)}</div>
                 </div>
-                <div className={`p-3 ${isDark ? 'bg-slate-900' : 'bg-white'}`}>
+                <div className="p-3 bg-[var(--bg-card)]">
                   <div className={`text-[10px] font-bold uppercase ${mutedCls}`}>
                     CSE Fees ({result.execution_plan.fee_rate_pct}%)
                   </div>
@@ -1474,17 +1468,17 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                     {fmtLkr2(result.execution_plan.estimated_fees_lkr)}
                   </div>
                 </div>
-                <div className={`p-3 ${isDark ? 'bg-slate-900' : 'bg-white'}`}>
+                <div className="p-3 bg-[var(--bg-card)]">
                   <div className={`text-[10px] font-bold uppercase ${mutedCls}`}>Total Required</div>
-                  <div className={`text-sm font-mono font-bold mt-0.5 ${'text-[var(--accent-text)]'}`}>
+                  <div className="text-sm font-mono font-bold mt-0.5 text-[var(--text-primary)]">
                     {fmtLkr2(result.execution_plan.total_cash_required_lkr)}
                   </div>
                 </div>
-                <div className={`p-3 ${isDark ? 'bg-slate-900' : 'bg-white'}`}>
+                <div className="p-3 bg-[var(--bg-card)]">
                   <div className={`text-[10px] font-bold uppercase ${mutedCls}`}>Remaining Cash</div>
                   <div className="text-sm font-mono font-bold mt-0.5">{fmtLkr2(result.execution_plan.unallocated_cash_lkr)}</div>
                 </div>
-                <div className={`p-3 ${isDark ? 'bg-slate-900' : 'bg-white'}`}>
+                <div className="p-3 bg-[var(--bg-card)]">
                   <div className={`text-[10px] font-bold uppercase ${mutedCls}`}>Deployment %</div>
                   <div className={`text-sm font-mono font-bold mt-0.5 ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
                     {result.execution_plan.deployment_efficiency_pct.toFixed(2)}%
@@ -1504,12 +1498,10 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                 key={t.id}
                 type="button"
                 onClick={() => setActiveTab(t.id as any)}
-                className={`px-4 py-2 text-xs font-bold uppercase rounded-[var(--r-btn)] border transition-colors ${
+                className={`px-4 py-2 text-xs font-bold uppercase rounded-[var(--r-control)] border transition-colors ${
                   activeTab === t.id
-                    ? 'bg-[var(--accent)] text-white border-[var(--accent)] shadow-sm'
-                    : isDark
-                      ? 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    ? 'bg-[var(--bg-inset)] text-[var(--text-primary)] border-[var(--border-strong)]'
+                    : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-hairline)] hover:bg-[var(--bg-inset)]'
                 }`}
               >
                 {t.label}
@@ -1521,7 +1513,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
             <div className={`${cardCls} shadow-sm rounded-lg overflow-hidden`}>
               <div
                 className={`px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2 ${
-                  isDark ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200'
+                  isDark ? 'bg-[var(--bg-inset)] border-[var(--border-hairline)]' : 'bg-slate-50 border-slate-200'
                 }`}
               >
                 <div>
@@ -1816,7 +1808,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                         />
                         <Legend />
                         <Area type="monotone" dataKey="p90_lkr" name="Best Case (Bull)" stroke="#10B981" fill="#10B981" fillOpacity={0.18} />
-                        <Area type="monotone" dataKey="p50_lkr" name="Expected (Base)" stroke="var(--accent)" fill="var(--accent)" fillOpacity={0.25} />
+                        <Area type="monotone" dataKey="p50_lkr" name="Expected (Base)" stroke="#94A3B8" fill="#94A3B8" fillOpacity={0.14} />
                         <Area type="monotone" dataKey="p10_lkr" name="Worst Case (Bear)" stroke="#EF4444" fill="#EF4444" fillOpacity={0.18} />
                       </AreaChart>
                     </ResponsiveContainer>
@@ -1858,7 +1850,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                 <div className={`${cardCls} shadow-sm rounded-lg overflow-hidden`}>
                   <div
                     className={`px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 text-xs font-bold uppercase ${
-                      isDark ? 'bg-slate-900 border-slate-800' : 'bg-slate-50 border-slate-200'
+                      isDark ? 'bg-[var(--bg-inset)] border-[var(--border-hairline)]' : 'bg-slate-50 border-slate-200'
                     }`}
                   >
                     <span>Per-Stock Projected Price &amp; Share Growth (P50 Horizon)</span>

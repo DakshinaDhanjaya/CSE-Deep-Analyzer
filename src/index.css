@@ -31,10 +31,12 @@
   --text-primary: #000000;
   --text-secondary: rgba(60, 60, 67, 0.65);
   --text-muted: rgba(60, 60, 67, 0.42);
-  --accent: #1E293B;
-  --accent-hover: #334155;
-  --accent-text: #0F172A;
-  --accent-soft: rgba(15, 23, 42, 0.08);
+  --accent: #2563EB;
+  --accent-hover: #0A84FF;
+  --accent-text: #1D4ED8;
+  --accent-soft: rgba(37, 99, 235, 0.10);
+  --btn-primary-bg: #2563EB;
+  --btn-primary-hover: #0A84FF;
 
   /* Local app compatibility aliases */
   --bg: var(--bg-canvas);
@@ -66,10 +68,12 @@ html.dark {
   --text-primary: #F5F5F7;
   --text-secondary: rgba(235, 235, 245, 0.62);
   --text-muted: rgba(235, 235, 245, 0.40);
-  --accent: #334155;
-  --accent-hover: #475569;
-  --accent-text: #CBD5E1;
-  --accent-soft: rgba(148, 163, 184, 0.14);
+  --accent: #2563EB;
+  --accent-hover: #0A84FF;
+  --accent-text: #60A5FA;
+  --accent-soft: rgba(37, 99, 235, 0.14);
+  --btn-primary-bg: #2563EB;
+  --btn-primary-hover: #0A84FF;
 
   --bg: var(--bg-canvas);
   --surface: var(--bg-surface);
@@ -106,10 +110,12 @@ html[data-ui-theme="classic"] {
   --text-primary: #0F172A;
   --text-secondary: #334155;
   --text-muted: #64748B;
-  --accent: #1E293B;
-  --accent-hover: #334155;
-  --accent-text: #0F172A;
-  --accent-soft: rgba(15, 23, 42, 0.08);
+  --accent: #2563EB;
+  --accent-hover: #0A84FF;
+  --accent-text: #1D4ED8;
+  --accent-soft: rgba(37, 99, 235, 0.10);
+  --btn-primary-bg: #2563EB;
+  --btn-primary-hover: #0A84FF;
 }
 
 html.dark[data-ui-theme="classic"] {
@@ -127,10 +133,12 @@ html.dark[data-ui-theme="classic"] {
   --text-primary: #F1F5F9;
   --text-secondary: #CBD5E1;
   --text-muted: #94A3B8;
-  --accent: #334155;
-  --accent-hover: #475569;
-  --accent-text: #CBD5E1;
-  --accent-soft: rgba(148, 163, 184, 0.14);
+  --accent: #2563EB;
+  --accent-hover: #0A84FF;
+  --accent-text: #60A5FA;
+  --accent-soft: rgba(37, 99, 235, 0.14);
+  --btn-primary-bg: #2563EB;
+  --btn-primary-hover: #0A84FF;
 }
 
 html {
@@ -315,15 +323,16 @@ html.dark .segmented-thumb-active {
 
 /* Unified theme-aware buttons & chips */
 .btn-primary {
-  background-color: var(--accent);
-  border: 1px solid var(--border-strong);
+  background-color: var(--btn-primary-bg);
+  border: 1px solid var(--btn-primary-bg);
   color: #FFFFFF;
   border-radius: var(--radius-control);
   corner-shape: squircle;
   transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
 }
 .btn-primary:hover {
-  background-color: var(--accent-hover);
+  background-color: var(--btn-primary-hover);
+  border-color: var(--btn-primary-hover);
 }
 
 .btn-secondary {

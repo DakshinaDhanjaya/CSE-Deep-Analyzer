@@ -27,11 +27,13 @@
   --bg-elevated: #FFFFFF;
   --border-hairline: rgba(60, 60, 67, 0.10);
   --btn-border: rgba(60, 60, 67, 0.16);
-  --accent: #1E293B;
+  --accent: #2563EB;
   --accent-unique: var(--accent);
-  --accent-hover: #334155;
-  --accent-text: #0F172A;
-  --accent-soft: rgba(15, 23, 42, 0.08);
+  --accent-hover: #0A84FF;
+  --accent-text: #1D4ED8;
+  --accent-soft: rgba(37, 99, 235, 0.10);
+  --btn-primary-bg: #2563EB;
+  --btn-primary-hover: #0A84FF;
 }
 
 html.dark {
@@ -41,11 +43,13 @@ html.dark {
   --bg-elevated: #1A1D24;
   --border-hairline: rgba(255, 255, 255, 0.08);
   --btn-border: rgba(255, 255, 255, 0.12);
-  --accent: #334155;
+  --accent: #2563EB;
   --accent-unique: var(--accent);
-  --accent-hover: #475569;
-  --accent-text: #CBD5E1;
-  --accent-soft: rgba(148, 163, 184, 0.14);
+  --accent-hover: #0A84FF;
+  --accent-text: #60A5FA;
+  --accent-soft: rgba(37, 99, 235, 0.14);
+  --btn-primary-bg: #2563EB;
+  --btn-primary-hover: #0A84FF;
 }
 
 html[data-ui-theme="classic"] {
@@ -60,11 +64,13 @@ html[data-ui-theme="classic"] {
   --bg-elevated: #FFFFFF;
   --border-hairline: #E2E8F0;
   --btn-border: #CBD5E1;
-  --accent: #1E293B;
+  --accent: #2563EB;
   --accent-unique: var(--accent);
-  --accent-hover: #334155;
-  --accent-text: #0F172A;
-  --accent-soft: rgba(15, 23, 42, 0.08);
+  --accent-hover: #0A84FF;
+  --accent-text: #1D4ED8;
+  --accent-soft: rgba(37, 99, 235, 0.10);
+  --btn-primary-bg: #2563EB;
+  --btn-primary-hover: #0A84FF;
 }
 
 html.dark[data-ui-theme="classic"] {
@@ -73,11 +79,13 @@ html.dark[data-ui-theme="classic"] {
   --bg-elevated: #1E293B;
   --border-hairline: #334155;
   --btn-border: rgba(255, 255, 255, 0.14);
-  --accent: #334155;
+  --accent: #2563EB;
   --accent-unique: var(--accent);
-  --accent-hover: #475569;
-  --accent-text: #CBD5E1;
-  --accent-soft: rgba(148, 163, 184, 0.14);
+  --accent-hover: #0A84FF;
+  --accent-text: #60A5FA;
+  --accent-soft: rgba(37, 99, 235, 0.14);
+  --btn-primary-bg: #2563EB;
+  --btn-primary-hover: #0A84FF;
 }
 
 /* Unified Button System (.ui-btn + data-variant) */
@@ -93,14 +101,14 @@ html.dark[data-ui-theme="classic"] {
 }
 
 .ui-btn[data-variant="primary"] {
-  background-color: var(--accent);
-  border-color: var(--accent);
+  background-color: var(--btn-primary-bg);
+  border-color: var(--btn-primary-bg);
   color: #FFFFFF;
   font-weight: 600;
 }
 .ui-btn[data-variant="primary"]:hover {
-  background-color: var(--accent-hover);
-  border-color: var(--accent-hover);
+  background-color: var(--btn-primary-hover);
+  border-color: var(--btn-primary-hover);
 }
 
 .ui-btn[data-variant="secondary"] {
