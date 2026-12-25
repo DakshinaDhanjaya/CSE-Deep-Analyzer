@@ -91,6 +91,76 @@ export default function ReportDownloaderPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // Standalone 0-API Local Python Re-Extraction state
+  const [localExtMode, setLocalExtMode] = useState<'pending_and_review' | 'backfill_missing_fields' | 'force_all'>('pending_and_review');
+  const [localExtSymbols, setLocalExtSymbols] = useState('');
+  const [localExtAutoRecompute, setLocalExtAutoRecompute] = useState(true);
+  const [localExtStatus, setLocalExtStatus] = useState<any>(null);
+  const [localExtPending, setLocalExtPending] = useState<'start' | 'pause' | 'resume' | 'stop' | null>(null);
+
+  const fetchLocalExtStatus = async () => {
+    try {
+      const r = await fetch('/api/downloader/extract-local/status');
+      if (r.ok) {
+        const d = await r.json();
+        setLocalExtStatus(d);
+      }
+    } catch {
+      return;
+    }
+  };
+
+  useEffect(() => {
+    fetchLocalExtStatus();
+  }, []);
+
+  useEffect(() => {
+    if (!localExtStatus || !localExtStatus.running) return;
+    const id = window.setInterval(fetchLocalExtStatus, 800);
+    return () => window.clearInterval(id);
+  }, [localExtStatus?.running]);
+
+  const handleStartLocalExtract = async () => {
+    setError(null);
+    setLocalExtPending('start');
+    try {
+      const syms = localExtSymbols
+        .split(',')
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean);
+      const res = await fetch('/api/downloader/extract-local', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: localExtMode,
+          symbols: syms.length > 0 ? syms : null,
+          auto_recompute: localExtAutoRecompute,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Failed to start local extraction');
+      setLocalExtStatus(data.status);
+      setNotice('Started 0-API local Python extraction.');
+    } catch (err: any) {
+      setError(err.message || 'Failed to start local extraction');
+    } finally {
+      setLocalExtPending(null);
+    }
+  };
+
+  const handleLocalExtControl = async (action: 'pause' | 'resume' | 'stop') => {
+    setLocalExtPending(action);
+    try {
+      const res = await fetch(`/api/downloader/extract-local/${action}`, { method: 'POST' });
+      const data = await res.json();
+      if (res.ok && data.status) setLocalExtStatus(data.status);
+    } catch {
+      return;
+    } finally {
+      setLocalExtPending(null);
+    }
+  };
+
   const refreshMeta = async () => {
     try {
       const [lRes, pRes, jRes, tRes, sRes] = await Promise.all([
@@ -558,6 +628,126 @@ export default function ReportDownloaderPage() {
           <FileCheck size={14} /> {notice}
         </div>
       )}
+
+      {/* Standalone 0-API Local Python Re-Extraction Card */}
+      <div className={`${t.card} p-4 space-y-3`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className={`text-[11px] font-bold uppercase tracking-wider ${t.textHeading} flex items-center gap-1.5`}>
+              <HardDrive size={14} className={t.isDark ? 'text-emerald-400' : 'text-emerald-600'} />
+              Local Python Extract (0 API)
+            </div>
+            <div className={`text-[10px] font-mono ${t.textMuted}`}>
+              Re-run Tier 1 PyMuPDF + Tier 2 pdfplumber + Secondary SOCE/Notes/Shares/Dividends extractor on local PDFs — zero downloads, zero AI quota.
+            </div>
+          </div>
+          {localExtStatus?.state && localExtStatus.state !== 'idle' && (
+            <StatusBadge
+              variant={
+                localExtStatus.state === 'running'
+                  ? 'blue'
+                  : localExtStatus.state === 'completed'
+                  ? 'emerald'
+                  : localExtStatus.state === 'paused' || localExtStatus.state === 'pausing'
+                  ? 'amber'
+                  : localExtStatus.state === 'failed'
+                  ? 'red'
+                  : 'slate'
+              }
+            >
+              {String(localExtStatus.state).toUpperCase()}
+            </StatusBadge>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <select
+            value={localExtMode}
+            onChange={(e) => setLocalExtMode(e.target.value as any)}
+            disabled={!!localExtStatus?.running}
+            className={`${t.input} px-2.5 py-1.5 text-[11px] font-mono`}
+          >
+            <option value="pending_and_review">Pending / Needs Review</option>
+            <option value="backfill_missing_fields">Backfill Missing Fields (Shares/Dividends)</option>
+            <option value="force_all">Force Re-Extract All Local PDFs</option>
+          </select>
+          <input
+            type="text"
+            value={localExtSymbols}
+            onChange={(e) => setLocalExtSymbols(e.target.value)}
+            disabled={!!localExtStatus?.running}
+            placeholder="Symbols (blank = all, e.g. HNB.N0000,DIPD.N0000)"
+            className={`${t.input} px-2.5 py-1.5 text-[11px] font-mono w-72`}
+          />
+          <label className={`flex items-center gap-1.5 text-[11px] font-mono ${t.textSecondary} cursor-pointer`}>
+            <input
+              type="checkbox"
+              checked={localExtAutoRecompute}
+              onChange={(e) => setLocalExtAutoRecompute(e.target.checked)}
+              disabled={!!localExtStatus?.running}
+            />
+            Auto-recompute scores after extraction
+          </label>
+          <div className="flex items-center gap-1.5 ml-auto">
+            {!localExtStatus?.running ? (
+              <button
+                onClick={handleStartLocalExtract}
+                disabled={localExtPending !== null}
+                className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-[10px] font-bold uppercase tracking-wider hover:bg-emerald-700 disabled:opacity-50 flex items-center gap-1"
+              >
+                <Play size={12} /> Run Local Extraction (0 API)
+              </button>
+            ) : (
+              <>
+                {localExtStatus.state === 'paused' ? (
+                  <button
+                    onClick={() => handleLocalExtControl('resume')}
+                    disabled={localExtPending !== null}
+                    className={`px-2.5 py-1.5 ${t.primaryBtn} text-[10px] font-bold uppercase flex items-center gap-1`}
+                  >
+                    <Play size={12} /> Resume
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => handleLocalExtControl('pause')}
+                    disabled={localExtPending !== null || localExtStatus.state === 'pausing'}
+                    className={`px-2.5 py-1.5 ${t.secondaryBtn} text-[10px] font-bold uppercase flex items-center gap-1`}
+                  >
+                    <Pause size={12} /> {localExtStatus.state === 'pausing' ? 'Pausing...' : 'Pause'}
+                  </button>
+                )}
+                <button
+                  onClick={() => handleLocalExtControl('stop')}
+                  disabled={localExtPending !== null || localExtStatus.state === 'stopping'}
+                  className="px-2.5 py-1.5 bg-rose-600 text-white rounded-lg text-[10px] font-bold uppercase hover:bg-rose-700 disabled:opacity-50 flex items-center gap-1"
+                >
+                  <Square size={12} /> {localExtStatus.state === 'stopping' ? 'Stopping...' : 'Stop'}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+        {localExtStatus && (localExtStatus.total > 0 || localExtStatus.running || localExtStatus.state === 'completed' || localExtStatus.state === 'stopped') && (
+          <div className="space-y-1.5">
+            <div className="w-full h-1.5 rounded-full overflow-hidden bg-slate-500/20">
+              <div
+                className="h-full bg-emerald-500 transition-all duration-300"
+                style={{
+                  width: `${localExtStatus.total > 0 ? Math.min(100, Math.round((localExtStatus.processed / localExtStatus.total) * 100)) : 0}%`,
+                }}
+              />
+            </div>
+            <div className={`flex flex-wrap items-center gap-3 text-[10px] font-mono ${t.textMuted}`}>
+              <span>{localExtStatus.processed} / {localExtStatus.total} processed</span>
+              <span className="text-emerald-500">valid: {localExtStatus.valid_count}</span>
+              <span className="text-blue-500">fields recovered: {localExtStatus.fields_filled}</span>
+              <span className="text-amber-500">needs_review: {localExtStatus.needs_review_count}</span>
+              <span>skipped: {localExtStatus.skipped}</span>
+              {localExtStatus.errors > 0 && <span className="text-rose-500">errors: {localExtStatus.errors}</span>}
+              {localExtStatus.current_symbol && <span>current: {localExtStatus.current_symbol}</span>}
+            </div>
+          </div>
+        )}
+      </div>
 
       <div className={`${t.card} p-4 space-y-3`}>
         <div className="flex flex-wrap items-center justify-between gap-2">

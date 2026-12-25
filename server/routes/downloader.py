@@ -354,3 +354,49 @@ async def downloader_fetch_extract_symbol(req: FetchExtractSymbolRequest):
         raise HTTPException(status_code=400, detail=str(err))
     except ValueError as err:
         raise HTTPException(status_code=404, detail=str(err))
+
+
+class LocalExtractRequest(BaseModel):
+    mode: str = 'pending_and_review'
+    symbols: Optional[list[str]] = None
+    auto_recompute: bool = True
+    overwrite_ai: bool = False
+
+
+@router.post('/extract-local')
+async def downloader_extract_local(req: LocalExtractRequest):
+    """Run standalone 0-API local Python deterministic extraction (works in offline mode)."""
+    from ..services.local_reextract import start_local_reextract_async
+    valid_modes = {'pending_and_review', 'backfill_missing_fields', 'force_all'}
+    mode = req.mode if req.mode in valid_modes else 'pending_and_review'
+    status = start_local_reextract_async(
+        mode=mode,  # type: ignore[arg-type]
+        symbols=req.symbols,
+        auto_recompute=req.auto_recompute,
+        overwrite_ai=req.overwrite_ai,
+    )
+    return {'success': True, 'status': status}
+
+
+@router.get('/extract-local/status')
+async def downloader_extract_local_status():
+    from ..services.local_reextract import get_local_reextract_status
+    return get_local_reextract_status()
+
+
+@router.post('/extract-local/pause')
+async def downloader_extract_local_pause():
+    from ..services.local_reextract import pause_local_reextract
+    return {'success': True, 'status': pause_local_reextract()}
+
+
+@router.post('/extract-local/resume')
+async def downloader_extract_local_resume():
+    from ..services.local_reextract import resume_local_reextract
+    return {'success': True, 'status': resume_local_reextract()}
+
+
+@router.post('/extract-local/stop')
+async def downloader_extract_local_stop():
+    from ..services.local_reextract import stop_local_reextract
+    return {'success': True, 'status': stop_local_reextract()}
