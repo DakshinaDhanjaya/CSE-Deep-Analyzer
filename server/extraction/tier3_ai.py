@@ -61,6 +61,7 @@ TIER3_FIELD_NAMES = (
     'financing_cash_flow',
     'dividends_paid',
     'dividends_per_share',
+    'shares_outstanding',
     'npl_ratio',
     'capital_adequacy_ratio',
 )
@@ -1098,6 +1099,92 @@ def extract_missing_fields_pass2(
     return None, {'error': last_err or 'pass2_failed', 'context': ctx}
 
 
+def repair_accounting_mismatch(
+    *,
+    symbol: str,
+    fiscal_year: int,
+    period: str,
+    error_code: str,
+    error_message: str,
+    current_payload: Tier3ExtractionPayload,
+    combined_text: str,
+    is_image_only: bool = False,
+    page_images: Optional[Dict[int, bytes]] = None,
+    report_id: Optional[str] = None,
+) -> Tuple[Optional[Tier3ExtractionPayload], Dict[str, Any]]:
+    """Strictly bounded 1-shot self-repair pass for repairable Gate 5 math/scale errors."""
+    ordered_keys = select_ordered_keys(is_image_only=is_image_only)
+    if not ordered_keys:
+        return None, {'error': 'no_eligible_api_keys'}
+
+    current_summary = {
+        k: {'value': v.value, 'raw_verbatim': v.raw_verbatim, 'page': v.page}
+        for k, v in current_payload.fields.items()
+        if v is not None and v.value is not None
+    }
+    prompt = (
+        f'Accounting self-repair for {symbol} ({fiscal_year} {period}).\n'
+        f'Your previous extraction failed Gate 5 validation:\n'
+        f'- Error Code: {error_code}\n'
+        f'- Details: {error_message}\n\n'
+        'Re-verify ONLY the conflicting numbers against the original statement text below.\n'
+        'Check specifically for:\n'
+        '1. Wrong unit_multiplier (Rs. \'000 vs Rs. Mn vs Rs. 1)\n'
+        '2. Group vs Company column mix-up\n'
+        '3. Sign / parentheses error like (1,234) vs 1234\n'
+        '4. Wrong period column (standalone 3M vs YTD cumulative)\n'
+        'Every corrected number MUST include exact raw_verbatim, label_verbatim, and page printed in the statement.\n'
+        'Return ONLY compact minified JSON matching the exact schema:\n'
+        '{"reporting_level": "Group"|"Company", "unit_multiplier": 1|1000|1000000, '
+        '"period_months": 3|6|9|12, "cf_months": 3|6|9|12, "statement_pages": {}, '
+        '"fields": {"<field_key>": {"value": float, "raw_verbatim": str, "label_verbatim": str, "page": int}}}.\n\n'
+        f'Previous JSON (unit_multiplier={current_payload.unit_multiplier}, level={current_payload.reporting_level}):\n'
+        + json.dumps(current_summary)[:2500]
+        + '\n\n[STATEMENT TEXT]\n'
+        + (combined_text or '')[:10000]
+    )
+    last_err = ''
+    for krec in ordered_keys[: min(2, len(ordered_keys))]:
+        kid = int(krec['id'])
+        prov = krec['provider']
+        secret = krec['api_key']
+        model = krec['model']
+        try:
+            with acquire_key_slot(kid, prov):
+                if prov == 'gemini':
+                    payload, toks, hdrs = _call_gemini(secret, model, prompt, page_images=page_images if is_image_only else None)
+                elif prov in ('groq', 'cerebras', 'mistral', 'sambanova'):
+                    ep_map = {
+                        'groq': 'https://api.groq.com/openai/v1/chat/completions',
+                        'cerebras': 'https://api.cerebras.ai/v1/chat/completions',
+                        'mistral': 'https://api.mistral.ai/v1/chat/completions',
+                        'sambanova': 'https://api.sambanova.ai/v1/chat/completions',
+                    }
+                    payload, toks, hdrs = _call_openai_compat(ep_map[prov], secret, model, prompt)
+                else:
+                    payload, toks, hdrs = _call_openai_compat(
+                        'https://openrouter.ai/api/v1/chat/completions',
+                        secret,
+                        model,
+                        prompt,
+                        extra_headers={'HTTP-Referer': 'https://localhost', 'X-Title': 'CSE Analyst Desktop'},
+                    )
+                record_key_success(kid, tokens_used=toks, headers=hdrs)
+            return payload, {'provider': f'{prov}:{model}', 'key_id': kid, 'repaired': True}
+        except Exception as exc:
+            last_err = str(exc)
+            record_key_error(
+                kid,
+                getattr(exc, 'status_code', None),
+                last_err,
+                headers=getattr(exc, 'headers', None),
+                ticker=symbol,
+                report_id=report_id,
+                period_label=f'{fiscal_year} {period} (repair)',
+            )
+    return None, {'error': last_err or 'repair_failed'}
+
+
 def extract_with_tier3_ai(
     pdf_path: str,
     symbol: str,
@@ -1138,11 +1225,14 @@ def extract_with_tier3_ai(
         ordered_keys = sorted(ordered_keys, key=_strength_rank)
 
     grounding_ctx = _build_quarter_grounding_context(symbol, fiscal_year, period)
+    from .secondary import build_secondary_excerpt
+    sec_excerpt = build_secondary_excerpt(pdf_path, max_chars=1500) if not use_vision else ''
+    combined_for_compact = ctx['combined_text'] + (f'\n\n[EQUITY / HIGHLIGHTS EXCERPT]\n{sec_excerpt}' if sec_excerpt else '')
     prompt_compact = _build_extraction_prompt(
         symbol,
         fiscal_year,
         period,
-        ctx['combined_text'],
+        combined_for_compact,
         group_only_override=group_only_override,
         grounding_context=grounding_ctx,
     )

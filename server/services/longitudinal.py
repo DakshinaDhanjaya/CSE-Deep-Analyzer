@@ -129,7 +129,7 @@ def _derive_fcf(r: Dict[str, Any]) -> Optional[float]:
 
 def _derive_div_total(r: Dict[str, Any]) -> Optional[float]:
     dp = _f(r, 'dividends_paid')
-    if dp is not None and dp >= 0:
+    if dp is not None:
         return abs(dp)
     dps = _f(r, 'dividends_per_share')
     sh = _f(r, 'shares_outstanding')

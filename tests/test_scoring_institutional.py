@@ -388,7 +388,9 @@ def test_non_voting_canonical_n0000_report_resolution():
         )
     ]
     resolved = _resolve_effective_reports('NTB.X0000', stale_x, reports_cache={'NTB.N0000': fresh_n})
-    assert resolved is fresh_n
+    assert any(r.id == 'n-2026' for r in resolved)
+    assert any(r.id == 'x-2024' for r in resolved)
+    assert max(r.fiscal_year for r in resolved) == 2026
     assert resolved[0].fiscal_year == 2026
 
 

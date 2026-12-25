@@ -596,4 +596,19 @@ def run_validation_suite(
         reported_eps=eps_b,
         eps_diff_pct=eps_diff_pct,
     )
+    # Sanity check: flag extracted share-count leading-digit truncation or >5x mismatch vs company quantity_issued
+    ext_sh = primary.get('shares_outstanding')
+    if ext_sh is not None and shares_outstanding is not None and ext_sh > 0 and shares_outstanding > 0:
+        sh_ratio = max(ext_sh / shares_outstanding, shares_outstanding / ext_sh)
+        ext_s = str(int(round(ext_sh)))
+        ref_s = str(int(round(shares_outstanding)))
+        is_leading_trunc = len(ext_s) < len(ref_s) and ref_s.endswith(ext_s)
+        if is_leading_trunc or sh_ratio > 5.0:
+            issues.append(
+                ValidationIssue(
+                    code='share_count_mismatch',
+                    severity='warning',
+                    message=f'Extracted shares_outstanding ({ext_sh:,.0f}) disagrees with reference quantity_issued ({shares_outstanding:,.0f})',
+                )
+            )
     return issues, val_inputs

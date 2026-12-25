@@ -17,6 +17,7 @@ from .tier3_ai import (
     extract_with_tier3_ai,
     is_placeholder_str,
     merge_tier3_payloads,
+    repair_accounting_mismatch,
 )
 from .units import verify_units_with_anchors
 from .validate import run_validation_suite
@@ -111,6 +112,30 @@ def gate1_verbatim_grounding(
             verbatim = fobj.raw_verbatim or str(fobj.value)
             return f'verbatim_hallucination({fname}:{verbatim})'
     return None
+
+
+def strip_ungrounded_secondary_fields(
+    payload: Tier3ExtractionPayload,
+    page_texts: Dict[int, str],
+    is_image_only: bool,
+) -> List[str]:
+    """Full-schema verbatim grounding: strip any non-core AI field whose raw_verbatim is NOT on the page."""
+    if is_image_only or not page_texts:
+        return []
+    all_text = '\n'.join(page_texts.values())
+    stripped: List[str] = []
+    for fname in list(payload.fields.keys()):
+        if fname in CORE_GROUNDING_FIELDS:
+            continue
+        fobj = payload.fields.get(fname)
+        if fobj is None or fobj.value is None or is_placeholder_str(fobj.value):
+            continue
+        if _is_dash_zero(fobj):
+            continue
+        if not _field_passes_grounding(fobj, page_texts, all_text, is_image_only):
+            stripped.append(f'{fname}:{fobj.raw_verbatim or fobj.value}')
+            del payload.fields[fname]
+    return stripped
 
 
 def apply_deterministic_derivations(
@@ -333,6 +358,9 @@ def verify_and_persist_tier3(
     g1_err = gate1_verbatim_grounding(payload, page_texts, is_image_only, sector_profile=profile_name)
     if g1_err:
         return False, f'ai_gate_failed:{g1_err}', None
+
+    # Full-schema verbatim grounding: strip any hallucinated non-core fields before persisting
+    stripped_ungrounded = strip_ungrounded_secondary_fields(payload, page_texts, is_image_only)
 
     g4_err = gate4_group_first(payload, combined_text)
     if g4_err and not meta.get('_g4_retried') and pdf_path and os.path.exists(pdf_path):
@@ -714,7 +742,60 @@ def verify_and_persist_tier3(
     )
     blocking = [i for i in issues if i.severity == 'error']
     if blocking:
-        return False, f'ai_gate_failed:accounting_math({blocking[0].code}:{blocking[0].message[:80]})', None
+        repairable_codes = {
+            'balance_sheet_imbalance',
+            'unit_mismatch',
+            'component_sum_mismatch',
+            'gp_gt_revenue',
+            'gross_profit_exceeds_revenue',
+            'eps_consistency_mismatch',
+        }
+        first_err = blocking[0]
+        if first_err.code in repairable_codes and not meta.get('_repair_retried'):
+            try:
+                rep_payload, rep_meta = repair_accounting_mismatch(
+                    symbol=company.symbol,
+                    fiscal_year=fiscal_year,
+                    period=period,
+                    error_code=first_err.code,
+                    error_message=first_err.message,
+                    current_payload=payload,
+                    combined_text=combined_text,
+                    is_image_only=is_image_only,
+                    page_images=ctx.get('page_images'),
+                    report_id=existing_report_id,
+                )
+            except Exception:
+                rep_payload, rep_meta = None, {}
+            if rep_payload is not None:
+                return verify_and_persist_tier3(
+                    pdf_path=pdf_path,
+                    company=company,
+                    fiscal_year=fiscal_year,
+                    period=period,
+                    payload=rep_payload,
+                    meta={
+                        **meta,
+                        'provider': f"{provider}+repair({rep_meta.get('provider') or 'ai'})",
+                        '_repair_retried': True,
+                        '_g4_retried': True,
+                        '_gap_fill_retried': True,
+                        '_vision_retried': True,
+                    },
+                    existing_report_id=existing_report_id,
+                    period_end_date=period_end_date,
+                    fiscal_year_end_month=fiscal_year_end_month,
+                )
+        return False, f'ai_gate_failed:accounting_math({first_err.code}:{first_err.message[:80]})', None
+
+    if stripped_ungrounded:
+        issues.append(
+            ValidationIssue(
+                code='secondary_ungrounded_stripped',
+                severity='warning',
+                message=f'Stripped ungrounded secondary AI fields: {", ".join(stripped_ungrounded[:10])}',
+            )
+        )
 
     issues.append(
         ValidationIssue(

@@ -35,7 +35,7 @@ FREE_MODELS_BY_PROVIDER: Dict[str, List[str]] = {
         'nvidia/nemotron-3-ultra-550b-a55b:free',
         'z-ai/glm-5.3:free',
     ],
-    'groq': ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'qwen/qwen3-32b'],
+    'groq': ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'],
     'cerebras': ['llama-3.3-70b', 'llama3.1-8b'],
     'mistral': ['mistral-small-latest', 'open-mistral-nemo'],
     'sambanova': ['Meta-Llama-3.3-70B-Instruct', 'Meta-Llama-3.1-8B-Instruct'],
@@ -650,7 +650,7 @@ def select_ordered_keys(is_image_only: bool = False) -> List[Dict[str, Any]]:
         if is_image_only or not cfg['smart_vision_routing']:
             order = ['gemini'] + [p for p in order if p != 'gemini']
         else:
-            order = [p for p in order if p in ('groq', 'gemini', 'openrouter')]
+            order = [p for p in order if p in ('groq', 'gemini', 'openrouter', 'cerebras', 'mistral', 'sambanova')]
 
         db = get_db()
         now_iso = _now_iso()

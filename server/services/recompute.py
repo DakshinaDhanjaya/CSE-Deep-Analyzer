@@ -63,6 +63,39 @@ def get_recompute_status() -> Dict[str, Any]:
     return {**_recompute_status, 'errors': list(_recompute_status['errors'])}
 
 
+def _merge_dual_class_reports(own_reports: List[Any], sib_reports: List[Any]) -> List[Any]:
+    """Merge valid reports by (fiscal_year, period, level), preferring own valid report and inheriting missing periods from sibling."""
+    if not own_reports:
+        return list(sib_reports)
+    if not sib_reports:
+        return list(own_reports)
+
+    def _key(r: Any) -> tuple:
+        return (
+            int(getattr(r, 'fiscal_year', 0) or 0),
+            str(getattr(r, 'period', '') or '').strip().lower(),
+            str(getattr(r, 'level', '') or '').strip().lower(),
+        )
+
+    def _is_valid(r: Any) -> bool:
+        return str(getattr(r, 'status', '') or '').strip().lower() == 'valid'
+
+    merged: Dict[tuple, Any] = {}
+    # First seed with sibling reports
+    for sr in sib_reports:
+        k = _key(sr)
+        if k not in merged or (_is_valid(sr) and not _is_valid(merged[k])):
+            merged[k] = sr
+    # Overlay own reports: always prefer own valid report; only let valid sibling beat non-valid own
+    for orp in own_reports:
+        k = _key(orp)
+        if k not in merged:
+            merged[k] = orp
+        elif _is_valid(orp) or not _is_valid(merged[k]):
+            merged[k] = orp
+    return list(merged.values())
+
+
 def _resolve_effective_reports(
     symbol: str,
     own_reports: List[Any],
@@ -71,21 +104,6 @@ def _resolve_effective_reports(
     if not is_ordinary_equity_symbol(symbol):
         return own_reports
     sib = ordinary_sibling_symbol(symbol)
-    if symbol.endswith('.X0000') and sib:
-        if reports_cache is not None:
-            sib_reports = reports_cache.get(sib)
-            if sib_reports is None:
-                sib_reports = list_reports_by_symbol(sib)
-                reports_cache[sib] = sib_reports
-        else:
-            sib_reports = list_reports_by_symbol(sib)
-        if sib_reports:
-            sib_bundle = select_scoring_reports(sib_reports)
-            if sib_bundle.latest_annual_or_ttm is not None:
-                return sib_reports
-    own_bundle = select_scoring_reports(own_reports)
-    if own_bundle.latest_annual_or_ttm is not None:
-        return own_reports
     if not sib:
         return own_reports
     if reports_cache is not None:
@@ -97,9 +115,14 @@ def _resolve_effective_reports(
         sib_reports = list_reports_by_symbol(sib)
     if not sib_reports:
         return own_reports
-    sib_bundle = select_scoring_reports(sib_reports)
-    if sib_bundle.latest_annual_or_ttm is not None:
-        return sib_reports
+    if not own_reports:
+        sib_bundle = select_scoring_reports(sib_reports)
+        return sib_reports if sib_bundle.latest_annual_or_ttm is not None else own_reports
+
+    merged = _merge_dual_class_reports(own_reports, sib_reports)
+    merged_bundle = select_scoring_reports(merged)
+    if merged_bundle.latest_annual_or_ttm is not None:
+        return merged
     return own_reports
 
 

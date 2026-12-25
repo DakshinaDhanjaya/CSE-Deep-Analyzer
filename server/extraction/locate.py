@@ -489,3 +489,67 @@ def locate_statements(
         )
     finally:
         doc.close()
+
+
+_SOCE_RE = re.compile(
+    r'(statement\s+of\s+changes\s+in\s+equity|changes\s+in\s+equity)',
+    re.IGNORECASE,
+)
+_DIV_HIGHLIGHT_RE = re.compile(
+    r'(dividends?\s+paid\s+and\s+proposed|dividend\s+per\s+share|dividends?\s+per\s+share|ordinary\s+dividend|interim\s+dividend|final\s+dividend)',
+    re.IGNORECASE,
+)
+_STATED_CAPITAL_RE = re.compile(
+    r'(stated\s+capital|number\s+of\s+ordinary\s+shares|shares\s+on\s+issue|shares\s+in\s+issue|weighted\s+average\s+number\s+of\s+(?:ordinary\s+)?shares)',
+    re.IGNORECASE,
+)
+_HIGHLIGHTS_RE = re.compile(
+    r'(financial\s+highlights|investor\s+information|key\s+financial\s+indicators|five\s+year\s+summary)',
+    re.IGNORECASE,
+)
+
+
+def locate_secondary_pages(pdf_path: str, max_pages_per_kind: int = 4) -> Dict[str, List[int]]:
+    """Locate SOCE, Financial Highlights, Dividend Notes, and Stated Capital pages WITHOUT polluting primary statement selection.
+
+    Returns 1-indexed page numbers keyed by: 'soce', 'dividends', 'shares', 'highlights'.
+    """
+    out: Dict[str, List[int]] = {
+        'soce': [],
+        'dividends': [],
+        'shares': [],
+        'highlights': [],
+    }
+    try:
+        doc = pymupdf.open(pdf_path)
+    except Exception:
+        return out
+    try:
+        for idx, page in enumerate(doc, start=1):
+            txt = _norm_text(page.get_text('text') or '')
+            if not txt:
+                continue
+            head = '\n'.join(txt.splitlines()[:20])
+            if _SOCE_RE.search(head) and len(out['soce']) < max_pages_per_kind:
+                out['soce'].append(idx)
+            if _HIGHLIGHTS_RE.search(head) and len(out['highlights']) < max_pages_per_kind:
+                out['highlights'].append(idx)
+            low = txt.lower()
+            if (
+                _DIV_HIGHLIGHT_RE.search(txt)
+                and ('dividend' in low)
+                and re.search(r'\d', txt)
+                and len(out['dividends']) < max_pages_per_kind
+            ):
+                # Prefer pages with concise dividend tables/highlights rather than dense prose
+                if any(k in low for k in ('dividend per share', 'dividends paid', 'note 23', 'final dividend', 'interim dividend')):
+                    out['dividends'].append(idx)
+            if (
+                _STATED_CAPITAL_RE.search(txt)
+                and re.search(r'\d{1,3}(?:,\d{3}){2,}', txt)
+                and len(out['shares']) < max_pages_per_kind
+            ):
+                out['shares'].append(idx)
+        return out
+    finally:
+        doc.close()

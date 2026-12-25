@@ -1583,6 +1583,27 @@ def extract_and_save_pdf(
             or (is_annual and company.fiscal_year_end_month != res.fiscal_year_end_month)
         ):
             set_company_fiscal_year_end_month(company.symbol, res.fiscal_year_end_month)
+        # 0-API secondary deterministic fill for missing dividends_paid / dividends_per_share / shares_outstanding
+        if (
+            res.report_payload.get('dividends_paid') is None
+            or res.report_payload.get('dividends_per_share') is None
+            or res.report_payload.get('shares_outstanding') is None
+        ):
+            try:
+                from .secondary import extract_secondary_fields_deterministic
+                sec_found, _sec_prov = extract_secondary_fields_deterministic(
+                    pdf_path,
+                    unit_multiplier=int(res.unit_multiplier or 1),
+                    existing_values=res.report_payload,
+                    reference_shares=company.quantity_issued,
+                )
+                for sk, sv in sec_found.items():
+                    if res.report_payload.get(sk) is None and sv is not None:
+                        res.report_payload[sk] = sv
+            except Exception as sec_exc:
+                logger.debug('Secondary deterministic fill skipped for %s: %s', company.symbol, sec_exc)
+        if res.report_payload.get('shares_outstanding') is not None:
+            res.report_payload['shares_outstanding'] = float(round(float(res.report_payload['shares_outstanding'])))
         saved_report, _ = upsert_report(res.report_payload)
         supersede_stale_sibling_reports(
             keep_report_id=saved_report.id,
