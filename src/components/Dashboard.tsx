@@ -190,7 +190,7 @@ export default function Dashboard({
   const topGainers = summary.reqTopGainerAndLoser?.topGainers || [];
   const topLosers = summary.reqTopGainerAndLoser?.topLosers || [];
 
-  const COLORS = ['#1A73E8', '#4285F4', '#8AB4F8', '#1E8E3E', '#34A853', '#F9AB00', '#FBBC04', '#D93025', '#EA4335'];
+  const COLORS = ['var(--accent)', '#4285F4', '#8AB4F8', '#1E8E3E', '#34A853', '#F9AB00', '#FBBC04', '#D93025', '#EA4335'];
 
   let sectorChartData = [];
   if (sectors?.reqSectors) {
