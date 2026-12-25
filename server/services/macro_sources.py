@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 import html as html_lib
+import math
 import re
 import sqlite3
 from datetime import datetime, timezone
@@ -9,6 +10,105 @@ import xml.etree.ElementTree as ET
 import requests
 from ..db.connection import get_db
 from .math_utils import clamp
+
+# 6-category structural Sri Lankan Macro & Political Regime weights (sum = 1.00)
+MACRO_CATEGORY_WEIGHTS: Dict[str, float] = {
+    'interest_rates_cbsl': 0.25,          # Monetary Policy, Rates & Liquidity
+    'fx_lkr_stability': 0.20,             # FX & External Buffers
+    'inflation_purchasing_power': 0.15,   # Inflation & Cost Pressure
+    'fiscal_imf_tax_policy': 0.15,        # Real Growth, Fiscal & Debt Sustainability
+    'external_tourism_commodities': 0.10, # External Inflows & Commodities
+    'political_stability': 0.15,          # Political, Regulatory & Sovereign Risk (capped)
+}
+
+# (grace_days, decay_lambda_per_day) for exponential staleness decay
+CATEGORY_DECAY_PARAMS: Dict[str, Tuple[int, float]] = {
+    'interest_rates_cbsl': (14, 0.004),
+    'fx_lkr_stability': (7, 0.006),
+    'inflation_purchasing_power': (45, 0.003),
+    'fiscal_imf_tax_policy': (120, 0.002),
+    'external_tourism_commodities': (45, 0.003),
+    'political_stability': (21, 0.005),
+}
+
+_INDICATOR_STALE_THRESHOLD_DAYS: Dict[str, int] = {
+    'usd_lkr_spot': 7,
+    'cbsl_opr_pct': 45,
+    'cbsl_srr_pct': 90,
+    'cbsl_awpr_pct': 30,
+    'cbsl_tbill_364d_pct': 21,
+    'ccpi_yoy_pct': 60,
+    'ncpi_yoy_pct': 60,
+    'cse_aspi_30d_pct': 10,
+    'gross_reserves_usd_bn': 60,
+    'remittances_yoy_pct': 60,
+    'tourism_revenue_yoy_pct': 60,
+}
+
+
+def compute_staleness_days(as_of_date: Optional[str], now_dt: Optional[datetime] = None) -> Optional[int]:
+    """Compute non-negative age in days from YYYY-MM-DD, ISO timestamp, or YYYY."""
+    if not as_of_date or not isinstance(as_of_date, str):
+        return None
+    s = as_of_date.strip()
+    if not s:
+        return None
+    now = now_dt or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    try:
+        if len(s) == 4 and s.isdigit():
+            dt = datetime(int(s), 12, 31, tzinfo=timezone.utc)
+        elif re.match(r'^\d{4}-\d{2}-\d{2}', s):
+            dt = datetime.strptime(s[:10], '%Y-%m-%d').replace(tzinfo=timezone.utc)
+        else:
+            raw = s[:-1] + '+00:00' if s.endswith('Z') else s
+            dt = datetime.fromisoformat(raw)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+        return max(0, (now.date() - dt.date()).days)
+    except Exception:
+        return None
+
+
+def compute_freshness_multiplier(factor_key: str, staleness_days: Optional[int]) -> float:
+    """Exponential decay multiplier in [0.35, 1.00] based on category grace window."""
+    if staleness_days is None:
+        return 0.70
+    grace, lam = CATEGORY_DECAY_PARAMS.get(factor_key, (30, 0.004))
+    excess = max(0, int(staleness_days) - grace)
+    return round(max(0.35, math.exp(-lam * excess)), 3)
+
+
+def enrich_indicator_freshness(
+    indicators: Dict[str, Dict[str, Any]],
+    now_dt: Optional[datetime] = None,
+) -> Tuple[Dict[str, Dict[str, Any]], List[str], Dict[str, Any]]:
+    """Annotate indicators with staleness_days and degraded_source flag."""
+    enriched: Dict[str, Dict[str, Any]] = {}
+    degraded: List[str] = []
+    ages: List[int] = []
+    for k, raw in (indicators or {}).items():
+        if not isinstance(raw, dict):
+            continue
+        item = dict(raw)
+        age = compute_staleness_days(str(item.get('as_of_date') or ''), now_dt=now_dt)
+        threshold = _INDICATOR_STALE_THRESHOLD_DAYS.get(k, 400)
+        is_stale = age is not None and age > threshold
+        item['staleness_days'] = age
+        item['degraded_source'] = bool(is_stale)
+        if is_stale:
+            degraded.append(k)
+        if age is not None:
+            ages.append(age)
+        enriched[k] = item
+    summary = {
+        'total_indicators': len(enriched),
+        'degraded_count': len(degraded),
+        'max_staleness_days': max(ages) if ages else None,
+        'median_staleness_days': sorted(ages)[len(ages) // 2] if ages else None,
+    }
+    return enriched, sorted(degraded), summary
 
 TIER1_OFFICIAL = ('cbsl.gov.lk', 'treasury.gov.lk', 'statistics.gov.lk', 'cse.lk', 'sltda.gov.lk', 'open.er-api.com', 'currency-api')
 TIER2_MULTILATERAL = ('imf.org', 'worldbank.org', 'fitchratings.com', 'moodys.com', 'spglobal.com', 'adb.org')

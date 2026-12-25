@@ -1,11 +1,14 @@
-from typing import Dict, Optional
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
+from ..db.connection import get_db
 from ..services.macro_regime import (
     get_current_macro_regime,
+    list_active_event_overlays,
     refresh_macro_regime_with_ai,
     reset_macro_regime_to_live,
     save_manual_macro_override,
+    upsert_event_overlay,
 )
 
 router = APIRouter(prefix='/api/macro-regime')
@@ -15,6 +18,20 @@ class MacroOverrideRequest(BaseModel):
     factors: Dict[str, float] = Field(default_factory=dict)
     summary: Optional[str] = None
     regime_label: Optional[str] = None
+
+
+class MacroEventOverlayRequest(BaseModel):
+    id: str
+    title: str
+    category: str = 'political_stability'
+    effective_from: str
+    expires_at: str
+    sectors: List[str] = Field(default_factory=list)
+    symbols: List[str] = Field(default_factory=list)
+    score_delta: float = 0.0
+    confidence: float = 0.75
+    source_url: str = ''
+    verified: bool = False
 
 
 @router.get('/current')
@@ -58,3 +75,15 @@ async def override_macro_regime_endpoint(req: MacroOverrideRequest):
 @router.post('/reset')
 async def reset_macro_regime_endpoint():
     return reset_macro_regime_to_live()
+
+
+@router.get('/events')
+async def list_macro_events_endpoint():
+    items = list_active_event_overlays()
+    return {'count': len(items), 'items': items}
+
+
+@router.post('/events')
+async def upsert_macro_event_endpoint(req: MacroEventOverlayRequest):
+    saved = upsert_event_overlay(get_db(), req.model_dump())
+    return {'ok': True, 'event': saved}

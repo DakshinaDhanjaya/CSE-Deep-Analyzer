@@ -226,8 +226,18 @@ function buildWhyPicked(c: Omit<EnrichedCandidate, 'whyPicked'>): string {
   return parts.slice(0, 4).join(' · ') || 'Top eligible rank in sector';
 }
 
-function computeMacroTilt(sector: string, preset: OptMacroPreset, enabled: boolean): number {
-  if (!enabled || preset === 'neutral') return 0;
+function computeMacroTilt(
+  sector: string,
+  preset: OptMacroPreset,
+  enabled: boolean,
+  liveMacroImpactScore?: number | null,
+): number {
+  if (!enabled) return 0;
+  // Prefer synced per-stock macro_impact_score (-100..+100 -> bounded [-5.0, +5.0] investability tilt)
+  if (typeof liveMacroImpactScore === 'number' && Number.isFinite(liveMacroImpactScore) && preset === 'neutral') {
+    return clamp(liveMacroImpactScore * 0.05, -5.0, 5.0);
+  }
+  if (preset === 'neutral') return 0;
   const isBank = BANK_SECTORS.has(sector);
   if (preset === 'easing') return isBank ? 4.5 : 2.0;
   // tightening
@@ -351,7 +361,7 @@ export function runInstitutionalOptimizer(
       investability += clamp((it.div_yield ?? 0) * 1.1, 0, 10);
       if (q.dividendAristocrat) investability += 5.0;
     }
-    investability += computeMacroTilt(it.sector || 'Unknown', cfg.macroPreset, cfg.enableMacroOverlay);
+    investability += computeMacroTilt(it.sector || 'Unknown', cfg.macroPreset, cfg.enableMacroOverlay, it.macro_impact_score);
     investability = clamp(investability, 0, 100);
 
     const divYieldPct = it.div_yield ?? 0;

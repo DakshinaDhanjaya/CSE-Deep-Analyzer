@@ -9,10 +9,14 @@ from ..db.connection import get_db
 from ..db.scores import ensure_scores_macro_columns
 from ..extraction.key_pool import record_key_error, record_key_success, select_ordered_keys
 from .macro_sources import (
+    MACRO_CATEGORY_WEIGHTS,
     OFFICIAL_SOURCES_ALLOWLIST,
     build_source_badges,
     classify_source_tier,
     compute_deterministic_macro_factors,
+    compute_freshness_multiplier,
+    compute_staleness_days,
+    enrich_indicator_freshness,
     fetch_all_official_indicators,
     fetch_live_sl_official_evidence,
     save_official_indicator,
@@ -169,6 +173,181 @@ SECTOR_MACRO_BETAS: Dict[str, Dict[str, float]] = {
 }
 
 
+def ensure_event_overlays_table(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        '''
+        CREATE TABLE IF NOT EXISTS macro_event_overlays (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            category TEXT NOT NULL,
+            effective_from TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            sectors_json TEXT,
+            symbols_json TEXT,
+            score_delta REAL NOT NULL DEFAULT 0.0,
+            confidence REAL NOT NULL DEFAULT 0.75,
+            source_url TEXT,
+            verified INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+        '''
+    )
+
+
+def upsert_event_overlay(conn: sqlite3.Connection, event: Dict[str, Any]) -> Dict[str, Any]:
+    ensure_event_overlays_table(conn)
+    eid = str(event['id']).strip()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    score_delta = round(clamp(float(event.get('score_delta') or 0.0), -10.0, 10.0), 2)
+    confidence = round(clamp(float(event.get('confidence') if event.get('confidence') is not None else 0.75), 0.1, 1.0), 2)
+    sectors = [normalize_sector(str(s)) for s in (event.get('sectors') or []) if str(s).strip()]
+    symbols = [str(s).strip().upper() for s in (event.get('symbols') or []) if str(s).strip()]
+    conn.execute(
+        '''
+        INSERT INTO macro_event_overlays (
+            id, title, category, effective_from, expires_at, sectors_json, symbols_json,
+            score_delta, confidence, source_url, verified, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            title = excluded.title,
+            category = excluded.category,
+            effective_from = excluded.effective_from,
+            expires_at = excluded.expires_at,
+            sectors_json = excluded.sectors_json,
+            symbols_json = excluded.symbols_json,
+            score_delta = excluded.score_delta,
+            confidence = excluded.confidence,
+            source_url = excluded.source_url,
+            verified = excluded.verified
+        ''',
+        (
+            eid,
+            str(event.get('title') or eid)[:160],
+            str(event.get('category') or 'political_stability'),
+            str(event['effective_from'])[:32],
+            str(event['expires_at'])[:32],
+            json.dumps(sectors),
+            json.dumps(symbols),
+            score_delta,
+            confidence,
+            str(event.get('source_url') or '')[:280],
+            1 if event.get('verified') else 0,
+            now_iso,
+        ),
+    )
+    conn.commit()
+    return {
+        'id': eid,
+        'title': str(event.get('title') or eid)[:160],
+        'category': str(event.get('category') or 'political_stability'),
+        'effective_from': str(event['effective_from'])[:32],
+        'expires_at': str(event['expires_at'])[:32],
+        'sectors': sectors,
+        'symbols': symbols,
+        'score_delta': score_delta,
+        'confidence': confidence,
+        'source_url': str(event.get('source_url') or '')[:280],
+        'verified': bool(event.get('verified')),
+    }
+
+
+def _parse_event_date(raw: Optional[str]) -> Optional[datetime]:
+    if not raw or not isinstance(raw, str):
+        return None
+    s = raw.strip()
+    if not s:
+        return None
+    try:
+        if len(s) == 10:
+            return datetime.strptime(s, '%Y-%m-%d').replace(tzinfo=timezone.utc)
+        norm = s[:-1] + '+00:00' if s.endswith('Z') else s
+        dt = datetime.fromisoformat(norm)
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
+
+
+def list_active_event_overlays(
+    conn: Optional[sqlite3.Connection] = None,
+    now_dt: Optional[datetime] = None,
+) -> List[Dict[str, Any]]:
+    db = conn or get_db()
+    ensure_event_overlays_table(db)
+    now = now_dt or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    rows = db.execute('SELECT * FROM macro_event_overlays ORDER BY expires_at ASC').fetchall()
+    active: List[Dict[str, Any]] = []
+    for r in rows:
+        eff = _parse_event_date(str(r['effective_from']))
+        exp = _parse_event_date(str(r['expires_at']))
+        if exp is None or now > exp:
+            continue
+        if eff is not None and now < eff:
+            continue
+        try:
+            sectors = json.loads(r['sectors_json'] or '[]')
+        except Exception:
+            sectors = []
+        try:
+            symbols = json.loads(r['symbols_json'] or '[]')
+        except Exception:
+            symbols = []
+        active.append(
+            {
+                'id': str(r['id']),
+                'title': str(r['title']),
+                'category': str(r['category']),
+                'effective_from': str(r['effective_from']),
+                'expires_at': str(r['expires_at']),
+                'sectors': sectors if isinstance(sectors, list) else [],
+                'symbols': symbols if isinstance(symbols, list) else [],
+                'score_delta': round(clamp(float(r['score_delta'] or 0.0), -10.0, 10.0), 2),
+                'confidence': round(clamp(float(r['confidence'] if r['confidence'] is not None else 0.75), 0.1, 1.0), 2),
+                'source_url': str(r['source_url'] or ''),
+                'verified': bool(r['verified']),
+            }
+        )
+    return active
+
+
+def compute_active_event_delta(
+    *,
+    sector: Optional[str],
+    symbol: Optional[str] = None,
+    event_overlays: Optional[List[Dict[str, Any]]] = None,
+    now_dt: Optional[datetime] = None,
+) -> float:
+    """Sum active matching event overlay score deltas, clamped strictly to [-10.0, +10.0]."""
+    if not event_overlays:
+        return 0.0
+    now = now_dt or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    canon_sec = normalize_sector(sector) if sector else ''
+    sym_u = str(symbol or '').strip().upper()
+    total = 0.0
+    for ev in event_overlays:
+        if not isinstance(ev, dict):
+            continue
+        eff = _parse_event_date(str(ev.get('effective_from') or ''))
+        exp = _parse_event_date(str(ev.get('expires_at') or ''))
+        if exp is None or now > exp:
+            continue
+        if eff is not None and now < eff:
+            continue
+        ev_syms = [str(s).strip().upper() for s in (ev.get('symbols') or []) if str(s).strip()]
+        ev_secs = [normalize_sector(str(s)) for s in (ev.get('sectors') or []) if str(s).strip()]
+        if ev_syms and sym_u not in ev_syms:
+            continue
+        if ev_secs and canon_sec not in ev_secs:
+            continue
+        delta = clamp(float(ev.get('score_delta') or 0.0), -10.0, 10.0)
+        conf = clamp(float(ev.get('confidence') if ev.get('confidence') is not None else 0.75), 0.1, 1.0)
+        total += delta * conf
+    return round(clamp(total, -10.0, 10.0), 2)
+
+
 def compute_stock_macro_overlay(
     *,
     sector: Optional[str],
@@ -178,6 +357,8 @@ def compute_stock_macro_overlay(
     is_net_cash: bool = False,
     mos_pct: float = 0.0,
     roe_pct: float = 0.0,
+    symbol: Optional[str] = None,
+    event_overlays: Optional[List[Dict[str, Any]]] = None,
 ) -> Tuple[float, str, float, str]:
     canon_sec = normalize_sector(sector)
     betas = dict(SECTOR_MACRO_BETAS.get(canon_sec, DEFAULT_SECTOR_MACRO_BETAS))
@@ -234,8 +415,14 @@ def compute_stock_macro_overlay(
                         pass
     ai_tilt = sector_tilts.get(canon_sec, 0.0)
 
+    active_events = event_overlays if event_overlays is not None else macro_snap.get('active_event_overlays')
+    event_delta = compute_active_event_delta(
+        sector=canon_sec,
+        symbol=symbol,
+        event_overlays=active_events if isinstance(active_events, list) else None,
+    )
     blended_ratio = clamp(0.85 * raw_ratio + ai_tilt, -1.0, 1.0)
-    impact_score = round(blended_ratio * 100.0, 1)
+    impact_score = round(clamp(blended_ratio * 100.0 + event_delta, -100.0, 100.0), 1)
     if impact_score >= 35.0:
         stance = 'Strong Tailwind'
     elif impact_score >= 12.0:
@@ -433,10 +620,15 @@ def _derive_regime_metrics(factors: List[Dict[str, Any]]) -> Tuple[float, float,
     weighted_sum = 0.0
     weight_total = 0.0
     for f in factors:
+        fkey = str(f.get('key') or '')
         sc = clamp(float(f.get('score') or 0.0), -1.0, 1.0)
         cf = clamp(float(f.get('confidence') or 0.75), 0.2, 1.0)
-        weighted_sum += sc * cf
-        weight_total += cf
+        struct_w = float(MACRO_CATEGORY_WEIGHTS.get(fkey, 1.0 / max(1, len(factors))))
+        age_raw = f.get('staleness_days')
+        fresh_mult = compute_freshness_multiplier(fkey, int(age_raw)) if isinstance(age_raw, (int, float)) else 1.0
+        eff_w = struct_w * cf * fresh_mult
+        weighted_sum += sc * eff_w
+        weight_total += eff_w
     avg_score = weighted_sum / max(1e-6, weight_total)
     overall_score = round(clamp(avg_score * 100.0, -100.0, 100.0), 1)
     pol_score = next((float(f.get('score') or 0.0) for f in factors if f.get('key') == 'political_stability'), 0.0)
@@ -655,12 +847,18 @@ def _save_snapshot(conn: sqlite3.Connection, snap: Dict[str, Any]) -> Dict[str, 
 def get_current_macro_regime() -> Dict[str, Any]:
     conn = get_db()
     ensure_macro_table(conn)
+    ensure_event_overlays_table(conn)
     row = conn.execute(
         'SELECT * FROM macro_regime_snapshots ORDER BY id DESC LIMIT 1'
     ).fetchone()
-    if row is not None:
-        return _row_to_snapshot(row)
-    return _baseline_snapshot()
+    snap = _row_to_snapshot(row) if row is not None else _baseline_snapshot()
+    enriched_inds, degraded, fresh_summary = enrich_indicator_freshness(snap.get('official_indicators') or {})
+    snap['official_indicators'] = enriched_inds
+    snap['degraded_sources'] = degraded
+    snap['freshness_summary'] = fresh_summary
+    snap['category_weights'] = dict(MACRO_CATEGORY_WEIGHTS)
+    snap['active_event_overlays'] = list_active_event_overlays(conn)
+    return snap
 
 
 def save_manual_macro_override(

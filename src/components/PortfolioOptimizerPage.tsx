@@ -152,6 +152,19 @@ interface MacroContext {
   sources?: MacroVerifiedSource[];
   forward_risks?: string[];
   sector_catalysts?: Record<string, string>;
+  degraded_sources?: string[];
+  freshness_summary?: {
+    total_indicators?: number;
+    degraded_count?: number;
+    max_staleness_days?: number | null;
+    median_staleness_days?: number | null;
+  };
+  active_event_overlays?: Array<{
+    id: string;
+    title: string;
+    expires_at: string;
+    score_delta: number;
+  }>;
 }
 
 interface ExecutionPlanStock {
@@ -1036,6 +1049,15 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
               <span className={`text-[10px] font-mono ${mutedCls}`}>
                 Updated: {macroSnapshot.as_of_date} ({macroWhatIf ? 'what_if_scenario' : macroSnapshot.source}) | VolMult{' '}
                 {(result?.macro_context?.volatility_multiplier ?? macroSnapshot.volatility_multiplier).toFixed(2)}x
+                {macroSnapshot.freshness_summary?.median_staleness_days != null
+                  ? ` | MedAge ${macroSnapshot.freshness_summary.median_staleness_days}d`
+                  : ''}
+                {Array.isArray(macroSnapshot.active_event_overlays) && macroSnapshot.active_event_overlays.length > 0
+                  ? ` | ${macroSnapshot.active_event_overlays.length} event${macroSnapshot.active_event_overlays.length > 1 ? 's' : ''}`
+                  : ''}
+                {Array.isArray(macroSnapshot.degraded_sources) && macroSnapshot.degraded_sources.length > 0
+                  ? ` | ${macroSnapshot.degraded_sources.length} stale`
+                  : ''}
               </span>
             </div>
 
