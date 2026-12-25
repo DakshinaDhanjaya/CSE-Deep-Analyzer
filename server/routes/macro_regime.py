@@ -93,3 +93,14 @@ async def upsert_macro_event_endpoint(req: MacroEventOverlayRequest):
 async def get_macro_top10_endpoint():
     snap = get_current_macro_regime()
     return snap.get('top10_macro') or {}
+
+
+@router.get('/sectors')
+async def get_macro_sectors_endpoint():
+    snap = get_current_macro_regime()
+    return {
+        'macro_regime_version': snap.get('macro_regime_version', 'top10_v1'),
+        'macro_coverage': snap.get('macro_coverage'),
+        'degraded_sources': snap.get('degraded_sources', []),
+        'sectors': snap.get('sector_macro_impacts', []),
+    }

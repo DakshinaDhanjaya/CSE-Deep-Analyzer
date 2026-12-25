@@ -61,3 +61,60 @@ def test_top10_composite_adjustment_cap():
     adj, rating = apply_bounded_macro_rating_adjustment(75.0, 'Strong Buy', True, [], -100.0)
     assert adj == 69.0
     assert rating == 'Buy'
+
+
+def test_evidence_gate_rejects_ungrounded_and_extracts_verified():
+    from server.services.macro_sources import (
+        extract_missing_top10_from_evidence,
+        validate_ai_claim_against_evidence,
+    )
+    from server.services.macro_regime import compute_sector_macro_impacts
+
+    evidence = [
+        {
+            'title': 'Workers remittances up 14.2% YoY in November',
+            'snippet': 'CBSL data shows remittances rose 14.2% YoY.',
+            'url': 'https://www.cbsl.gov.lk/en/news/remit-nov',
+            'source_name': 'CBSL',
+            'published_date': '2026-12-20',
+        },
+        {
+            'title': 'Fitch affirms Sri Lanka sovereign rating',
+            'snippet': 'Outlook stable following IMF review.',
+            'url': 'https://www.fitchratings.com/research/lka-2026',
+            'source_name': 'Fitch',
+            'published_date': '2026-12-18',
+        },
+    ]
+    assert validate_ai_claim_against_evidence(
+        source_url='https://www.cbsl.gov.lk/en/news/remit-nov',
+        numeric_value=14.2,
+        evidence_items=evidence,
+    ) is True
+    assert validate_ai_claim_against_evidence(
+        source_url='https://www.cbsl.gov.lk/en/news/remit-nov',
+        numeric_value=99.9,  # hallucinated number
+        evidence_items=evidence,
+    ) is False
+    assert validate_ai_claim_against_evidence(
+        source_url='https://random-blog.example.com/fake',
+        numeric_value=14.2,
+        evidence_items=evidence,
+    ) is False
+
+    ext = extract_missing_top10_from_evidence(evidence)
+    assert ext['remittances_yoy_pct']['value'] == 14.2
+    assert ext['political_regulatory_score']['value'] == 0.35
+    assert 'tourism_revenue_yoy_pct' not in ext  # never invented
+
+    # Sector differentiation: FX depreciation hurts Retailing more than Consumer Services (tourism FX earner)
+    fx_shock_snap = {
+        'factors': [
+            {'key': 'fx_lkr_stability', 'score': -0.8, 'confidence': 0.9, 'short_label': 'FX / LKR'},
+            {'key': 'interest_rates_cbsl', 'score': 0.0, 'confidence': 0.9, 'short_label': 'CBSL Rates'},
+        ],
+        'active_event_overlays': [],
+    }
+    impacts = {x['sector']: x['macro_impact_score'] for x in compute_sector_macro_impacts(fx_shock_snap)}
+    assert impacts['Consumer Services'] > impacts['Retailing']
+

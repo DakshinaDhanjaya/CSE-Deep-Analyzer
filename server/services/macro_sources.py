@@ -436,6 +436,77 @@ def compute_top10_macro_score(
         'categories': categories,
     }
 
+
+def validate_ai_claim_against_evidence(
+    *,
+    source_url: str,
+    numeric_value: Optional[float],
+    evidence_items: List[Dict[str, Any]],
+) -> bool:
+    """Zero-hallucination gate: reject unallowlisted domains or ungrounded numbers."""
+    if not source_url or classify_source_tier(source_url) is None:
+        return False
+    if numeric_value is None:
+        return True
+    needle_variants = {
+        f'{numeric_value:.2f}',
+        f'{numeric_value:.1f}',
+        f'{numeric_value:.0f}',
+        f'{abs(numeric_value):.2f}',
+        f'{abs(numeric_value):.1f}',
+    }
+    for item in (evidence_items or []):
+        if not isinstance(item, dict):
+            continue
+        blob = f"{item.get('title') or ''} {item.get('snippet') or ''}"
+        if any(nv in blob for nv in needle_variants):
+            return True
+    return False
+
+
+def extract_missing_top10_from_evidence(
+    evidence_items: List[Dict[str, Any]],
+) -> Dict[str, Dict[str, Any]]:
+    """Deterministically extract verified remittances/tourism/fuel/political signals from allowlisted items.
+
+    Never invents numbers when evidence is absent.
+    """
+    extracted: Dict[str, Dict[str, Any]] = {}
+    for item in (evidence_items or []):
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get('url') or '').strip()
+        if not url or classify_source_tier(url, str(item.get('source_name') or '')) is None:
+            continue
+        blob = f"{item.get('title') or ''} {item.get('snippet') or ''}"
+        pub = str(item.get('published_date') or '')[:10] or datetime.now(timezone.utc).date().isoformat()
+        src = str(item.get('source_name') or 'Official Feed')
+
+        if 'remittances_yoy_pct' not in extracted:
+            m = re.search(r'remittance[s]?[^.%]{0,40}?(?:up|rise[sn]?|grow[sn]?|increase[sd]?|drop[a-z]*|fall[a-z]*|decline[sd]?)[^0-9\-+]{0,15}([+\-]?\d{1,2}(?:\.\d{1,2})?)\s*%', blob, re.I)
+            if m:
+                val = float(m.group(1))
+                if re.search(r'drop|fall|decline', m.group(0), re.I) and val > 0:
+                    val = -val
+                if -50.0 <= val <= 100.0:
+                    extracted['remittances_yoy_pct'] = {'value': round(val, 2), 'as_of_date': pub, 'source_org': src, 'source_url': url}
+
+        if 'tourism_revenue_yoy_pct' not in extracted:
+            m = re.search(r'touris[mt][^.%]{0,40}?(?:up|rise[sn]?|grow[sn]?|increase[sd]?|drop[a-z]*|fall[a-z]*|decline[sd]?)[^0-9\-+]{0,15}([+\-]?\d{1,3}(?:\.\d{1,2})?)\s*%', blob, re.I)
+            if m:
+                val = float(m.group(1))
+                if re.search(r'drop|fall|decline', m.group(0), re.I) and val > 0:
+                    val = -val
+                if -80.0 <= val <= 200.0:
+                    extracted['tourism_revenue_yoy_pct'] = {'value': round(val, 2), 'as_of_date': pub, 'source_org': src, 'source_url': url}
+
+        if 'political_regulatory_score' not in extracted:
+            if re.search(r'(?:fitch|moody|s&p|rating).{0,35}(?:upgrade|positive|affirm)', blob, re.I):
+                extracted['political_regulatory_score'] = {'value': 0.35, 'as_of_date': pub, 'source_org': src, 'source_url': url}
+            elif re.search(r'(?:fitch|moody|s&p|rating).{0,35}(?:downgrade|negative|default)', blob, re.I):
+                extracted['political_regulatory_score'] = {'value': -0.50, 'as_of_date': pub, 'source_org': src, 'source_url': url}
+    return extracted
+
 TIER1_OFFICIAL = ('cbsl.gov.lk', 'treasury.gov.lk', 'statistics.gov.lk', 'cse.lk', 'sltda.gov.lk', 'open.er-api.com', 'currency-api')
 TIER2_MULTILATERAL = ('imf.org', 'worldbank.org', 'fitchratings.com', 'moodys.com', 'spglobal.com', 'adb.org')
 TIER3_VERIFIED_FINANCE = ('economynext.com', 'tradingeconomics.com', 'reuters.com', 'bloomberg.com', 'kpmg.com')

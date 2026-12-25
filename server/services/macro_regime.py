@@ -845,6 +845,49 @@ def _save_snapshot(conn: sqlite3.Connection, snap: Dict[str, Any]) -> Dict[str, 
     return snap
 
 
+def compute_sector_macro_impacts(
+    macro_snap: Dict[str, Any],
+    event_overlays: Optional[List[Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
+    """Compute differentiated macro impact across all CSE/GICS sectors."""
+    overlays = event_overlays if event_overlays is not None else macro_snap.get('active_event_overlays')
+    if not isinstance(overlays, list):
+        overlays = []
+    sectors = list(SECTOR_MACRO_BETAS.keys())
+    if 'Plantations' not in sectors:
+        sectors.append('Plantations')
+    results: List[Dict[str, Any]] = []
+    for sec in sectors:
+        lookup_sec = 'Food, Beverage & Tobacco' if sec == 'Plantations' else sec
+        score, stance, ret_adj, drivers = compute_stock_macro_overlay(
+            sector=lookup_sec,
+            macro_snap=macro_snap,
+            event_overlays=overlays,
+        )
+        ev_cnt = sum(
+            1
+            for ev in overlays
+            if isinstance(ev, dict)
+            and (
+                not ev.get('sectors')
+                or normalize_sector(sec) in [normalize_sector(str(s)) for s in (ev.get('sectors') or [])]
+            )
+            and not ev.get('symbols')
+        )
+        results.append(
+            {
+                'sector': sec,
+                'macro_impact_score': score,
+                'macro_stance': stance,
+                'expected_return_adj_pct': ret_adj,
+                'top_drivers': drivers,
+                'active_event_count': ev_cnt,
+            }
+        )
+    results.sort(key=lambda x: x['macro_impact_score'], reverse=True)
+    return results
+
+
 def get_current_macro_regime() -> Dict[str, Any]:
     conn = get_db()
     ensure_macro_table(conn)
@@ -860,7 +903,11 @@ def get_current_macro_regime() -> Dict[str, Any]:
     snap['category_weights'] = dict(MACRO_CATEGORY_WEIGHTS)
     active_events = list_active_event_overlays(conn)
     snap['active_event_overlays'] = active_events
-    snap['top10_macro'] = compute_top10_macro_score(enriched_inds, event_overlays=active_events)
+    top10 = compute_top10_macro_score(enriched_inds, event_overlays=active_events)
+    snap['top10_macro'] = top10
+    snap['macro_regime_version'] = 'top10_v1'
+    snap['macro_coverage'] = top10.get('coverage')
+    snap['sector_macro_impacts'] = compute_sector_macro_impacts(snap, event_overlays=active_events)
     return snap
 
 
