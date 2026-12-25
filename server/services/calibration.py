@@ -178,6 +178,7 @@ def apply_institutional_rating_gates(
     ivol_annualized: Optional[float] = None,
     beneish_flag: bool = False,
     value_trap_flag: bool = False,
+    market_stage: Optional[str] = None,
 ) -> Tuple[Rating, Optional[str]]:
     if not rating_eligible or composite is None or not math.isfinite(composite):
         return 'Insufficient data', None
@@ -260,29 +261,45 @@ def apply_institutional_rating_gates(
         return 'Hold', 'Capped at Hold: Low Data Confidence'
 
     if rating == 'Strong Buy':
-        strong_buy_ok = (
-            data_source == 'db'
-            and confidence in ('High', 'Medium')
-            and comp >= 70.5
-            and (scored_pillars is None or len(scored_pillars) >= 4)
-            and safety_tier == 'Safe'
-            and (ivol_annualized is None or float(ivol_annualized) <= 0.45)
-            and valuation_score is not None
-            and float(valuation_score) >= 62.0
-            and mos_pct is not None
-            and float(mos_pct) >= 10.0
-            and quality_score is not None
-            and float(quality_score) >= 65.0
-            and momentum_score is not None
-            and float(momentum_score) >= 42.0
-            and m_score >= -15.0
-            and macro_stance != 'Headwind'
-            and not has_caution_red
-        )
-        if not strong_buy_ok:
+        sb_fails: List[str] = []
+        if data_source != 'db':
+            sb_fails.append('Unverified TV Estimate')
+        if confidence not in ('High', 'Medium'):
+            sb_fails.append('Low confidence')
+        if comp < 70.5:
+            sb_fails.append(f'Score {comp:.1f} < 70.5')
+        if scored_pillars is not None and len(scored_pillars) < 4:
+            sb_fails.append('Fewer than 4 pillars')
+        if safety_tier != 'Safe':
+            sb_fails.append(f'Safety {safety_tier or "Unknown"}')
+        if ivol_annualized is not None and float(ivol_annualized) > 0.45:
+            sb_fails.append(f'IVOL {float(ivol_annualized) * 100:.0f}% > 45%')
+        if valuation_score is None:
+            sb_fails.append('Valuation N/A')
+        elif float(valuation_score) < 62.0:
+            sb_fails.append(f'Valuation {float(valuation_score):.0f} < 62')
+        if mos_pct is None:
+            sb_fails.append('MoS N/A')
+        elif float(mos_pct) < 10.0:
+            sb_fails.append(f'MoS {float(mos_pct):.1f}% < 10%')
+        if quality_score is None:
+            sb_fails.append('Quality N/A')
+        elif float(quality_score) < 65.0:
+            sb_fails.append(f'Quality {float(quality_score):.0f} < 65')
+        if momentum_score is None:
+            sb_fails.append('Momentum N/A')
+        elif float(momentum_score) < 42.0:
+            sb_fails.append(f'Momentum {float(momentum_score):.0f} < 42')
+        if isinstance(market_stage, str) and market_stage.startswith('Stage 4'):
+            sb_fails.append('Stage 4 (Downtrend)')
+        if m_score < -15.0 or macro_stance == 'Headwind':
+            sb_fails.append(f'Macro Headwind ({m_score:+.1f})')
+        if has_caution_red:
+            sb_fails.append('Caution flag active')
+        if sb_fails:
             rating = 'Buy'
             if not rating_note:
-                rating_note = 'Capped at Buy: Strong Buy institutional threshold not met'
+                rating_note = f"Capped at Buy: {', '.join(sb_fails)}"
 
     return rating, rating_note
 
@@ -412,6 +429,17 @@ def calibrate_universe_ratings(
     return updated_scores, calibration
 
 
+def compress_conviction_score(raw_score: float) -> float:
+    """Smooth upper-tail compression above 88.0 (asymptote 99.9) to prevent flat 100.0 pile-ups."""
+    val = float(raw_score)
+    if val <= 0.0:
+        return 0.0
+    if val <= 88.0:
+        return round(val, 1)
+    compressed = 88.0 + 11.9 * math.tanh((val - 88.0) / 18.0)
+    return round(min(99.9, compressed), 1)
+
+
 def compute_investor_trader_scores(
     *,
     valuation_score: Optional[float],
@@ -432,6 +460,7 @@ def compute_investor_trader_scores(
     flags: Optional[List[str]] = None,
     max_drawdown_252d: Optional[float] = None,
     ivol_annualized: Optional[float] = None,
+    longitudinal_bonus: float = 0.0,
 ) -> Dict[str, float]:
     """Unified 0-100 Investor Conviction & Trader Setup sub-scores."""
     val = float(valuation_score) if valuation_score is not None else 45.0
@@ -443,8 +472,8 @@ def compute_investor_trader_scores(
     safety_bonus = 8.0 if safety_tier == 'Safe' else (2.0 if safety_tier == 'Moderate' else (-10.0 if safety_tier == 'Caution' else (-20.0 if safety_tier == 'High Risk' else 0.0)))
     mos_bonus = max(-10.0, min(12.0, (float(mos_pct) * 0.35))) if mos_pct is not None else 0.0
     trap_pen = (15.0 if beneish_flag else 0.0) + (12.0 if value_trap_flag else 0.0)
-    investor_raw = 0.35 * qual + 0.30 * val + 0.20 * gr + 0.15 * liq + safety_bonus + mos_bonus - trap_pen
-    investor_score = round(max(0.0, min(100.0, investor_raw)), 1)
+    investor_raw = 0.35 * qual + 0.30 * val + 0.20 * gr + 0.15 * liq + safety_bonus + mos_bonus - trap_pen + float(longitudinal_bonus)
+    investor_score = compress_conviction_score(investor_raw)
 
     rs_score = float(rs_rating) if rs_rating is not None else 50.0
     stage_pts = 85.0 if market_stage == 'Stage 2 (Uptrend)' else (55.0 if market_stage == 'Stage 1 (Basing)' else (35.0 if market_stage == 'Stage 3 (Topping)' else 15.0))

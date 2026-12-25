@@ -879,6 +879,7 @@ def _finalize_scored_record(
             ivol_annualized=radar.get('ivol_annualized'),
             beneish_flag=beneish_flag,
             value_trap_flag=value_trap_flag,
+            market_stage=sc.market_stage,
         )
         if severe_stale and pre_macro_gated in ('Buy', 'Strong Buy'):
             pre_macro_gated = 'Hold'
@@ -907,6 +908,7 @@ def _finalize_scored_record(
             ivol_annualized=radar.get('ivol_annualized'),
             beneish_flag=beneish_flag,
             value_trap_flag=value_trap_flag,
+            market_stage=sc.market_stage,
         )
         sc.rating = gated_rating
         if severe_stale:
@@ -949,7 +951,20 @@ def _finalize_scored_record(
         sc.macro_downside_pct = None
         sc.macro_risk_reward_ratio = None
 
-    # Unified Investor Conviction & Trader Setup sub-scores
+    # Unified Investor Conviction & Trader Setup sub-scores (single upper-tail compression curve)
+    longi_bonus = 0.0
+    if (longi.get('crisis_survival_score') or 0.0) >= 80.0:
+        longi_bonus += 2.0
+    if (longi.get('ccr_5y_cum') or 0.0) >= 0.85 and not is_fin_sector:
+        longi_bonus += 1.0
+    if (longi.get('gross_profit_to_assets') or 0.0) >= 0.25 and not is_fin_sector:
+        longi_bonus += 1.0
+    if (longi.get('earnings_stability_score') or 0.0) >= 70.0:
+        longi_bonus += 1.0
+    if weak_5y_ccr_flag:
+        longi_bonus -= 10.0
+    if 'Heavy Share Dilution (>25% / 5Y)' in (longi.get('red_flags') or ()):
+        longi_bonus -= 8.0
     sub_scores = compute_investor_trader_scores(
         valuation_score=val_s,
         quality_score=qual_s,
@@ -969,22 +984,9 @@ def _finalize_scored_record(
         flags=list(sc.flags),
         max_drawdown_252d=max_dd_val,
         ivol_annualized=ivol_val,
+        longitudinal_bonus=longi_bonus,
     )
     inv_score = sub_scores['investor_conviction_score']
-    # Calibrated non-double-counted longitudinal conviction adjustments (bounded 0..100)
-    if (longi.get('crisis_survival_score') or 0.0) >= 80.0:
-        inv_score += 2.0
-    if (longi.get('ccr_5y_cum') or 0.0) >= 0.85 and not is_fin_sector:
-        inv_score += 1.0
-    if (longi.get('gross_profit_to_assets') or 0.0) >= 0.25 and not is_fin_sector:
-        inv_score += 1.0
-    if (longi.get('earnings_stability_score') or 0.0) >= 70.0:
-        inv_score += 1.0
-    if weak_5y_ccr_flag:
-        inv_score -= 10.0
-    if 'Heavy Share Dilution (>25% / 5Y)' in (longi.get('red_flags') or ()):
-        inv_score -= 8.0
-    inv_score = round(max(0.0, min(100.0, inv_score)), 1)
     if severe_stale:
         inv_score = min(inv_score, 45.0)
     sc.drivers.investor_conviction_score = inv_score
@@ -1328,6 +1330,21 @@ def recompute_all_scores() -> Dict[str, Any]:
             sc.net_upside_pct = re_radar.get('net_upside_pct')
 
             # Recompute Investor Conviction & Trader Setup AFTER true percentile rs_rating & final radar
+            sec_low_p = normalize_sector_name((comp_map.get(sc.symbol).sector if sc.symbol in comp_map else '') or '').lower()
+            is_fin_p = sec_low_p in ('banks', 'diversified financials', 'insurance')
+            post_longi_bonus = 0.0
+            if (sc.drivers.crisis_survival_score or 0.0) >= 80.0:
+                post_longi_bonus += 2.0
+            if (sc.drivers.ccr_5y_cum or 0.0) >= 0.85 and not is_fin_p:
+                post_longi_bonus += 1.0
+            if (sc.drivers.gross_profit_to_assets or 0.0) >= 0.25 and not is_fin_p:
+                post_longi_bonus += 1.0
+            if (sc.drivers.earnings_stability_score or 0.0) >= 70.0:
+                post_longi_bonus += 1.0
+            if any('Weak 5Y Cash Conversion' in rf for rf in (sc.drivers.red_flags or ())):
+                post_longi_bonus -= 10.0
+            if any('Heavy Share Dilution' in rf for rf in (sc.drivers.red_flags or ())):
+                post_longi_bonus -= 8.0
             post_sub = compute_investor_trader_scores(
                 valuation_score=sc.pillars['valuation'].score if 'valuation' in sc.pillars else None,
                 quality_score=sc.pillars['quality'].score if 'quality' in sc.pillars else None,
@@ -1347,23 +1364,9 @@ def recompute_all_scores() -> Dict[str, Any]:
                 flags=list(sc.flags),
                 max_drawdown_252d=sc.drivers.max_drawdown_252d,
                 ivol_annualized=sc.drivers.ivol_annualized,
+                longitudinal_bonus=post_longi_bonus,
             )
             inv_s = post_sub['investor_conviction_score']
-            sec_low_p = normalize_sector_name((comp_map.get(sc.symbol).sector if sc.symbol in comp_map else '') or '').lower()
-            is_fin_p = sec_low_p in ('banks', 'diversified financials', 'insurance')
-            if (sc.drivers.crisis_survival_score or 0.0) >= 80.0:
-                inv_s += 2.0
-            if (sc.drivers.ccr_5y_cum or 0.0) >= 0.85 and not is_fin_p:
-                inv_s += 1.0
-            if (sc.drivers.gross_profit_to_assets or 0.0) >= 0.25 and not is_fin_p:
-                inv_s += 1.0
-            if (sc.drivers.earnings_stability_score or 0.0) >= 70.0:
-                inv_s += 1.0
-            if any('Weak 5Y Cash Conversion' in rf for rf in (sc.drivers.red_flags or ())):
-                inv_s -= 10.0
-            if any('Heavy Share Dilution' in rf for rf in (sc.drivers.red_flags or ())):
-                inv_s -= 8.0
-            inv_s = round(max(0.0, min(100.0, inv_s)), 1)
             if 'Severely stale filing (>18m)' in sc.flags:
                 inv_s = min(inv_s, 45.0)
             sc.drivers.investor_conviction_score = inv_s

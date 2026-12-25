@@ -235,6 +235,18 @@ class _CandidateStock:
     macro_risk_reward_ratio: Optional[float] = None
     safety_tier: str = 'Moderate'
     market_stage: str = ''
+    fair_value: Optional[float] = None
+    persisted_macro_version: Optional[str] = None
+    persisted_macro_impact_score: Optional[float] = None
+    persisted_macro_stance: Optional[str] = None
+    persisted_macro_drivers: Optional[str] = None
+    persisted_macro_return_shift_pct: Optional[float] = None
+    persisted_macro_price_bear: Optional[float] = None
+    persisted_macro_price_base: Optional[float] = None
+    persisted_macro_price_bull: Optional[float] = None
+    persisted_macro_downside_risk_pct: Optional[float] = None
+    persisted_macro_risk_level: Optional[str] = None
+    persisted_macro_risk_reward_ratio: Optional[float] = None
 
 
 def _safety_grade_from_score(score: float) -> str:
@@ -297,18 +309,32 @@ def _build_candidate_universe(
         )
         tech_score = float(tech_conf['tech_score']) if tech_conf['tech_score'] is not None else 0.0
 
-        fv = compute_fair_value_and_risk(
-            price=px,
-            sector=comp.sector or 'Unknown',
-            db_metrics=db_metrics,
-            report=rep,
-            tv=tv,
-            tech_sig=tech_sig,
-            qual_summary=qual_map.get(sym),
-            symbol=sym,
-            risk_free_rate=(risk_free_rate_pct / 100.0) if risk_free_rate_pct is not None else None,
+        # Reuse persisted scores.fair_value & scores.mos_pct so Optimizer matches Screener/Signals
+        # (preserving Bank Justified P/B blend and .X0000 = 0.85 * .N0000 rule).
+        eff_fv: Optional[float] = (
+            float(sc.fair_value)
+            if (sc and sc.fair_value is not None and float(sc.fair_value) > 0)
+            else None
         )
-        mos_pct = float(fv['margin_of_safety_pct']) if fv.get('margin_of_safety_pct') is not None else 0.0
+        if eff_fv is not None:
+            if sc and sc.mos_pct is not None:
+                mos_pct = float(sc.mos_pct)
+            else:
+                mos_pct = ((eff_fv - px) / eff_fv) * 100.0
+        else:
+            fv = compute_fair_value_and_risk(
+                price=px,
+                sector=comp.sector or 'Unknown',
+                db_metrics=db_metrics,
+                report=rep,
+                tv=tv,
+                tech_sig=tech_sig,
+                qual_summary=qual_map.get(sym),
+                symbol=sym,
+                risk_free_rate=(risk_free_rate_pct / 100.0) if risk_free_rate_pct is not None else None,
+            )
+            eff_fv = float(fv['fair_value']) if (fv.get('fair_value') is not None and float(fv['fair_value']) > 0) else None
+            mos_pct = float(fv['margin_of_safety_pct']) if fv.get('margin_of_safety_pct') is not None else 0.0
 
         raw_dy = db_metrics.get('dividend_yield')
         if raw_dy is None:
@@ -430,6 +456,18 @@ def _build_candidate_universe(
             is_net_cash=is_net_cash,
             safety_tier=str(sc.safety_tier or sc.drivers.safety_grade or 'Moderate'),
             market_stage=str(sc.market_stage or ''),
+            fair_value=eff_fv,
+            persisted_macro_version=sc.macro_regime_version if sc else None,
+            persisted_macro_impact_score=sc.macro_impact_score if sc else None,
+            persisted_macro_stance=sc.macro_stance if sc else None,
+            persisted_macro_drivers=sc.macro_drivers if sc else None,
+            persisted_macro_return_shift_pct=sc.macro_return_shift_pct if sc else None,
+            persisted_macro_price_bear=sc.macro_price_bear if sc else None,
+            persisted_macro_price_base=sc.macro_price_base if sc else None,
+            persisted_macro_price_bull=sc.macro_price_bull if sc else None,
+            persisted_macro_downside_risk_pct=sc.macro_downside_risk_pct if sc else None,
+            persisted_macro_risk_level=sc.macro_risk_level if sc else None,
+            persisted_macro_risk_reward_ratio=sc.macro_risk_reward_ratio if sc else None,
         )
     return out
 
@@ -449,37 +487,83 @@ def _compute_stock_macro_overlay(
     )
 
 
+def _compute_fallback_annual_vol(symbol: str) -> Optional[float]:
+    bars = get_prices_by_symbol(symbol)
+    closes = [
+        float(b.close)
+        for b in sorted(bars, key=lambda x: str(x.date))
+        if b.close is not None and float(b.close) > 0
+    ]
+    if len(closes) < 21:
+        return None
+    lrs = [
+        max(-0.25, min(0.25, math.log(closes[i] / closes[i - 1])))
+        for i in range(1, len(closes))
+    ]
+    mean_lr = sum(lrs) / len(lrs)
+    var_lr = sum((x - mean_lr) ** 2 for x in lrs) / max(1, len(lrs) - 1)
+    daily_vol = math.sqrt(max(0.0, var_lr))
+    return (daily_vol * math.sqrt(252.0)) if daily_vol > 0.0 else None
+
+
 def _apply_macro_overlay_to_universe(
     universe: Dict[str, _CandidateStock],
     macro_snap: Dict[str, Any],
+    *,
+    has_override: bool = False,
 ) -> None:
+    active_ver = str(macro_snap.get('macro_regime_version') or 'top10_v2_calibrated')
     for c in universe.values():
-        band = compute_stock_macro_price_band(
-            price=c.price,
-            sector=c.sector,
-            macro_snap=macro_snap,
-            mos_pct=c.mos_pct,
-            debt_to_equity=c.debt_to_equity,
-            interest_coverage=c.interest_coverage,
-            is_net_cash=c.is_net_cash,
-            roe_pct=c.roe_pct,
-            flags=c.flags,
-            symbol=c.symbol,
+        can_reuse_persisted = (
+            not has_override
+            and c.persisted_macro_version == active_ver
+            and c.persisted_macro_impact_score is not None
+            and c.persisted_macro_risk_level is not None
         )
-        impact_score = float(band['macro_impact_score'])
-        stance = str(band['macro_stance'])
-        ret_adj_pct = float(band['macro_return_shift_pct'])
-        drivers = str(band['macro_drivers'])
-        c.macro_impact_score = impact_score
-        c.macro_stance = stance
-        c.macro_return_adj_pct = ret_adj_pct
-        c.macro_drivers = drivers
-        c.macro_downside_risk_pct = band['macro_downside_risk_pct']
-        c.macro_risk_level = band['macro_risk_level']
-        c.macro_price_bear = band['macro_price_bear']
-        c.macro_price_base = band['macro_price_base']
-        c.macro_price_bull = band['macro_price_bull']
-        c.macro_risk_reward_ratio = band['macro_risk_reward_ratio']
+        if can_reuse_persisted:
+            impact_score = float(c.persisted_macro_impact_score)  # type: ignore[arg-type]
+            stance = str(c.persisted_macro_stance or 'Neutral')
+            ret_adj_pct = float(c.persisted_macro_return_shift_pct or 0.0)
+            drivers = str(c.persisted_macro_drivers or '')
+            c.macro_impact_score = impact_score
+            c.macro_stance = stance
+            c.macro_return_adj_pct = ret_adj_pct
+            c.macro_drivers = drivers
+            c.macro_downside_risk_pct = c.persisted_macro_downside_risk_pct
+            c.macro_risk_level = c.persisted_macro_risk_level
+            c.macro_price_bear = c.persisted_macro_price_bear
+            c.macro_price_base = c.persisted_macro_price_base
+            c.macro_price_bull = c.persisted_macro_price_bull
+            c.macro_risk_reward_ratio = c.persisted_macro_risk_reward_ratio
+        else:
+            band = compute_stock_macro_price_band(
+                price=c.price,
+                sector=c.sector,
+                macro_snap=macro_snap,
+                fair_value=c.fair_value,
+                mos_pct=c.mos_pct,
+                base_annual_vol=_compute_fallback_annual_vol(c.symbol),
+                debt_to_equity=c.debt_to_equity,
+                interest_coverage=c.interest_coverage,
+                is_net_cash=c.is_net_cash,
+                roe_pct=c.roe_pct,
+                flags=c.flags,
+                symbol=c.symbol,
+            )
+            impact_score = float(band['macro_impact_score'])
+            stance = str(band['macro_stance'])
+            ret_adj_pct = float(band['macro_return_shift_pct'])
+            drivers = str(band['macro_drivers'])
+            c.macro_impact_score = impact_score
+            c.macro_stance = stance
+            c.macro_return_adj_pct = ret_adj_pct
+            c.macro_drivers = drivers
+            c.macro_downside_risk_pct = band['macro_downside_risk_pct']
+            c.macro_risk_level = band['macro_risk_level']
+            c.macro_price_bear = band['macro_price_bear']
+            c.macro_price_base = band['macro_price_base']
+            c.macro_price_bull = band['macro_price_bull']
+            c.macro_risk_reward_ratio = band['macro_risk_reward_ratio']
         macro_norm = clamp((impact_score + 100.0) / 2.0, 0.0, 100.0)
         risk_penalty = 3.5 if c.macro_risk_level == 'High' else (1.5 if c.macro_risk_level == 'Elevated' else 0.0)
         c.investability_score = round(clamp(0.87 * c.investability_score + 0.13 * macro_norm - risk_penalty, 0.0, 100.0), 1)
@@ -1604,7 +1688,7 @@ def optimize_portfolio(
 
     universe = _build_candidate_universe(eff_horizon, risk_free_rate_pct=risk_free_rate_pct)
     if enable_macro_overlay:
-        _apply_macro_overlay_to_universe(universe, macro_snap)
+        _apply_macro_overlay_to_universe(universe, macro_snap, has_override=bool(macro_override_factors))
 
     held_raw: List[Dict[str, Any]] = []
     if use_saved_portfolio:

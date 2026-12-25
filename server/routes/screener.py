@@ -309,7 +309,7 @@ async def get_screener(
                 'macro_drivers': (score.macro_drivers if (score and score.macro_drivers) else m_drivers),
                 'macro_regime_version': score.macro_regime_version if score else None,
                 'macro_regime_stale': bool(
-                    (score.macro_regime_version if score else None) != macro_snap.get('macro_regime_version')
+                    score is not None and score.macro_regime_version != macro_snap.get('macro_regime_version')
                 ),
                 'macro_coverage': score.macro_coverage if (score and score.macro_coverage is not None) else None,
                 'macro_adjustment_pts': _r2(score.macro_adjustment_pts) if score else None,
@@ -424,7 +424,7 @@ async def get_screener(
     filtered.sort(key=key_fn, reverse=reverse)
 
     active_ver = macro_snap.get('macro_regime_version')
-    stale_macro_rows_count = sum(1 for r in rows if r.get('macro_regime_version') != active_ver)
+    stale_macro_rows_count = sum(1 for r in rows if r.get('macro_regime_stale'))
 
     return {
         'items': filtered,

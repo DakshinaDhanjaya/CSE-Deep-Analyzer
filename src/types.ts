@@ -445,6 +445,7 @@ export interface ScreenerRow {
   core_pe?: number | null;
   valuation_confidence?: string;
   valuation_guard_reason?: string | null;
+  rating_cap_reason?: string | null;
   macro_impact_score?: number | null;
   macro_stance?: string | null;
   macro_return_adj_pct?: number | null;
@@ -572,6 +573,7 @@ export interface FairValueSummary {
   core_pe?: number | null;
   valuation_confidence?: string;
   valuation_guard_reason?: string | null;
+  rating_cap_reason?: string | null;
   macro_impact_score?: number | null;
   macro_stance?: string | null;
   macro_return_adj_pct?: number | null;

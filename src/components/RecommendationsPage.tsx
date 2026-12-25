@@ -117,9 +117,9 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
     setError(null);
     try {
       const params = new URLSearchParams();
-      if (rating !== 'ALL') params.set('rating', rating);
+      if (applySlMacro && rating !== 'ALL') params.set('rating', rating);
       if (sector !== 'ALL') params.set('sector', sector);
-      if (minScore.trim() !== '') params.set('minScore', minScore.trim());
+      if (applySlMacro && minScore.trim() !== '') params.set('minScore', minScore.trim());
       if (hideIlliquid) params.set('hideIlliquid', 'true');
       if (hideLowConfidence) params.set('hideLowConfidence', 'true');
       if (search.trim()) params.set('search', search.trim());
@@ -145,7 +145,7 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setReconciliation(d))
       .catch(() => null);
-  }, [rating, sector, minScore, hideIlliquid, hideLowConfidence, sortBy, sortDir]);
+  }, [rating, sector, minScore, hideIlliquid, hideLowConfidence, sortBy, sortDir, applySlMacro]);
 
   useEffect(() => {
     if (viewMode === 'screener') return;
@@ -275,6 +275,122 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
     }
   };
 
+  const isMacroRatingNote = (n?: string | null) => {
+    if (!n) return false;
+    const low = n.toLowerCase();
+    return low.includes('macro headwind') || low.includes('high downside risk') || low.includes('macro downside');
+  };
+
+  const getDisplayedItems = (): ScreenerRow[] => {
+    const ratingRankMap: Record<string, number> = {
+      'Strong Buy': 5,
+      Buy: 4,
+      Hold: 3,
+      Sell: 2,
+      'Strong Sell': 1,
+      'Insufficient data': 0,
+    };
+    const effective = applySlMacro
+      ? items
+      : items
+          .map((r) => {
+            const rawNote = r.rating_note || r.rating_cap_reason;
+            const cleanNote = isMacroRatingNote(rawNote) ? null : rawNote;
+            return {
+              ...r,
+              composite: r.base_composite ?? r.composite,
+              rating: (r.base_rating as ScreenerRow['rating']) || r.rating,
+              rating_note: cleanNote,
+              rating_cap_reason: isMacroRatingNote(r.rating_cap_reason) ? null : r.rating_cap_reason,
+            };
+          })
+          .sort((a, b) => {
+            const dir = sortDir === 'asc' ? 1 : -1;
+            const cDiff = (a.composite ?? -1) - (b.composite ?? -1);
+            if (sortBy === 'actionable') {
+              const rDiff = (ratingRankMap[a.rating] ?? 0) - (ratingRankMap[b.rating] ?? 0);
+              if (rDiff !== 0) return rDiff * dir;
+              const iDiff = (a.investor_conviction_score ?? -1) - (b.investor_conviction_score ?? -1);
+              if (iDiff !== 0) return iDiff * dir;
+              return cDiff * dir;
+            }
+            if (sortBy === 'investor_conviction') {
+              const iDiff = (a.investor_conviction_score ?? -1) - (b.investor_conviction_score ?? -1);
+              return (iDiff !== 0 ? iDiff : cDiff) * dir;
+            }
+            if (sortBy === 'trader_setup') {
+              const tDiff = (a.trader_setup_score ?? -1) - (b.trader_setup_score ?? -1);
+              return (tDiff !== 0 ? tDiff : cDiff) * dir;
+            }
+            if (sortBy === 'composite') {
+              return cDiff * dir;
+            }
+            return cDiff * dir;
+          });
+    const minScoreNum = minScore.trim() !== '' ? Number(minScore.trim()) : null;
+    return effective.filter((r) => {
+      if (!applySlMacro) {
+        if (rating === 'Technical only' && !r.technical_only) return false;
+        if (rating !== 'ALL' && rating !== 'Technical only' && r.rating !== rating) return false;
+        if (minScoreNum != null && Number.isFinite(minScoreNum) && (r.composite ?? -1) < minScoreNum) return false;
+      }
+      if (safetyFilter === 'Safe' && r.safety_grade !== 'Safe') return false;
+      if (
+        safetyFilter === 'SafeModerate' &&
+        r.safety_grade !== 'Safe' &&
+        r.safety_grade !== 'Moderate'
+      ) {
+        return false;
+      }
+      if (safetyFilter === 'HideHighRisk' && r.safety_grade === 'High Risk') return false;
+      if (activePreset === 'safe_buys') {
+        return (r.rating === 'Strong Buy' || r.rating === 'Buy') && r.safety_grade === 'Safe';
+      }
+      if (activePreset === 'undervalued_safe') {
+        const safeOk = r.safety_grade === 'Safe' || r.safety_grade === 'Moderate';
+        const peEff = r.pe ?? r.tv_pe_ttm;
+        const pbEff = r.pb ?? r.tv_pb_fq;
+        const valOk =
+          (r.margin_of_safety_pct != null && r.margin_of_safety_pct > 0) ||
+          (peEff != null && peEff > 0 && peEff < 8) ||
+          (pbEff != null && pbEff > 0 && pbEff < 1);
+        return safeOk && valOk;
+      }
+      if (activePreset === 'high_quality_moats') {
+        const roeEff = r.roe ?? r.tv_roe;
+        return (
+          r.safety_grade === 'Safe' &&
+          ((r.roic != null && r.roic >= 15) || (roeEff != null && roeEff >= 15))
+        );
+      }
+      if (activePreset === 'banks_finance') {
+        const sec = (r.sector || '').toLowerCase();
+        return sec.includes('bank') || sec.includes('diversified financial');
+      }
+      if (activePreset === 'red_flagged') {
+        if (
+          !(
+            r.safety_grade === 'Caution' ||
+            r.safety_grade === 'High Risk' ||
+            (r.red_flags != null && r.red_flags.length > 0)
+          )
+        ) {
+          return false;
+        }
+      }
+      if (activePlaybook === 'BUY_NOW') {
+        return r.action_status === 'BUY NOW (Aligned)';
+      }
+      if (activePlaybook === 'SMART_ACCUM') {
+        return r.smart_money_signal === 'Accumulation';
+      }
+      if (activePlaybook !== 'ALL') {
+        return (r.playbooks ?? []).includes(activePlaybook);
+      }
+      return true;
+    });
+  };
+
   const exportCsv = () => {
     const headers = [
       'Symbol',
@@ -318,7 +434,8 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
       'TargetPrice',
       'NetRRRatio',
     ];
-    const rows = items.map((r) => [
+    const exportSource = getDisplayedItems();
+    const rows = exportSource.map((r) => [
       r.symbol,
       `"${(r.name || '').replace(/"/g, '""')}"`,
       `"${(r.sector || '').replace(/"/g, '""')}"`,
@@ -752,92 +869,7 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
       </div>
 
       {(() => {
-        const ratingRankMap: Record<string, number> = {
-          'Strong Buy': 5,
-          Buy: 4,
-          Hold: 3,
-          Sell: 2,
-          'Strong Sell': 1,
-          'Insufficient data': 0,
-        };
-        const effectiveItems = applySlMacro
-          ? items
-          : items
-              .map((r) => ({
-                ...r,
-                composite: r.base_composite ?? r.composite,
-                rating: (r.base_rating as ScreenerRow['rating']) || r.rating,
-              }))
-              .sort((a, b) => {
-                const dir = sortDir === 'asc' ? 1 : -1;
-                if (sortBy === 'actionable') {
-                  const rDiff = (ratingRankMap[a.rating] ?? 0) - (ratingRankMap[b.rating] ?? 0);
-                  if (rDiff !== 0) return rDiff * dir;
-                  const iDiff = (a.investor_conviction_score ?? -1) - (b.investor_conviction_score ?? -1);
-                  if (iDiff !== 0) return iDiff * dir;
-                  return ((a.composite ?? -1) - (b.composite ?? -1)) * dir;
-                }
-                if (sortBy === 'composite') {
-                  return ((a.composite ?? -1) - (b.composite ?? -1)) * dir;
-                }
-                return 0;
-              });
-        const displayedItems = effectiveItems.filter((r) => {
-          if (safetyFilter === 'Safe' && r.safety_grade !== 'Safe') return false;
-          if (
-            safetyFilter === 'SafeModerate' &&
-            r.safety_grade !== 'Safe' &&
-            r.safety_grade !== 'Moderate'
-          ) {
-            return false;
-          }
-          if (safetyFilter === 'HideHighRisk' && r.safety_grade === 'High Risk') return false;
-          if (activePreset === 'safe_buys') {
-            return (r.rating === 'Strong Buy' || r.rating === 'Buy') && r.safety_grade === 'Safe';
-          }
-          if (activePreset === 'undervalued_safe') {
-            const safeOk = r.safety_grade === 'Safe' || r.safety_grade === 'Moderate';
-            const peEff = r.pe ?? r.tv_pe_ttm;
-            const pbEff = r.pb ?? r.tv_pb_fq;
-            const valOk =
-              (r.margin_of_safety_pct != null && r.margin_of_safety_pct > 0) ||
-              (peEff != null && peEff > 0 && peEff < 8) ||
-              (pbEff != null && pbEff > 0 && pbEff < 1);
-            return safeOk && valOk;
-          }
-          if (activePreset === 'high_quality_moats') {
-            const roeEff = r.roe ?? r.tv_roe;
-            return (
-              r.safety_grade === 'Safe' &&
-              ((r.roic != null && r.roic >= 15) || (roeEff != null && roeEff >= 15))
-            );
-          }
-          if (activePreset === 'banks_finance') {
-            const sec = (r.sector || '').toLowerCase();
-            return sec.includes('bank') || sec.includes('diversified financial');
-          }
-          if (activePreset === 'red_flagged') {
-            if (
-              !(
-                r.safety_grade === 'Caution' ||
-                r.safety_grade === 'High Risk' ||
-                (r.red_flags != null && r.red_flags.length > 0)
-              )
-            ) {
-              return false;
-            }
-          }
-          if (activePlaybook === 'BUY_NOW') {
-            return r.action_status === 'BUY NOW (Aligned)';
-          }
-          if (activePlaybook === 'SMART_ACCUM') {
-            return r.smart_money_signal === 'Accumulation';
-          }
-          if (activePlaybook !== 'ALL') {
-            return (r.playbooks ?? []).includes(activePlaybook);
-          }
-          return true;
-        });
+        const displayedItems = getDisplayedItems();
         const colSpanCount = 9;
         const thCls = `text-[10px] font-semibold uppercase tracking-wider py-2.5 px-2.5 ${
           isDark ? 'text-slate-400' : 'text-slate-500'
@@ -989,7 +1021,12 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
           tone={medianMos != null && medianMos > 0 ? 'emerald' : 'amber'}
           subtext={`${mosVals.length} valued stocks`}
         />
-        <KpiCard label="Macro Tailwinds" value={tailwindCount} tone={tailwindCount > 0 ? 'emerald' : 'blue'} subtext="Favorable SL macro stance" />
+        <KpiCard
+          label="Macro Tailwinds"
+          value={applySlMacro ? tailwindCount : '—'}
+          tone={!applySlMacro ? 'default' : tailwindCount > 0 ? 'emerald' : 'blue'}
+          subtext={applySlMacro ? 'Favorable SL macro stance' : 'Macro overlay OFF'}
+        />
       </div>
 
       <div className={`${t.card} flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5`}>
@@ -1942,7 +1979,16 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                           <div>
                             <div className={t.microLabel}>Net R:R (2.24% fees)</div>
                             <div className={`font-bold ${t.heading}`}>
-                              {r.net_rr_ratio != null && r.net_rr_ratio > 0 ? `1 : ${r.net_rr_ratio.toFixed(2)}` : '-'}
+                              {r.net_rr_ratio != null && r.net_rr_ratio > 0 ? (
+                                `${r.net_rr_ratio.toFixed(2)}x`
+                              ) : (
+                                <span
+                                  className={`${pillCls} ${getBadgeClass('slate', isDark)} font-normal`}
+                                  title={`Trade Net R:R unavailable: ${r.net_rr_block_reason || 'No Stop/Target'}`}
+                                >
+                                  {r.net_rr_block_reason || 'No Target'}
+                                </span>
+                              )}
                             </div>
                           </div>
                           <div>

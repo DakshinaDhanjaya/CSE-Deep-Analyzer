@@ -648,3 +648,57 @@ def test_per_stock_monte_carlo_wht_fees_real_and_xirr(optimizer_db: sqlite3.Conn
     assert f['net_exit_p50_lkr'] < f['terminal_values']['p50']
     assert -50.0 < f['xirr_p50_pct'] < 100.0
     assert f['xirr_p10_pct'] <= f['xirr_p50_pct'] <= f['xirr_p90_pct']
+
+
+def test_optimizer_reuses_persisted_scores_fv_and_v2_macro(optimizer_db: sqlite3.Connection) -> None:
+    from server.services.portfolio_optimizer import _apply_macro_overlay_to_universe, _build_candidate_universe
+    from server.services.macro_regime import get_current_macro_regime
+
+    upsert_company(CompanyRecord(symbol='SYNCX.N0000', name='Sync Parity Bank', sector='Banks', quantity_issued=100_000_000.0))
+    upsert_prices_bulk([
+        PriceBar(symbol='SYNCX.N0000', date=f'2026-11-{1 + (i % 28):02d}', close=100.0, volume=50000, turnover=5_000_000.0)
+        for i in range(30)
+    ])
+    upsert_score(ScoreRecord(
+        symbol='SYNCX.N0000',
+        composite=74.0,
+        base_composite=74.7,
+        rating='Strong Buy',
+        base_rating='Strong Buy',
+        confidence='High',
+        pillars={
+            'valuation': PillarScore(key='valuation', label='Valuation', score=82.0, weight=30, effective_weight=30),
+            'quality': PillarScore(key='quality', label='Quality', score=80.0, weight=30, effective_weight=30),
+            'growth': PillarScore(key='growth', label='Growth', score=70.0, weight=20, effective_weight=20),
+            'momentum': PillarScore(key='momentum', label='Momentum', score=55.0, weight=20, effective_weight=20),
+        },
+        drivers=ScoreDriversPayload(rating_eligible=True, safety_grade='Safe', metrics=ScoreDriversMetrics(pe=5.0, pb=0.8, roe=18.0)),
+        flags=[],
+        computed_at='2026-12-25T00:00:00Z',
+        fair_value=160.0,
+        mos_pct=37.5,
+        macro_regime_version='top10_v2_calibrated',
+        macro_impact_score=-11.6,
+        macro_stance='Neutral',
+        macro_drivers='CBSL Rates (-0.3)',
+        macro_return_shift_pct=-0.8,
+        macro_price_bear=95.0,
+        macro_price_base=118.0,
+        macro_price_bull=145.0,
+        macro_downside_risk_pct=18.2,
+        macro_risk_level='Moderate',
+        macro_risk_reward_ratio=3.15,
+    ))
+    snap = get_current_macro_regime()
+    univ = _build_candidate_universe(3.0)
+    _apply_macro_overlay_to_universe(univ, snap, has_override=False)
+    c = univ['SYNCX.N0000']
+    assert c.fair_value == 160.0
+    assert c.mos_pct == 37.5
+    assert c.macro_impact_score == -11.6
+    assert c.macro_stance == 'Neutral'
+    assert c.macro_price_bear == 95.0
+    assert c.macro_price_base == 118.0
+    assert c.macro_price_bull == 145.0
+    assert c.macro_risk_level == 'Moderate'
+    assert c.macro_risk_reward_ratio == 3.15

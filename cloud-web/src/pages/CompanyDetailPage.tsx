@@ -47,6 +47,35 @@ import { supabase } from '../lib/supabase.ts';
 
 type DetailTab = 'overview' | 'radar' | 'financials' | 'ratios';
 
+function computeDetailNetRrBlockReason(score: ScoreRow | null, latestPrice: number | null): string {
+  if (!score) return 'No Data';
+  if (score.rating === 'Insufficient data') return 'No Data';
+  if (score.rating === 'Sell' || score.rating === 'Strong Sell') return 'Sell';
+  if (score.safety_tier === 'High Risk') return 'High Risk';
+  const flags = Array.isArray(score.flags_json) ? score.flags_json : [];
+  const note = String(score.rating_note || '').toLowerCase();
+  if (flags.some((f) => String(f).includes('Severely stale')) || note.includes('severely stale')) {
+    return 'Stale >18m';
+  }
+  const q = extractQuantInsights(score as any);
+  const redFlags = Array.isArray(score.drivers_json?.red_flags) ? score.drivers_json.red_flags : [];
+  if (q.valueTrapFlag || redFlags.includes('Value Trap Risk')) return 'Value Trap';
+  if (
+    (score.market_stage || '').startsWith('Stage 4') &&
+    (score.action_status === 'AVOID / EXIT' ||
+      ((score.safety_tier === 'Caution' || score.safety_tier === 'High Risk') &&
+        (q.beneishFlag || q.valueTrapFlag || (q.maxDrawdown252d != null && q.maxDrawdown252d >= 50))))
+  ) {
+    return 'Stage 4';
+  }
+  if (score.fair_value != null && latestPrice != null && latestPrice > 0 && score.fair_value <= latestPrice * 1.023) {
+    return 'FV < Px';
+  }
+  if (score.net_rr_ratio === 0) return 'FV < Px';
+  if (score.fair_value == null && !(score.market_stage || '').startsWith('Stage 2')) return 'No FV';
+  return 'No Stop/Target';
+}
+
 export default function CompanyDetailPage() {
   const { symbol = '' } = useParams();
   const decodedSym = decodeURIComponent(symbol).toUpperCase();
@@ -290,7 +319,21 @@ export default function CompanyDetailPage() {
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs font-mono">
               <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">Entry Zone</div><div className="font-bold text-white">{score?.entry_zone_low != null && score?.entry_zone_high != null ? `${score.entry_zone_low.toFixed(2)} – ${score.entry_zone_high.toFixed(2)}` : '—'}</div></div>
               <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">Stop / Target</div><div className="font-bold"><span className="text-rose-400">{fmtNum(score?.stop_loss)}</span> / <span className="text-emerald-400">{fmtNum(score?.target_price)}</span></div></div>
-              <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">Net R:R</div><div className="font-bold text-white">{score?.net_rr_ratio != null ? `${score.net_rr_ratio.toFixed(2)}x` : '—'}</div></div>
+              <div className="glass-sub p-2.5">
+                <div className="text-[10px] text-slate-400">Net R:R</div>
+                <div className="font-bold text-white">
+                  {score?.net_rr_ratio != null && score.net_rr_ratio > 0 ? (
+                    `${score.net_rr_ratio.toFixed(2)}x`
+                  ) : (
+                    <span
+                      className="inline-flex px-1.5 py-0.5 rounded border text-[9px] font-sans font-normal tag-neutral whitespace-nowrap"
+                      title={`Trade Net R:R unavailable: ${computeDetailNetRrBlockReason(score, curPrice)}`}
+                    >
+                      {computeDetailNetRrBlockReason(score, curPrice)}
+                    </span>
+                  )}
+                </div>
+              </div>
               <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">Upside / Risk</div><div className="font-bold"><span className="text-emerald-400">{fmtSigned(score?.net_upside_pct, 1, '%')}</span> / <span className="text-rose-400">{fmtNum(score?.net_risk_pct, 1)}%</span></div></div>
               <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">Fair Value / MoS</div><div className="font-bold text-white">Rs {fmtNum(score?.fair_value, 1)} <span className={(score?.mos_pct ?? 0) >= 10 ? 'text-emerald-400' : 'text-slate-300'}>({fmtSigned(score?.mos_pct, 1, '%')})</span></div></div>
               <div className="glass-sub p-2.5"><div className="text-[10px] text-slate-400">Base MoS / Macro</div><div className="font-bold text-slate-200">{fmtSigned(score?.base_mos_pct, 1, '%')} · {fmtSigned(score?.macro_impact_score, 1)}</div></div>

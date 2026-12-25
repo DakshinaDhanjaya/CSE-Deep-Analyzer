@@ -543,5 +543,100 @@ def test_net_rr_restoration_and_block_reasons():
     assert compute_net_rr_block_reason(_mk(fv=120.0, rr=1.8), 100.0) is None
 
 
+def test_unscored_equity_not_flagged_stale_macro():
+    from fastapi.testclient import TestClient
+    from server.app import create_app
+    from server.db.companies import upsert_company
+    from server.db.connection import create_database, set_db_for_tests
+    from server.models import CompanyRecord
+
+    conn = create_database(':memory:')
+    set_db_for_tests(conn)
+    try:
+        upsert_company(CompanyRecord(symbol='FVH.N0000', name='Falcon Valley Hydro', sector='Utilities'))
+        client = TestClient(create_app())
+        sc = client.get('/api/screener').json()
+        assert sc['macro_context']['stale_macro_rows_count'] == 0
+        row = next(r for r in sc['items'] if r['symbol'] == 'FVH.N0000')
+        assert row['macro_regime_stale'] is False
+    finally:
+        set_db_for_tests(None)
+        conn.close()
+
+
+def test_stage4_strong_buy_gate_specific_notes_and_conviction_curve():
+    from server.services.calibration import (
+        apply_institutional_rating_gates,
+        compress_conviction_score,
+        compute_investor_trader_scores,
+    )
+
+    # Stage 4 (Downtrend) blocks Strong Buy -> Buy with explicit note
+    r_s4, n_s4 = apply_institutional_rating_gates(
+        composite=72.0,
+        base_composite=72.5,
+        rating_eligible=True,
+        data_source='db',
+        confidence='High',
+        safety_tier='Safe',
+        valuation_score=80.0,
+        quality_score=80.0,
+        momentum_score=50.0,
+        mos_pct=30.0,
+        macro_impact_score=-5.0,
+        macro_stance='Neutral',
+        flags=[],
+        red_flags=[],
+        scored_pillars=['valuation', 'quality', 'growth', 'momentum'],
+        market_stage='Stage 4 (Downtrend)',
+    )
+    assert r_s4 == 'Buy'
+    assert n_s4 == 'Capped at Buy: Stage 4 (Downtrend)'
+
+    # ALLI-like: Moderate safety + Macro Headwind (-17.2) -> exact failed reasons
+    r_alli, n_alli = apply_institutional_rating_gates(
+        composite=79.1,
+        base_composite=80.1,
+        rating_eligible=True,
+        data_source='db',
+        confidence='Medium',
+        safety_tier='Moderate',
+        valuation_score=85.8,
+        quality_score=86.5,
+        momentum_score=52.6,
+        mos_pct=44.7,
+        macro_impact_score=-17.2,
+        macro_stance='Headwind',
+        flags=[],
+        red_flags=[],
+        scored_pillars=['valuation', 'quality', 'growth', 'momentum'],
+        market_stage='Stage 1 (Basing)',
+    )
+    assert r_alli == 'Buy'
+    assert n_alli is not None
+    assert 'Safety Moderate' in n_alli
+    assert 'Macro Headwind (-17.2)' in n_alli
+
+    # Smooth upper-tail compression prevents 100.0 pile-ups and preserves strict ordering
+    s1 = compress_conviction_score(92.0)
+    s2 = compress_conviction_score(100.0)
+    s3 = compress_conviction_score(108.0)
+    assert 88.0 < s1 < s2 < s3 < 100.0
+
+    inv_a = compute_investor_trader_scores(
+        valuation_score=82.0, quality_score=82.0, growth_score=75.0, momentum_score=55.0,
+        liquidity_score=85.0, safety_tier='Safe', mos_pct=30.0, rs_rating=70,
+        market_stage='Stage 1 (Basing)', smart_money_signal='Neutral', vcp_tightness=0.8,
+        net_rr_ratio=2.5, rating='Strong Buy', longitudinal_bonus=0.0,
+    )['investor_conviction_score']
+    inv_b = compute_investor_trader_scores(
+        valuation_score=90.0, quality_score=92.0, growth_score=85.0, momentum_score=55.0,
+        liquidity_score=90.0, safety_tier='Safe', mos_pct=40.0, rs_rating=70,
+        market_stage='Stage 1 (Basing)', smart_money_signal='Neutral', vcp_tightness=0.8,
+        net_rr_ratio=2.5, rating='Strong Buy', longitudinal_bonus=3.0,
+    )['investor_conviction_score']
+    assert inv_a < inv_b < 100.0
+
+
 
 
