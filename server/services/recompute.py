@@ -1129,6 +1129,27 @@ def recompute_all_scores() -> Dict[str, Any]:
                 prices_map[company.symbol] = prices
                 price_bars_count_map[company.symbol] = len(prices)
                 if not reports and not prices:
+                    # Stamp existing orphan score rows (0 reports, 0 prices) so macro_regime_version never stays NULL
+                    from ..db.scores import get_score_by_symbol as _get_sc
+                    existing_orphan = _get_sc(company.symbol)
+                    if existing_orphan is not None:
+                        from .macro_regime import get_current_macro_regime as _get_m_orph
+                        _m_orph = _get_m_orph()
+                        existing_orphan.rating = 'Insufficient data'
+                        existing_orphan.base_rating = 'Insufficient data'
+                        existing_orphan.composite = None
+                        existing_orphan.base_composite = None
+                        existing_orphan.macro_regime_version = _m_orph.get('macro_regime_version') or 'top10_v2_calibrated'
+                        existing_orphan.macro_coverage = _m_orph.get('macro_coverage')
+                        existing_orphan.macro_price_bear = None
+                        existing_orphan.macro_price_base = None
+                        existing_orphan.macro_price_bull = None
+                        existing_orphan.macro_upside_pct = None
+                        existing_orphan.macro_downside_pct = None
+                        existing_orphan.macro_risk_reward_ratio = None
+                        existing_orphan.target_price = None
+                        existing_orphan.net_rr_ratio = None
+                        upsert_score(existing_orphan)
                     continue
                 canon_sector = normalize_sector_name(company.sector)
                 benchmark = get_sector_benchmark(canon_sector) or get_sector_benchmark(company.sector)
@@ -1348,6 +1369,50 @@ def recompute_all_scores() -> Dict[str, Any]:
             sc.drivers.investor_conviction_score = inv_s
             sc.drivers.trader_setup_score = post_sub['trader_setup_score']
         saved_count = upsert_scores_bulk(finalized, calibration)
+        # Stamp any leftover non-equity / orphan rows in scores (e.g., .U0000 Units, .R0000 Rights)
+        # so macro_regime_version is never NULL anywhere in the scores table.
+        try:
+            from ..db.connection import get_db as _get_db_stamp
+            from .macro_regime import get_current_macro_regime as _get_m_stamp
+            _m_stamp = _get_m_stamp()
+            _stamp_ver = _m_stamp.get('macro_regime_version') or 'top10_v2_calibrated'
+            _stamp_cov = _m_stamp.get('macro_coverage')
+            _db_s = _get_db_stamp()
+            _stale_rows = _db_s.execute(
+                'SELECT symbol, rating FROM scores WHERE macro_regime_version IS NULL OR macro_regime_version != ?',
+                (_stamp_ver,),
+            ).fetchall()
+            _non_eq_or_insuff = [
+                (r['symbol'] if isinstance(r, dict) or hasattr(r, 'keys') else r[0],)
+                for r in _stale_rows
+                if (not is_equity_symbol(r['symbol'] if hasattr(r, 'keys') else r[0]))
+                or ((r['rating'] if hasattr(r, 'keys') else r[1]) == 'Insufficient data')
+            ]
+            if _non_eq_or_insuff:
+                _db_s.executemany(
+                    """
+                    UPDATE scores
+                       SET rating = 'Insufficient data',
+                           base_rating = 'Insufficient data',
+                           composite = NULL,
+                           base_composite = NULL,
+                           macro_regime_version = ?,
+                           macro_coverage = ?,
+                           macro_price_bear = NULL,
+                           macro_price_base = NULL,
+                           macro_price_bull = NULL,
+                           macro_upside_pct = NULL,
+                           macro_downside_pct = NULL,
+                           macro_risk_reward_ratio = NULL,
+                           target_price = NULL,
+                           net_rr_ratio = NULL
+                     WHERE symbol = ?
+                    """,
+                    [(_stamp_ver, _stamp_cov, sym_t[0]) for sym_t in _non_eq_or_insuff],
+                )
+                _db_s.commit()
+        except Exception:
+            pass
         try:
             from .ratios import recompute_all_computed_ratios
             recompute_all_computed_ratios()

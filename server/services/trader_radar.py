@@ -422,12 +422,19 @@ def classify_action_and_playbooks(
         out['target_price'] = None
         out['net_rr_ratio'] = None
         out['net_upside_pct'] = None
-        out['rr_invalid_reason'] = 'Blocked: Sell / High Risk / Avoid'
+        if rating in ('Sell', 'Strong Sell'):
+            out['rr_invalid_reason'] = 'Sell'
+        elif safety_tier == 'High Risk':
+            out['rr_invalid_reason'] = 'High Risk'
+        elif 'Value Trap Risk' in red_flags:
+            out['rr_invalid_reason'] = 'Value Trap'
+        else:
+            out['rr_invalid_reason'] = 'High Risk'
     elif stage4_forensic_block:
         out['target_price'] = None
         out['net_rr_ratio'] = None
         out['net_upside_pct'] = None
-        out['rr_invalid_reason'] = 'Blocked: Stage 4 with Caution / Forensic Red Flag'
+        out['rr_invalid_reason'] = 'Stage 4'
     return out
 
 
@@ -708,25 +715,28 @@ def compute_cse_trader_radar(
     stop_loss = _r2(max(price * 0.85, min(price * 0.94, raw_stop)))
     stop_clamped_flag = raw_stop < price * 0.85
 
-    # Phase 1.2 + Finalize: Never project upside target / Net R:R on Sell, Strong Sell, or High Risk stocks
+    # Restore valid Net R:R for stocks with positive fee-adjusted upside (FV > 1.023 * price)
+    # Block strictly unsafe/invalid setups (Sell/Strong Sell/High Risk/Insufficient/FV<=Px)
     target_price: Optional[float] = None
     rr_invalid_reason: Optional[str] = None
     is_blocked_risk = rating in ('Sell', 'Strong Sell') or safety_tier == 'High Risk'
-    is_overvalued = fair_value is not None and fair_value <= price * 1.05
-    if is_blocked_risk:
+    if rating == 'Insufficient data':
         target_price = None
-        rr_invalid_reason = 'Blocked: Sell / High Risk / Avoid'
-    elif is_overvalued and market_stage in ('Stage 3 (Topping)', 'Stage 4 (Downtrend)'):
+        rr_invalid_reason = 'No Data'
+    elif is_blocked_risk:
         target_price = None
-        rr_invalid_reason = 'No valid risk-reward: overvalued / downtrend'
-    elif fair_value is not None and fair_value > price * 1.05:
-        target_price = _r2(max(price * 1.03, min(float(fair_value), price * 2.0)))
+        rr_invalid_reason = 'Sell' if rating in ('Sell', 'Strong Sell') else 'High Risk'
+    elif fair_value is not None and fair_value <= price * 1.023:
+        target_price = None
+        rr_invalid_reason = 'FV < Px'
+    elif fair_value is not None and fair_value > price * 1.023:
+        target_price = _r2(min(float(fair_value), price * 2.0))
     elif market_stage == 'Stage 2 (Uptrend)':
         tech_cap = min(high_52w, price + 2.5 * atr14) if high_52w > price else (price + 2.5 * atr14)
         target_price = _r2(max(price * 1.03, tech_cap))
     else:
         target_price = None
-        rr_invalid_reason = 'No valid risk-reward: awaiting fair value or Stage 2 confirmation'
+        rr_invalid_reason = 'No Stop/Target'
 
     net_upside_pct: Optional[float] = None
     net_risk_pct: Optional[float] = None
@@ -818,6 +828,48 @@ def assign_cse_rs_ratings(raw_scores: Dict[str, Optional[float]]) -> Dict[str, O
         pct = int(round(1.0 + (idx / float(n - 1)) * 98.0))
         ratings[sym] = max(1, min(99, pct))
     return ratings
+
+
+def compute_net_rr_block_reason(score: Any, latest_price: Optional[float] = None) -> Optional[str]:
+    """Return a concise UI block reason when net_rr_ratio is None, or None if valid."""
+    if score is None:
+        return 'No Data'
+    rr = getattr(score, 'net_rr_ratio', None) if not isinstance(score, dict) else score.get('net_rr_ratio')
+    if rr is not None and float(rr) > 0:
+        return None
+    rating = str(getattr(score, 'rating', '') if not isinstance(score, dict) else (score.get('rating') or ''))
+    safety = str(getattr(score, 'safety_tier', '') if not isinstance(score, dict) else (score.get('safety_tier') or ''))
+    flags = list(getattr(score, 'flags', None) or []) if not isinstance(score, dict) else list(score.get('flags') or [])
+    stage = str(getattr(score, 'market_stage', '') if not isinstance(score, dict) else (score.get('market_stage') or ''))
+    action = str(getattr(score, 'action_status', '') if not isinstance(score, dict) else (score.get('action_status') or ''))
+    drv = getattr(score, 'drivers', None) if not isinstance(score, dict) else (score.get('drivers') or {})
+    red_flags = list(getattr(drv, 'red_flags', None) or []) if not isinstance(drv, dict) else list(drv.get('red_flags') or [])
+    beneish = bool(getattr(drv, 'beneish_flag', False)) if not isinstance(drv, dict) else bool(drv.get('beneish_flag'))
+    vt = bool(getattr(drv, 'value_trap_flag', False)) if not isinstance(drv, dict) else bool(drv.get('value_trap_flag'))
+    mdd = getattr(drv, 'max_drawdown_252d', None) if not isinstance(drv, dict) else drv.get('max_drawdown_252d')
+    fv = getattr(score, 'fair_value', None) if not isinstance(score, dict) else score.get('fair_value')
+    if rating == 'Insufficient data':
+        return 'No Data'
+    if rating in ('Sell', 'Strong Sell'):
+        return 'Sell'
+    if safety == 'High Risk':
+        return 'High Risk'
+    if 'Severely stale filing (>18m)' in flags:
+        return 'Stale >18m'
+    if vt or 'Value Trap Risk' in red_flags:
+        return 'Value Trap'
+    if stage.startswith('Stage 4') and (
+        action == 'AVOID / EXIT'
+        or (safety in ('Caution', 'High Risk') and (beneish or vt or (mdd is not None and float(mdd) >= 50.0)))
+    ):
+        return 'Stage 4'
+    if fv is not None and latest_price is not None and float(latest_price) > 0 and float(fv) <= float(latest_price) * 1.023:
+        return 'FV < Px'
+    if rr is not None and float(rr) == 0.0:
+        return 'FV < Px'
+    if fv is None and not stage.startswith('Stage 2'):
+        return 'No FV'
+    return 'No Stop/Target'
 
 
 def score_to_radar_dict(score: Any) -> Dict[str, Any]:

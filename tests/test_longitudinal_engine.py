@@ -369,4 +369,4 @@ def test_part_a_stage4_caution_forensic_blocks_rr() -> None:
     assert out['target_price'] is None
     assert out['net_rr_ratio'] is None
     assert out['net_upside_pct'] is None
-    assert out['rr_invalid_reason'] == 'Blocked: Stage 4 with Caution / Forensic Red Flag'
+    assert out['rr_invalid_reason'] == 'Stage 4'

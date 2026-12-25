@@ -90,7 +90,7 @@ def test_overvalued_downtrend_has_no_fake_rr() -> None:
     )
     assert res['target_price'] is None
     assert res['net_rr_ratio'] is None
-    assert 'Blocked: Sell / High Risk / Avoid' in str(res.get('rr_invalid_reason') or '')
+    assert res.get('rr_invalid_reason') == 'Sell'
 
 
 def test_single_day_crossing_low_clv_does_not_trigger_accumulation() -> None:
@@ -376,7 +376,7 @@ def test_sell_high_risk_blocks_target_and_rr_even_with_high_mos() -> None:
     assert res['target_price'] is None
     assert res['net_rr_ratio'] is None
     assert res['net_upside_pct'] is None
-    assert res['rr_invalid_reason'] == 'Blocked: Sell / High Risk / Avoid'
+    assert res['rr_invalid_reason'] == 'Sell'
 
 
 def test_quiet_low_volume_drift_is_neutral_not_distribution() -> None:

@@ -34,6 +34,51 @@ import {
   techBadgeClass,
 } from '../lib/format.ts';
 
+function computeNetRrBlockReason(it: ScreenerItem): string {
+  const backendReason = (it as any).net_rr_block_reason;
+  if (typeof backendReason === 'string' && backendReason.trim()) return backendReason.trim();
+  if (it.rating === 'Insufficient data') return 'No Data';
+  if (it.rating === 'Sell' || it.rating === 'Strong Sell') return 'Sell';
+  if (it.safety_tier === 'High Risk') return 'High Risk';
+  const flags = Array.isArray(it.flags_json) ? it.flags_json : [];
+  const note = String(it.rating_note || '').toLowerCase();
+  if (flags.some((f) => String(f).includes('Severely stale')) || note.includes('severely stale')) {
+    return 'Stale >18m';
+  }
+  const q = extractQuantInsights(it as any);
+  const redFlags = Array.isArray(it.red_flags) ? it.red_flags : [];
+  if (q.valueTrapFlag || redFlags.includes('Value Trap Risk')) return 'Value Trap';
+  if (
+    (it.market_stage || '').startsWith('Stage 4') &&
+    (it.action_status === 'AVOID / EXIT' ||
+      ((it.safety_tier === 'Caution' || it.safety_tier === 'High Risk') &&
+        (q.beneishFlag || q.valueTrapFlag || (q.maxDrawdown252d != null && q.maxDrawdown252d >= 50))))
+  ) {
+    return 'Stage 4';
+  }
+  if (it.fair_value != null && it.price != null && it.price > 0 && it.fair_value <= it.price * 1.023) {
+    return 'FV < Px';
+  }
+  if (it.net_rr_ratio === 0) return 'FV < Px';
+  if (it.fair_value == null && !(it.market_stage || '').startsWith('Stage 2')) return 'No FV';
+  return 'No Stop/Target';
+}
+
+function computeCloudOptExclusion(it: ScreenerItem): string | null {
+  const backendReason = (it as any).optimizer_exclusion_reason;
+  if (typeof backendReason === 'string' && backendReason.trim()) return backendReason.trim();
+  if (it.rating !== 'Strong Buy' && it.rating !== 'Buy') return null;
+  if ((it.market_stage || '').startsWith('Stage 4')) return 'Stage 4 (Downtrend)';
+  if (it.safety_tier === 'High Risk') return 'High Risk safety tier';
+  if (it.illiquid) return 'Illiquid order book';
+  const flags = Array.isArray(it.flags_json) ? it.flags_json : [];
+  if (flags.some((f) => String(f).includes('Severely stale'))) return 'Severely stale filing (>18m)';
+  const q = extractQuantInsights(it as any);
+  if (q.beneishFlag) return 'Beneish earnings flag';
+  if (q.valueTrapFlag) return 'Value Trap Risk';
+  return null;
+}
+
 const SECTOR_MODEL_LABELS: Record<string, string> = {
   bank: 'CSE Bank (CBSL)',
   finance_lfc: 'CSE Finance / Leasing',
@@ -869,8 +914,30 @@ export default function ScreenerPage() {
                               </span>
                             ) : <span className="text-[9px] text-[var(--text-muted)]">-</span>}
                             {it.illiquid && (
-                              <span data-tag-explain="High Risk" className="px-1 py-0.5 rounded border text-[8px] font-bold tag-risk-high cursor-pointer whitespace-nowrap" title="Illiquid order book">Illiq</span>
+                              <span data-tag-explain="High Risk" className="px-1 py-0.5 rounded border text-[8px] font-bold tag-risk-high cursor-pointer whitespace-nowrap" title="Illiquid order book">Illiquid</span>
                             )}
+                            {(() => {
+                              const q = extractQuantInsights(it as any);
+                              return (
+                                <>
+                                  {q.beneishFlag && (
+                                    <span data-tag-explain="Caution" className="px-1 py-0.5 rounded border text-[8px] font-bold tag-risk-high cursor-pointer whitespace-nowrap" title="Beneish M-Score earnings manipulation risk">Beneish</span>
+                                  )}
+                                  {q.valueTrapFlag && (
+                                    <span data-tag-explain="Caution" className="px-1 py-0.5 rounded border text-[8px] font-bold tag-risk-high cursor-pointer whitespace-nowrap" title="Value Trap risk">Value Trap</span>
+                                  )}
+                                  {q.severelyStale && (
+                                    <span data-tag-explain="Caution" className="px-1 py-0.5 rounded border text-[8px] font-bold tag-mod cursor-pointer whitespace-nowrap" title="Effective financial statements >18 months old">Stale &gt;18m</span>
+                                  )}
+                                  {q.quarterlyDeterioration && (
+                                    <span data-tag-explain="Caution" className="px-1 py-0.5 rounded border text-[8px] font-bold tag-mod cursor-pointer whitespace-nowrap" title="Latest quarterly profit YoY <= -30%">Q-Drop</span>
+                                  )}
+                                  {q.ccr5yCum != null && q.ccr5yCum < 0.6 && (
+                                    <span data-tag-explain="Caution" className="px-1 py-0.5 rounded border text-[8px] font-bold tag-mod cursor-pointer whitespace-nowrap" title={`Weak 5Y Cash Conversion (${q.ccr5yCum.toFixed(2)}x)`}>Weak CCR</span>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </div>
                         </td>
 
@@ -969,7 +1036,16 @@ export default function ScreenerPage() {
 
                         <td className="p-2.5 text-right font-mono">
                           <div className={`font-bold ${it.net_rr_ratio != null && it.net_rr_ratio >= 2.0 ? 'text-emerald-400' : it.net_rr_ratio != null && it.net_rr_ratio >= 1.2 ? 'text-amber-400' : it.net_rr_ratio != null && it.net_rr_ratio > 0 ? 'text-rose-400' : 'text-slate-500'}`}>
-                            {it.net_rr_ratio != null && it.net_rr_ratio > 0 ? `1 : ${it.net_rr_ratio.toFixed(1)}` : '-'}
+                            {it.net_rr_ratio != null && it.net_rr_ratio > 0 ? (
+                              `${it.net_rr_ratio.toFixed(2)}x`
+                            ) : (
+                              <span
+                                className="px-1 py-0.5 rounded border text-[8px] font-sans font-normal tag-neutral whitespace-nowrap"
+                                title={`Trade Net R:R unavailable: ${computeNetRrBlockReason(it)}`}
+                              >
+                                {computeNetRrBlockReason(it)}
+                              </span>
+                            )}
                           </div>
                           <div className="text-[9px] text-slate-400 mt-0.5">
                             {it.stop_loss != null && it.target_price != null ? `SL ${Math.round(it.stop_loss)} · T ${Math.round(it.target_price)}` : '-'}
@@ -1072,7 +1148,18 @@ export default function ScreenerPage() {
                           <div className="text-emerald-400 text-[10px] font-semibold">{it.target_price != null ? `T ${it.target_price.toFixed(2)}` : 'T -'}</div>
                         </td>
                         <td className="p-2.5 text-right font-mono">
-                          <div className="font-bold text-white">{it.net_rr_ratio != null && it.net_rr_ratio > 0 ? `1 : ${it.net_rr_ratio.toFixed(2)}` : '-'}</div>
+                          <div className="font-bold text-white">
+                            {it.net_rr_ratio != null && it.net_rr_ratio > 0 ? (
+                              `${it.net_rr_ratio.toFixed(2)}x`
+                            ) : (
+                              <span
+                                className="px-1 py-0.5 rounded border text-[8px] font-sans font-normal tag-neutral whitespace-nowrap"
+                                title={`Trade Net R:R unavailable: ${computeNetRrBlockReason(it)}`}
+                              >
+                                {computeNetRrBlockReason(it)}
+                              </span>
+                            )}
+                          </div>
                           <div className="text-[9px] text-slate-400">{emaLabel}</div>
                         </td>
                       </>
@@ -1188,6 +1275,15 @@ export default function ScreenerPage() {
                           <div className="glass-sub p-3 space-y-2 min-w-0">
                             <div className="font-bold text-[var(--text-primary)] uppercase text-[10px] tracking-wider">Score Drivers, Flags &amp; Playbooks</div>
                             {it.rating_note && <div className="text-[11px] text-amber-800 dark:text-amber-200 bg-amber-500/10 rounded-[var(--radius-chip)] p-2">{it.rating_note}</div>}
+                            {(() => {
+                              const optEx = computeCloudOptExclusion(it);
+                              if (!optEx) return null;
+                              return (
+                                <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9px] font-semibold tag-mod">
+                                  Optimizer Excluded: {optEx}
+                                </div>
+                              );
+                            })()}
                             {it.playbooks.length > 0 && (
                               <div className="flex flex-wrap gap-1">
                                 {it.playbooks.map((pb) => (

@@ -466,6 +466,11 @@ export interface ScreenerRow {
   macro_regime_stale?: boolean;
   optimizer_eligible?: boolean;
   optimizer_exclusion_reason?: string | null;
+  net_rr_block_reason?: string | null;
+  beneish_flag?: boolean;
+  value_trap_flag?: boolean;
+  quarterly_deterioration_flag?: boolean;
+  ccr_5y_cum?: number | null;
   rs_rating?: number | null;
   rs_vs_aspi_63d_pct?: number | null;
   rvol_20d?: number | null;
@@ -588,6 +593,11 @@ export interface FairValueSummary {
   macro_regime_stale?: boolean;
   optimizer_eligible?: boolean;
   optimizer_exclusion_reason?: string | null;
+  net_rr_block_reason?: string | null;
+  beneish_flag?: boolean;
+  value_trap_flag?: boolean;
+  quarterly_deterioration_flag?: boolean;
+  ccr_5y_cum?: number | null;
   rs_rating?: number | null;
   rs_vs_aspi_63d_pct?: number | null;
   rvol_20d?: number | null;

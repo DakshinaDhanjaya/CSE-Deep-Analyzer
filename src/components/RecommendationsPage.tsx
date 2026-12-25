@@ -56,6 +56,8 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
       calibration_version?: string;
       shrinkage_alpha?: number;
       mode?: string;
+      status?: string;
+      n_periods?: number;
     };
     stale_macro_rows_count?: number;
   } | null>(null);
@@ -1099,6 +1101,18 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                   {inter.label}
                 </StatusBadge>
               ))}
+              {macroContext.calibration_meta && (
+                <StatusBadge
+                  variant={macroContext.calibration_meta.status === 'calibrated' ? 'emerald' : 'slate'}
+                  title={`Macro Calibration: ${macroContext.calibration_meta.mode || 'prior_anchored'} | Alpha: ${macroContext.calibration_meta.shrinkage_alpha ?? '-'}`}
+                >
+                  {macroContext.calibration_meta.status === 'calibrated'
+                    ? `Calibrated (n=${macroContext.calibration_meta.n_periods ?? '?'})`
+                    : macroContext.calibration_meta.n_periods != null
+                      ? `Prior-Only (n=${macroContext.calibration_meta.n_periods})`
+                      : 'Prior-Only'}
+                </StatusBadge>
+              )}
               {macroContext.top10_macro?.low_confidence && (
                 <StatusBadge variant="amber" title="Fewer than 60% of Top-10 macro weights populated">
                   Low Macro Coverage
@@ -1312,7 +1326,7 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-1 mt-1">
+                        <div className="flex flex-wrap items-center gap-1 mt-1">
                           {r.safety_grade ? (
                             <span className={`${pillCls} ${getBadgeClass(getSafetyBadgeVariant(r.safety_grade), isDark)}`}>
                               {formatSafetyShort(r.safety_grade)}
@@ -1322,7 +1336,32 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                           )}
                           {r.illiquid && (
                             <span className={`${pillCls} ${getBadgeClass('rose', isDark)}`} title="Illiquid order book">
-                              Illiq
+                              Illiquid
+                            </span>
+                          )}
+                          {r.beneish_flag && (
+                            <span className={`${pillCls} ${getBadgeClass('rose', isDark)}`} title="Beneish M-Score earnings manipulation risk">
+                              Beneish
+                            </span>
+                          )}
+                          {r.value_trap_flag && (
+                            <span className={`${pillCls} ${getBadgeClass('rose', isDark)}`} title="Value Trap risk">
+                              Value Trap
+                            </span>
+                          )}
+                          {((r.flags || []).includes('Severely stale filing (>18m)') || (r.rating_note || '').toLowerCase().includes('severely stale')) && (
+                            <span className={`${pillCls} ${getBadgeClass('amber', isDark)}`} title="Effective financial statements >18 months old">
+                              Stale &gt;18m
+                            </span>
+                          )}
+                          {r.quarterly_deterioration_flag && (
+                            <span className={`${pillCls} ${getBadgeClass('amber', isDark)}`} title="Latest quarterly profit YoY <= -30%">
+                              Q-Drop
+                            </span>
+                          )}
+                          {r.ccr_5y_cum != null && r.ccr_5y_cum < 0.6 && (
+                            <span className={`${pillCls} ${getBadgeClass('amber', isDark)}`} title={`Weak 5Y Cash Conversion (${r.ccr_5y_cum.toFixed(2)}x)`}>
+                              Weak CCR
                             </span>
                           )}
                         </div>
@@ -1478,7 +1517,16 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                                   : t.muted
                           }`}
                         >
-                          {r.net_rr_ratio != null && r.net_rr_ratio > 0 ? `1 : ${r.net_rr_ratio.toFixed(1)}` : '-'}
+                          {r.net_rr_ratio != null && r.net_rr_ratio > 0 ? (
+                            `${r.net_rr_ratio.toFixed(2)}x`
+                          ) : (
+                            <span
+                              className={`${pillCls} ${getBadgeClass('slate', isDark)} font-normal`}
+                              title={`Trade Net R:R unavailable: ${r.net_rr_block_reason || 'No Stop/Target'}`}
+                            >
+                              {r.net_rr_block_reason || 'No Target'}
+                            </span>
+                          )}
                         </div>
                         <div className={`text-[10px] truncate mt-0.5 ${t.muted}`}>
                           {r.stop_loss != null && r.target_price != null
@@ -1692,7 +1740,13 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                                   : t.muted
                           }`}
                         >
-                          {r.net_rr_ratio != null && r.net_rr_ratio > 0 ? `1 : ${r.net_rr_ratio.toFixed(2)}` : '-'}
+                          {r.net_rr_ratio != null && r.net_rr_ratio > 0 ? (
+                            `${r.net_rr_ratio.toFixed(2)}x`
+                          ) : (
+                            <span className={`${pillCls} ${getBadgeClass('slate', isDark)} font-normal`}>
+                              {r.net_rr_block_reason || 'No Target'}
+                            </span>
+                          )}
                         </div>
                       </td>
                     </>
@@ -1978,6 +2032,11 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                                 </StatusBadge>
                               )}
                             </div>
+                            {r.macro_drivers && (
+                              <div className={`w-full text-[10px] font-sans ${t.muted}`}>
+                                Macro Drivers: {r.macro_drivers}
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>

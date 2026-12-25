@@ -31,7 +31,7 @@ from ..services.portfolio_optimizer import evaluate_optimizer_eligibility
 from ..services.recompute import get_recompute_status, recompute_all_scores
 from ..services.symbols import is_equity_symbol
 from ..services.tech_confluence import compute_tech_confluence
-from ..services.trader_radar import score_to_radar_dict
+from ..services.trader_radar import compute_net_rr_block_reason, score_to_radar_dict
 
 router = APIRouter(prefix='/api/screener')
 
@@ -341,6 +341,7 @@ async def get_screener(
                 'ivol_annualized': score.drivers.ivol_annualized if score else None,
                 'optimizer_eligible': opt_elig['optimizer_eligible'],
                 'optimizer_exclusion_reason': opt_elig['optimizer_exclusion_reason'],
+                'net_rr_block_reason': compute_net_rr_block_reason(score, latest_price.close if latest_price else None),
                 **score_to_radar_dict(score),
             }
         )

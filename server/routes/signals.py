@@ -35,7 +35,7 @@ from ..services.macro_regime import (
 )
 from ..services.recompute import get_recompute_status, recompute_score_for_symbol
 from ..services.symbols import canonicalize_symbol
-from ..services.trader_radar import score_to_radar_dict
+from ..services.trader_radar import compute_net_rr_block_reason, score_to_radar_dict
 
 router = APIRouter(prefix='/api/signals')
 announcements_router = APIRouter(prefix='/api/announcements')
@@ -314,7 +314,10 @@ async def get_signal(symbol: str):
             else None
         ),
         'tech_confluence': tech_conf,
-        'trader_radar': score_to_radar_dict(score),
+        'trader_radar': {
+            **score_to_radar_dict(score),
+            'net_rr_block_reason': compute_net_rr_block_reason(score, latest_px.close if latest_px else None),
+        },
         'macro_impact': {
             'macro_impact_score': m_score,
             'macro_stance': m_stance,

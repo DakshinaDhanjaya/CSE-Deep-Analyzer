@@ -434,9 +434,113 @@ def test_mos_helper_screener_stale_unmasked_signals_v2_and_optimizer_eligibility
         assert sig_res['macro_impact']['macro_impact_score'] == -41.5
         assert sig_res['macro_impact']['macro_price_base'] == 98.0
         assert sig_res['macro_impact']['macro_risk_level'] == 'High'
+        assert 'net_rr_block_reason' in sig_res['trader_radar']
+        assert 'net_rr_block_reason' in by_sym['FRESH.N0000']
     finally:
         set_db_for_tests(None)
         conn.close()
+
+
+def test_net_rr_restoration_and_block_reasons():
+    from server.models import PillarScore, ScoreDriversMetrics, ScoreDriversPayload, ScoreRecord
+    from server.services.trader_radar import compute_cse_trader_radar, compute_net_rr_block_reason
+
+    # Build 60 ascending daily bars so EMA/ATR/Stage math runs cleanly
+    bars = [
+        {'date': f'2026-10-{1 + (i % 28):02d}', 'open': 98.0 + i * 0.03, 'high': 101.0 + i * 0.03, 'low': 97.5 + i * 0.03, 'close': 100.0, 'volume': 50000, 'turnover': 5000000}
+        for i in range(60)
+    ]
+    # FV = 104.0 (> 1.023 * 100, previously blocked by 1.05x guard) -> restores target_price & net_rr_ratio
+    restored = compute_cse_trader_radar(
+        prices=bars,
+        aspi_prices=bars,
+        rating='Buy',
+        safety_tier='Safe',
+        data_source='db',
+        fair_value=104.0,
+        mos_pct=3.85,
+        quality=70.0,
+        valuation=65.0,
+        growth=60.0,
+        momentum=60.0,
+        liquidity=70.0,
+        roe=15.0,
+        roic=12.0,
+        pe=8.0,
+        div_yield_pct=4.0,
+        peg_ratio=None,
+        tech_signal='Bullish',
+        illiquid=False,
+        red_flags=[],
+    )
+    assert restored['target_price'] == 104.0
+    assert restored['net_rr_ratio'] is not None and restored['net_rr_ratio'] > 0
+
+    # FV = 102.0 (<= 1.023 * 100) -> blocked with concise 'FV < Px'
+    too_tight = compute_cse_trader_radar(
+        prices=bars,
+        aspi_prices=bars,
+        rating='Hold',
+        safety_tier='Safe',
+        data_source='db',
+        fair_value=102.0,
+        mos_pct=1.96,
+        quality=60.0,
+        valuation=50.0,
+        growth=50.0,
+        momentum=50.0,
+        liquidity=70.0,
+        roe=12.0,
+        roic=10.0,
+        pe=10.0,
+        div_yield_pct=3.0,
+        peg_ratio=None,
+        tech_signal='Neutral',
+        illiquid=False,
+        red_flags=[],
+    )
+    assert too_tight['target_price'] is None
+    assert too_tight['rr_invalid_reason'] == 'FV < Px'
+
+    pillars = {
+        'valuation': PillarScore(key='valuation', label='Valuation', score=60.0, weight=100, effective_weight=100),
+    }
+
+    def _mk(rating='Hold', safety='Safe', flags=None, stage='Stage 2 (Uptrend)', fv=120.0, rr=None, red_flags=None, beneish=False, vt=False, action=None):
+        return ScoreRecord(
+            symbol='TST.N0000',
+            composite=55.0,
+            rating=rating,
+            confidence='High',
+            pillars=pillars,
+            drivers=ScoreDriversPayload(
+                rating_eligible=True,
+                safety_grade=safety,
+                red_flags=red_flags or [],
+                beneish_flag=beneish,
+                value_trap_flag=vt,
+                metrics=ScoreDriversMetrics(),
+            ),
+            flags=flags or [],
+            computed_at='2026-12-25T00:00:00Z',
+            market_stage=stage,
+            action_status=action,
+            safety_tier=safety,
+            fair_value=fv,
+            net_rr_ratio=rr,
+        )
+
+    assert compute_net_rr_block_reason(None, 100.0) == 'No Data'
+    assert compute_net_rr_block_reason(_mk(rating='Insufficient data'), 100.0) == 'No Data'
+    assert compute_net_rr_block_reason(_mk(rating='Sell'), 100.0) == 'Sell'
+    assert compute_net_rr_block_reason(_mk(safety='High Risk'), 100.0) == 'High Risk'
+    assert compute_net_rr_block_reason(_mk(flags=['Severely stale filing (>18m)']), 100.0) == 'Stale >18m'
+    assert compute_net_rr_block_reason(_mk(vt=True), 100.0) == 'Value Trap'
+    assert compute_net_rr_block_reason(_mk(stage='Stage 4 (Downtrend)', safety='Caution', beneish=True), 100.0) == 'Stage 4'
+    assert compute_net_rr_block_reason(_mk(stage='Stage 4 (Downtrend)', safety='Safe', action='AVOID / EXIT'), 100.0) == 'Stage 4'
+    assert compute_net_rr_block_reason(_mk(fv=101.0), 100.0) == 'FV < Px'
+    assert compute_net_rr_block_reason(_mk(stage='Stage 1 (Basing)', fv=None), 100.0) == 'No FV'
+    assert compute_net_rr_block_reason(_mk(fv=120.0, rr=1.8), 100.0) is None
 
 
 

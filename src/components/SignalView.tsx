@@ -63,6 +63,13 @@ export default function SignalView({ symbol, onOpenMethodology }: SignalViewProp
     macro_drivers: string;
     regime_label?: string;
     overall_macro_score?: number;
+    macro_price_bear?: number | null;
+    macro_price_base?: number | null;
+    macro_price_bull?: number | null;
+    macro_downside_risk_pct?: number | null;
+    macro_risk_level?: string | null;
+    macro_risk_reward_ratio?: number | null;
+    macro_adjustment_pts?: number | null;
   } | null>(null);
   const [reportsCount, setReportsCount] = useState<number>(0);
   const [hasNeedsReviewReports, setHasNeedsReviewReports] = useState<boolean>(false);
@@ -236,6 +243,55 @@ export default function SignalView({ symbol, onOpenMethodology }: SignalViewProp
             )}
           </div>
           <span className={`text-[11px] ${t.textSecondary}`}>{macroImpact.macro_drivers}</span>
+          {(macroImpact.macro_price_bear != null || macroImpact.macro_price_base != null || macroImpact.macro_price_bull != null || macroImpact.macro_risk_level) && (
+            <div className={`w-full pt-2 mt-1 border-t ${t.divider} flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums`}>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`font-sans font-bold uppercase tracking-wider ${t.textMuted}`}>
+                  1Y Macro-Conditioned Range <span className="font-normal normal-case opacity-75">(≠ Intrinsic FV)</span>
+                </span>
+                <span className={t.isDark ? 'text-rose-400 font-semibold' : 'text-rose-700 font-semibold'}>
+                  Bear {macroImpact.macro_price_bear != null ? `Rs. ${macroImpact.macro_price_bear.toFixed(2)}` : '-'}
+                </span>
+                <span className={`font-bold ${t.textHeading}`}>
+                  Base {macroImpact.macro_price_base != null ? `Rs. ${macroImpact.macro_price_base.toFixed(2)}` : '-'}
+                </span>
+                <span className={t.isDark ? 'text-emerald-400 font-semibold' : 'text-emerald-700 font-semibold'}>
+                  Bull {macroImpact.macro_price_bull != null ? `Rs. ${macroImpact.macro_price_bull.toFixed(2)}` : '-'}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {macroImpact.macro_downside_risk_pct != null && (
+                  <span className={t.textMuted}>
+                    95% Risk:{' '}
+                    <strong className={t.isDark ? 'text-rose-400' : 'text-rose-700'}>
+                      -{macroImpact.macro_downside_risk_pct.toFixed(1)}%
+                    </strong>
+                  </span>
+                )}
+                {macroImpact.macro_risk_reward_ratio != null && (
+                  <span className={t.textMuted}>
+                    Macro 1Y R:R:{' '}
+                    <strong className={t.textHeading}>{macroImpact.macro_risk_reward_ratio.toFixed(2)}x</strong>
+                  </span>
+                )}
+                {macroImpact.macro_risk_level && (
+                  <StatusBadge
+                    variant={
+                      macroImpact.macro_risk_level === 'Low'
+                        ? 'emerald'
+                        : macroImpact.macro_risk_level === 'Moderate'
+                          ? 'blue'
+                          : macroImpact.macro_risk_level === 'Elevated'
+                            ? 'amber'
+                            : 'rose'
+                    }
+                  >
+                    Risk: {macroImpact.macro_risk_level}
+                  </StatusBadge>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
