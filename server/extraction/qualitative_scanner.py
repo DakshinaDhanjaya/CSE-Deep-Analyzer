@@ -489,7 +489,9 @@ def list_latest_qualitative_summary_map() -> Dict[str, Dict[str, Any]]:
     db = get_db()
     rows = db.execute(
         """
-        SELECT s.ticker, s.overall_risk_level, s.red_flags_json, s.total_one_off_net_lkr, s.summary_short,
+        SELECT s.ticker, s.overall_risk_level, s.red_flags_json, s.catalysts_json,
+               s.one_off_items_json, s.total_one_off_net_lkr, s.summary_short,
+               s.provider_model, s.scanned_at,
                (SELECT r.net_profit FROM reports r
                 WHERE r.symbol = s.ticker AND r.extraction_status = 'auto_verified'
                 ORDER BY CASE WHEN LOWER(r.period) = 'annual' THEN 0 ELSE 1 END, r.fiscal_year DESC
@@ -506,6 +508,14 @@ def list_latest_qualitative_summary_map() -> Dict[str, Dict[str, Any]]:
     out: Dict[str, Dict[str, Any]] = {}
     for r in rows:
         flags = json.loads(r['red_flags_json'] or '[]')
+        try:
+            catalysts = json.loads(r['catalysts_json'] or '[]')
+        except Exception:
+            catalysts = []
+        try:
+            one_offs = json.loads(r['one_off_items_json'] or '[]')
+        except Exception:
+            one_offs = []
         net_p = r['rep_net_profit']
         one_off = r['total_one_off_net_lkr']
         has_mat = bool(
@@ -521,6 +531,11 @@ def list_latest_qualitative_summary_map() -> Dict[str, Dict[str, Any]]:
             'total_one_off_net_lkr': float(one_off) if one_off is not None else None,
             'reported_net_profit': float(net_p) if net_p is not None else None,
             'summary_short': r['summary_short'],
+            'red_flags': flags if isinstance(flags, list) else [],
+            'catalysts': catalysts if isinstance(catalysts, list) else [],
+            'one_off_items': one_offs if isinstance(one_offs, list) else [],
+            'provider_model': r['provider_model'],
+            'scanned_at': r['scanned_at'],
         }
     return out
 

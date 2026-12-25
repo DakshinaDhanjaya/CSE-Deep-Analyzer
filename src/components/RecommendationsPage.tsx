@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
-import { Activity, AlertTriangle, Award, ChevronDown, ChevronRight, Database, Download, ExternalLink, Info, RefreshCw, Search, ShieldAlert, Sparkles } from 'lucide-react';
+import { Activity, AlertTriangle, Award, Check, ChevronDown, ChevronRight, Database, Download, ExternalLink, GitCompare, Info, PieChart, Plus, RefreshCw, Search, ShieldAlert, Sparkles, X } from 'lucide-react';
 import type { ScreenerRow } from '../types.js';
 import DisclaimerBanner from './DisclaimerBanner.js';
 import CompanySearchInput from './CompanySearchInput.js';
@@ -24,9 +24,10 @@ interface RecommendationsPageProps {
     symbol: string,
     tab?: 'overview' | 'signal' | 'technical' | 'financials' | 'ingest' | 'valuation'
   ) => void;
+  onOpenOptimizer?: () => void;
 }
 
-export default function RecommendationsPage({ onSelectSymbol }: RecommendationsPageProps) {
+export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }: RecommendationsPageProps) {
   const t = useThemeTokens();
   const isDark = t.isDark;
   const [items, setItems] = useState<ScreenerRow[]>([]);
@@ -101,6 +102,16 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
   const [expandedSymbol, setExpandedSymbol] = useState<string | null>(null);
   const [showDisclaimer, setShowDisclaimer] = useState(false);
   const [syncHubOpen, setSyncHubOpen] = useState(false);
+  const [compareTray, setCompareTray] = useState<string[]>([]);
+  const [compareOpen, setCompareOpen] = useState(false);
+
+  const toggleCompare = (sym: string) => {
+    setCompareTray((prev) => {
+      if (prev.includes(sym)) return prev.filter((s) => s !== sym);
+      if (prev.length >= 4) return prev;
+      return [...prev, sym];
+    });
+  };
 
   const setTableViewMode = (mode: 'overview' | 'fundamentals' | 'trader') => {
     setScreenerTableMode(mode);
@@ -1921,6 +1932,34 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                             <span>View Full Signal &amp; Charts</span>
                             <ExternalLink size={10} />
                           </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleCompare(r.symbol);
+                            }}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-semibold uppercase whitespace-nowrap ${
+                              compareTray.includes(r.symbol) ? t.tabActive : t.secondaryBtn
+                            }`}
+                            title={compareTray.includes(r.symbol) ? 'Remove from local Compare tray' : 'Add to local Compare tray (max 4)'}
+                          >
+                            {compareTray.includes(r.symbol) ? <Check size={10} /> : <Plus size={10} />}
+                            <span>{compareTray.includes(r.symbol) ? 'In Compare' : 'CMP'}</span>
+                          </button>
+                          {onOpenOptimizer && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenOptimizer();
+                              }}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-semibold uppercase whitespace-nowrap ${t.secondaryBtn}`}
+                              title="Open Portfolio Optimizer"
+                            >
+                              <PieChart size={10} />
+                              <span>Optimizer</span>
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -1966,27 +2005,36 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                               }
                               return (
                                 <>
-                                  {drv.positive.slice(0, 3).map((d, i) => (
-                                    <div key={`p-${i}`} className={isDark ? 'text-emerald-300' : 'text-emerald-700'}>
-                                      + {d.label}
-                                      {d.detail ? <>: <span className={t.textSecondary}>{d.detail}</span></> : null}
+                                  {drv.positive.length > 0 && (
+                                    <div className="space-y-0.5">
+                                      <div className={`text-[9px] font-bold uppercase tracking-wider ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                                        Positive ({drv.positive.length})
+                                      </div>
+                                      {drv.positive.map((d, i) => (
+                                        <div key={`p-${i}`} className={isDark ? 'text-emerald-300' : 'text-emerald-700'}>
+                                          + {d.label}
+                                          {d.detail ? <>: <span className={t.textSecondary}>{d.detail}</span></> : null}
+                                        </div>
+                                      ))}
                                     </div>
-                                  ))}
-                                  {drv.negative.slice(0, 3).map((d, i) => (
-                                    <div key={`n-${i}`} className={isDark ? 'text-rose-300' : 'text-rose-700'}>
-                                      - {d.label}
-                                      {d.detail ? <>: <span className={t.textSecondary}>{d.detail}</span></> : null}
+                                  )}
+                                  {drv.negative.length > 0 && (
+                                    <div className="space-y-0.5 pt-1">
+                                      <div className={`text-[9px] font-bold uppercase tracking-wider ${isDark ? 'text-rose-400' : 'text-rose-700'}`}>
+                                        Negative ({drv.negative.length})
+                                      </div>
+                                      {drv.negative.map((d, i) => (
+                                        <div key={`n-${i}`} className={isDark ? 'text-rose-300' : 'text-rose-700'}>
+                                          - {d.label}
+                                          {d.detail ? <>: <span className={t.textSecondary}>{d.detail}</span></> : null}
+                                        </div>
+                                      ))}
                                     </div>
-                                  ))}
+                                  )}
                                 </>
                               );
                             })()}
                           </div>
-                          {r.macro_drivers && (
-                            <div className={`text-[10px] pt-1 border-t ${t.border} ${t.muted}`}>
-                              Macro: {r.macro_drivers}
-                            </div>
-                          )}
                         </div>
 
                         <div className={`${t.subCard} p-3 space-y-2 font-mono text-[11px] min-w-0`}>
@@ -2027,17 +2075,64 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                         </div>
 
                         <div className={`${t.subCard} p-3 space-y-2 min-w-0`}>
-                          <div className={`font-bold uppercase text-[10px] tracking-wider ${t.heading}`}>
-                            Qualitative Scan &amp; Summary
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className={`font-bold uppercase text-[10px] tracking-wider ${t.heading}`}>
+                              Qualitative Scan &amp; Summary
+                            </span>
+                            {(r.qual_provider_model || r.qual_scanned_at) && (
+                              <span className={`text-[9px] font-mono ${t.muted}`}>
+                                {r.qual_provider_model || ''}{r.qual_scanned_at ? ` · ${String(r.qual_scanned_at).slice(0, 10)}` : ''}
+                              </span>
+                            )}
                           </div>
                           {r.overall_risk_level ? (
                             <>
-                              <StatusBadge variant={qualRiskVariant(r.overall_risk_level)}>
-                                {r.overall_risk_level}
-                              </StatusBadge>
-                              <p className={`text-[11px] leading-relaxed line-clamp-5 ${t.textSecondary}`}>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <StatusBadge variant={qualRiskVariant(r.overall_risk_level)}>
+                                  {r.overall_risk_level}
+                                </StatusBadge>
+                                {(r.red_flag_count ?? 0) > 0 && (
+                                  <StatusBadge variant="rose">{r.red_flag_count} Red Flags</StatusBadge>
+                                )}
+                                {r.has_material_one_off && (
+                                  <StatusBadge variant="amber">
+                                    One-Offs {r.qual_total_one_off_net_lkr != null ? fmtCompactLkr(r.qual_total_one_off_net_lkr) : 'Material'}
+                                  </StatusBadge>
+                                )}
+                              </div>
+                              <p className={`text-[11px] leading-relaxed whitespace-normal ${t.textSecondary}`}>
                                 {r.qual_summary_short || 'Qualitative scan completed.'}
                               </p>
+                              {(r.qual_red_flags?.length ?? 0) > 0 && (
+                                <div className="space-y-0.5 pt-1 border-t border-[var(--border-subtle)] text-[10px]">
+                                  <div className={`font-bold uppercase ${isDark ? 'text-rose-400' : 'text-rose-700'}`}>Qual Red Flags ({r.qual_red_flags!.length})</div>
+                                  {r.qual_red_flags!.map((rf, i) => (
+                                    <div key={`qrf-${i}`} className={t.textSecondary}>
+                                      ! {typeof rf === 'string' ? rf : (rf?.summary || rf?.label || rf?.quote || JSON.stringify(rf))}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              {(r.qual_one_off_items?.length ?? 0) > 0 && (
+                                <div className="space-y-0.5 pt-1 border-t border-[var(--border-subtle)] text-[10px]">
+                                  <div className={`font-bold uppercase ${isDark ? 'text-amber-400' : 'text-amber-700'}`}>One-Off Items ({r.qual_one_off_items!.length})</div>
+                                  {r.qual_one_off_items!.map((oi, i) => (
+                                    <div key={`qoo-${i}`} className={t.textSecondary}>
+                                      • {typeof oi === 'string' ? oi : `${oi?.label || oi?.summary || oi?.item || 'Item'}${oi?.amount_lkr != null ? ` (${fmtCompactLkr(Number(oi.amount_lkr))})` : ''}`}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              {(r.qual_catalysts?.length ?? 0) > 0 && (
+                                <div className="space-y-0.5 pt-1 border-t border-[var(--border-subtle)] text-[10px]">
+                                  <div className={`font-bold uppercase ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>Catalysts ({r.qual_catalysts!.length})</div>
+                                  {r.qual_catalysts!.map((cat, i) => (
+                                    <div key={`qc-${i}`} className={t.textSecondary}>
+                                      + {typeof cat === 'string' ? cat : (cat?.summary || cat?.label || cat?.quote || JSON.stringify(cat))}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
                             </>
                           ) : (
                             <p className={`text-[11px] ${t.muted}`}>No qualitative report scan synced yet.</p>
@@ -2150,6 +2245,26 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                                   </strong>
                                 </span>
                               )}
+                              {r.macro_upside_pct != null && r.macro_downside_pct != null && (
+                                <span className={t.muted}>
+                                  Up/Dn:{' '}
+                                  <strong className={isDark ? 'text-emerald-400' : 'text-emerald-700'}>
+                                    {r.macro_upside_pct > 0 ? '+' : ''}{r.macro_upside_pct.toFixed(1)}%
+                                  </strong>
+                                  {' / '}
+                                  <strong className={isDark ? 'text-rose-400' : 'text-rose-700'}>
+                                    {r.macro_downside_pct > 0 ? '+' : ''}{r.macro_downside_pct.toFixed(1)}%
+                                  </strong>
+                                </span>
+                              )}
+                              {r.macro_return_shift_pct != null && (
+                                <span className={t.muted}>
+                                  Ret Shift:{' '}
+                                  <strong className={t.heading}>
+                                    {r.macro_return_shift_pct > 0 ? '+' : ''}{r.macro_return_shift_pct.toFixed(2)}%
+                                  </strong>
+                                </span>
+                              )}
                               {r.macro_risk_reward_ratio != null && (
                                 <span className={t.muted}>
                                   Macro 1Y R:R:{' '}
@@ -2190,6 +2305,14 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                                   Risk: {r.macro_risk_level}
                                 </StatusBadge>
                               )}
+                              {r.macro_coverage != null && (
+                                <span className={t.muted}>
+                                  Cov: <strong className={t.heading}>{Math.round(r.macro_coverage * 100)}%</strong>
+                                </span>
+                              )}
+                              {r.macro_regime_version && (
+                                <span className={`${t.muted} opacity-80`}>{r.macro_regime_version}</span>
+                              )}
                             </div>
                             {r.macro_drivers && (
                               <div className={`w-full text-[10px] font-sans ${t.muted}`}>
@@ -2198,6 +2321,79 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
                             )}
                           </div>
                         )}
+                        {(r.valuation_models || r.base_mos_pct != null) && (
+                          <div className={`mt-2 pt-2 border-t ${isDark ? 'border-white/10' : 'border-slate-200'} flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] font-mono tabular-nums`}>
+                            <span className={`font-sans font-bold uppercase tracking-wider ${t.muted}`}>
+                              Fair Value Models {r.fair_value_source ? `(${r.fair_value_source})` : ''}
+                            </span>
+                            {r.base_mos_pct != null && r.margin_of_safety_pct != null && Math.abs(r.base_mos_pct - r.margin_of_safety_pct) >= 0.1 && (
+                              <span className={t.muted}>
+                                Base MoS: <strong className={t.heading}>{r.base_mos_pct > 0 ? '+' : ''}{r.base_mos_pct.toFixed(1)}%</strong>
+                              </span>
+                            )}
+                            {r.valuation_models && Object.entries(r.valuation_models).map(([mk, mv]) => {
+                              if (!mv || mv.value == null) return null;
+                              const labelMap: Record<string, string> = {
+                                graham: 'Graham',
+                                ncavps: 'NCAV',
+                                lynch: 'Lynch',
+                                ddm: 'DDM',
+                                justified_pb: 'Justified P/B',
+                                sector_pe: 'Sector P/E',
+                              };
+                              return (
+                                <span key={mk} className={t.muted}>
+                                  {labelMap[mk] || mk}: <strong className={t.heading}>Rs. {Number(mv.value).toFixed(2)}</strong>
+                                  {mv.source ? ` (${mv.source})` : ''}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                        <details
+                          className={`mt-2 pt-2 border-t ${isDark ? 'border-white/10' : 'border-slate-200'}`}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <summary className={`cursor-pointer select-none text-[10px] font-sans font-bold uppercase tracking-wider ${t.textSecondary} hover:opacity-100`}>
+                            All Computed Metrics &amp; Pillar Breakdown
+                          </summary>
+                          <div className="mt-2 space-y-2.5 text-[10px] font-mono tabular-nums">
+                            {r.pillars && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                                {Object.entries(r.pillars).map(([pk, pv]: [string, any]) => (
+                                  <div key={pk} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5">
+                                    <div className="flex items-center justify-between font-sans">
+                                      <span className={`font-bold uppercase ${t.heading}`}>{pv?.label || pk}</span>
+                                      <span className={t.heading}>{pv?.score != null ? Number(pv.score).toFixed(1) : '—'}</span>
+                                    </div>
+                                    <div className={`${t.muted} mt-0.5`}>
+                                      Wt {pv?.effective_weight != null ? `${Number(pv.effective_weight).toFixed(0)}%` : '—'} · Cov {pv?.coverage != null ? `${Math.round(Number(pv.coverage) * 100)}%` : '—'} ({pv?.usable_count ?? 0}/{pv?.total_count ?? 0})
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            {r.drivers_json?.metrics && (
+                              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-x-3 gap-y-1">
+                                {Object.entries(r.drivers_json.metrics)
+                                  .filter(([, v]) => v !== null && v !== undefined && v !== '')
+                                  .sort(([a], [b]) => a.localeCompare(b))
+                                  .map(([mk, mv]) => (
+                                    <div key={mk} className="flex justify-between gap-1 border-b border-[var(--border-subtle)]/50 py-0.5">
+                                      <span className={`${t.muted} truncate`} title={mk}>{mk.replace(/_/g, ' ')}</span>
+                                      <strong className={t.heading}>
+                                        {typeof mv === 'number'
+                                          ? Math.abs(mv) >= 1_000_000
+                                            ? fmtCompactLkr(mv)
+                                            : mv.toFixed(2)
+                                          : String(mv)}
+                                      </strong>
+                                    </div>
+                                  ))}
+                              </div>
+                            )}
+                          </div>
+                        </details>
                       </div>
 
                       {/* 4. Compact Bottom Flags & Key Metrics Bar */}
@@ -2272,6 +2468,93 @@ export default function RecommendationsPage({ onSelectSymbol }: RecommendationsP
         }}
         onOpenCloudSync={() => window.dispatchEvent(new CustomEvent('cse-open-cloud-sync'))}
       />
+
+      {compareTray.length > 0 && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 flex flex-wrap items-center gap-2 px-3.5 py-2 rounded-[var(--r-card)] border border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-2xl text-xs font-mono">
+          <GitCompare size={13} className="text-[var(--accent-text)] shrink-0" />
+          {compareTray.map((sym) => (
+            <span key={sym} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--r-badge)] bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold">
+              {sym}
+              <button type="button" onClick={() => toggleCompare(sym)} aria-label={`Remove ${sym}`} className="hover:opacity-75">
+                <X size={10} />
+              </button>
+            </span>
+          ))}
+          <button
+            type="button"
+            onClick={() => setCompareOpen(true)}
+            className="px-2.5 py-1 text-[10px] uppercase btn-primary font-semibold"
+          >
+            Compare ({compareTray.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => { setCompareTray([]); setCompareOpen(false); }}
+            className="px-2 py-1 text-[10px] uppercase btn-secondary"
+          >
+            Clear
+          </button>
+        </div>
+      )}
+
+      {compareOpen && compareTray.length > 0 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onClick={() => setCompareOpen(false)}>
+          <div
+            className={`${t.card} w-full max-w-5xl max-h-[85vh] overflow-auto p-4 space-y-3`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className={`text-sm font-bold uppercase tracking-wider ${t.heading}`}>
+                Side-by-Side Comparison ({compareTray.length})
+              </div>
+              <button type="button" onClick={() => setCompareOpen(false)} className={`px-2.5 py-1 text-[10px] uppercase ${t.secondaryBtn}`}>
+                Close
+              </button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs font-mono border-collapse tabular-nums">
+                <thead>
+                  <tr className={`border-b ${t.border}`}>
+                    <th className={`text-left py-2 pr-3 ${t.muted}`}>Metric</th>
+                    {compareTray.map((sym) => (
+                      <th key={sym} className={`text-right py-2 px-3 ${t.heading}`}>{sym}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className={`divide-y ${t.divider}`}>
+                  {(() => {
+                    const rowMap = new Map(getDisplayedItems().map((x) => [x.symbol, x]));
+                    const cols = compareTray.map((s) => rowMap.get(s) || items.find((x) => x.symbol === s));
+                    const metrics: Array<[string, (x: ScreenerRow | undefined) => string]> = [
+                      ['Price (LKR)', (x) => x?.price != null ? x.price.toFixed(2) : '—'],
+                      ['Fair Value', (x) => x?.fair_value != null ? x.fair_value.toFixed(2) : '—'],
+                      ['MoS %', (x) => x?.margin_of_safety_pct != null ? `${x.margin_of_safety_pct > 0 ? '+' : ''}${x.margin_of_safety_pct.toFixed(1)}%` : '—'],
+                      ['Rating', (x) => x?.rating || '—'],
+                      ['Safety', (x) => x?.safety_grade || '—'],
+                      ['Composite', (x) => x?.composite != null ? x.composite.toFixed(1) : '—'],
+                      ['Inv / Trader', (x) => `${x?.investor_conviction_score?.toFixed(1) ?? '—'} / ${x?.trader_setup_score?.toFixed(1) ?? '—'}`],
+                      ['P/E / P/B', (x) => `${x?.pe?.toFixed(1) ?? '—'}x / ${x?.pb?.toFixed(1) ?? '—'}x`],
+                      ['ROE / Div %', (x) => `${x?.roe?.toFixed(1) ?? '—'}% / ${x?.dividend_yield?.toFixed(2) ?? '—'}%`],
+                      ['Net R:R', (x) => x?.net_rr_ratio != null && x.net_rr_ratio > 0 ? `${x.net_rr_ratio.toFixed(2)}x` : (x?.net_rr_block_reason || '—')],
+                      ['Macro (Score)', (x) => `${x?.macro_stance || '—'} (${x?.macro_impact_score?.toFixed(1) ?? '—'})`],
+                      ['1Y Base / Risk', (x) => `${x?.macro_price_base?.toFixed(1) ?? '—'} / ${x?.macro_risk_level || '—'}`],
+                      ['Stage', (x) => x?.market_stage || '—'],
+                    ];
+                    return metrics.map(([lbl, fn]) => (
+                      <tr key={lbl}>
+                        <td className={`py-1.5 pr-3 font-sans ${t.muted}`}>{lbl}</td>
+                        {cols.map((c, idx) => (
+                          <td key={`${lbl}-${idx}`} className={`py-1.5 px-3 text-right ${t.heading}`}>{fn(c)}</td>
+                        ))}
+                      </tr>
+                    ));
+                  })()}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
     </PageShell>
   );
 }

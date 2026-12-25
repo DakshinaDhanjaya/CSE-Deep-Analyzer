@@ -805,7 +805,10 @@ export default function App() {
               />
             )}
             {activeTab === 'recommendations' && (
-              <RecommendationsPage onSelectSymbol={(sym, tab) => openExplorer(sym, tab || 'signal')} />
+              <RecommendationsPage
+                onSelectSymbol={(sym, tab) => openExplorer(sym, tab || 'signal')}
+                onOpenOptimizer={() => navigateTo({ tab: 'optimizer' })}
+              />
             )}
             {activeTab === 'coverage' && (
               <DataCoveragePage onOpenExplorer={(sym) => openExplorer(sym, 'financials')} />
