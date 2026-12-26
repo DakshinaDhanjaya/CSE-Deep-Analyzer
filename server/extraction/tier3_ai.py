@@ -11,6 +11,9 @@ import requests
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from ..db.reports import list_reports_by_symbol
 from .key_pool import (
+    PROVIDER_MIN_INTERVAL_SEC,
+    _in_use_guard,
+    _last_key_request_mono,
     acquire_key_slot,
     extract_token_usage,
     get_ai_control_settings,
@@ -32,6 +35,36 @@ def _pop_token_split() -> Tuple[int, int]:
     vals = getattr(_tok_tl, 'split', (0, 0))
     _tok_tl.split = (0, 0)
     return int(vals[0]), int(vals[1])
+
+
+def _sleep_with_stop(seconds: float, stop_event: Optional[threading.Event]) -> bool:
+    """Sleep interruptibly; return True immediately when ``stop_event`` is set."""
+    wait_s = float(seconds or 0.0)
+    if wait_s <= 0:
+        return bool(stop_event is not None and stop_event.is_set())
+    if stop_event is not None:
+        return bool(stop_event.wait(wait_s))
+    time.sleep(wait_s)
+    return False
+
+
+def _wait_for_key_gap_interruptible(
+    key_id: int,
+    provider: str,
+    stop_event: Optional[threading.Event],
+) -> bool:
+    """Honor per-key minimum pacing gap interruptibly before entering ``acquire_key_slot``."""
+    min_gap = PROVIDER_MIN_INTERVAL_SEC.get((provider or '').lower(), 0.0)
+    if min_gap <= 0:
+        return bool(stop_event is not None and stop_event.is_set())
+    with _in_use_guard:
+        last_mono = _last_key_request_mono.get(key_id)
+    if last_mono is None:
+        return bool(stop_event is not None and stop_event.is_set())
+    rem = min_gap - (time.monotonic() - last_mono)
+    if rem > 0:
+        return _sleep_with_stop(rem, stop_event)
+    return bool(stop_event is not None and stop_event.is_set())
 from .locate import locate_statements
 
 TIER3_FIELD_NAMES = (
@@ -1300,6 +1333,8 @@ def extract_with_tier3_ai(
         try:
             used_model = model
             active_prompt = prompt_compact if prov == 'groq' else prompt_large
+            if _wait_for_key_gap_interruptible(kid, prov, stop_event):
+                return None, {'error': 'stopped_by_user', 'provider': f'{prov}:{used_model}', 'context': ctx, 'stopped': True}
             with acquire_key_slot(kid, prov):
                 attempted_models = set()
                 for _rot_attempt in range(6):
@@ -1311,6 +1346,8 @@ def extract_with_tier3_ai(
                             try:
                                 payload, toks, hdrs = _call_gemini(secret, used_model, active_prompt, page_images=page_images)
                             except Exception as gexc:
+                                if stop_event is not None and stop_event.is_set():
+                                    return None, {'error': 'stopped_by_user', 'provider': f'{prov}:{used_model}', 'context': ctx, 'stopped': True}
                                 g_sc = getattr(gexc, 'status_code', None)
                                 g_low = str(gexc).lower()
                                 if g_sc == 503 or '503' in g_low or 'unavailable' in g_low or 'high demand' in g_low:
@@ -1349,6 +1386,8 @@ def extract_with_tier3_ai(
                             or_candidates = [used_model] + [m for m in OPENROUTER_MODELS if m != used_model]
                             last_or_exc: Optional[Exception] = None
                             for or_idx, or_model in enumerate(or_candidates):
+                                if stop_event is not None and stop_event.is_set():
+                                    return None, {'error': 'stopped_by_user', 'provider': f'{prov}:{or_model}', 'context': ctx, 'stopped': True}
                                 try:
                                     used_model = or_model
                                     payload, toks, hdrs = _call_openai_compat(
@@ -1361,6 +1400,8 @@ def extract_with_tier3_ai(
                                     last_or_exc = None
                                     break
                                 except Exception as orexc:
+                                    if stop_event is not None and stop_event.is_set():
+                                        return None, {'error': 'stopped_by_user', 'provider': f'{prov}:{or_model}', 'context': ctx, 'stopped': True}
                                     last_or_exc = orexc
                                     or_sc = getattr(orexc, 'status_code', None)
                                     or_low = str(orexc).lower()
@@ -1379,6 +1420,8 @@ def extract_with_tier3_ai(
                             record_key_success(kid, tokens_used=toks, headers=hdrs, model=used_model, prompt_tokens=_pt, output_tokens=_ot)
                         break
                     except Exception as rot_exc:
+                        if stop_event is not None and stop_event.is_set():
+                            return None, {'error': 'stopped_by_user', 'provider': f'{prov}:{used_model}', 'context': ctx, 'stopped': True}
                         rot_sc = getattr(rot_exc, 'status_code', None)
                         rot_low = str(rot_exc).lower()
                         rot_hdrs = getattr(rot_exc, 'headers', None)
@@ -1404,12 +1447,10 @@ def extract_with_tier3_ai(
                                 used_model = next_free
                                 continue
                         raise
-            if delay > 0:
-                if stop_event is not None:
-                    if stop_event.wait(delay):
-                        return None, {'error': 'stopped_by_user', 'provider': f'{prov}:{used_model}', 'context': ctx, 'stopped': True}
-                else:
-                    time.sleep(delay)
+            if delay > 0 and _sleep_with_stop(delay, stop_event):
+                return None, {'error': 'stopped_by_user', 'provider': f'{prov}:{used_model}', 'context': ctx, 'stopped': True}
+            if stop_event is not None and stop_event.is_set():
+                return None, {'error': 'stopped_by_user', 'provider': f'{prov}:{used_model}', 'context': ctx, 'stopped': True}
             return payload, {
                 'provider': f'{prov}:{used_model}',
                 'key_id': kid,
@@ -1442,12 +1483,10 @@ def extract_with_tier3_ai(
     if not _wait_retried and not (stop_event is not None and stop_event.is_set()):
         cd = get_soonest_cooldown_info(is_image_only=use_vision)
         if cd and cd['wait_seconds'] <= 45:
-            wait_sec = float(cd['wait_seconds'])
-            if stop_event is not None:
-                if stop_event.wait(wait_sec):
-                    return None, {'error': 'stopped_by_user', 'provider': last_prov, 'context': ctx, 'stopped': True}
-            else:
-                time.sleep(wait_sec)
+            if _sleep_with_stop(float(cd['wait_seconds']), stop_event):
+                return None, {'error': 'stopped_by_user', 'provider': last_prov, 'context': ctx, 'stopped': True}
+            if stop_event is not None and stop_event.is_set():
+                return None, {'error': 'stopped_by_user', 'provider': last_prov, 'context': ctx, 'stopped': True}
             return extract_with_tier3_ai(
                 pdf_path=pdf_path,
                 symbol=symbol,
