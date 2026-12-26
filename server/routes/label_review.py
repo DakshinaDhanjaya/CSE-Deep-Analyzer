@@ -156,9 +156,32 @@ def api_get_blocker_summary() -> Dict[str, Any]:
 @router.post('/reevaluate')
 def api_reevaluate_needs_review(payload: Optional[Dict[str, Any]] = None, background: bool = False):
     body = payload or {}
+    mode = str(body.get('mode') or '').strip().lower()
     reextract = bool(body.get('reextract_pdfs', False))
     limit_val = body.get('limit')
     limit = int(limit_val) if limit_val is not None else None
+
+    if mode == 'python_then_ai':
+        from ..services.smart_recover import run_smart_recover_waterfall
+        job_key = 'smart_recover_verification'
+        if background:
+            started, job = start_ops_job(
+                job_key,
+                'Smart Retry Batch (Python → AI)',
+                lambda: run_smart_recover_waterfall(
+                    job_key,
+                    limit=limit or 50,
+                    auto_recompute=True,
+                ),
+                stage='python',
+                source_hub='coverage',
+                job_type='smart_recover',
+            )
+            return JSONResponse(
+                status_code=202,
+                content={'started': started, 'already_running': not started, 'job_key': job_key, 'job': job},
+            )
+        return run_smart_recover_waterfall(None, limit=limit or 50, auto_recompute=True)
 
     if background:
         started, job = start_ops_job(

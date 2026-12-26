@@ -49,6 +49,12 @@ def update_ops_job(
     progress_pct: Optional[float] = None,
     message: Optional[str] = None,
     log: Optional[str] = None,
+    current_symbol: Optional[str] = None,
+    processed: Optional[int] = None,
+    total: Optional[int] = None,
+    succeeded: Optional[int] = None,
+    failed: Optional[int] = None,
+    extra_fields: Optional[Dict[str, Any]] = None,
 ) -> None:
     with _lock:
         rec = _jobs.get(job_key)
@@ -60,6 +66,19 @@ def update_ops_job(
             rec['progress_pct'] = max(0.0, min(100.0, round(float(progress_pct), 1)))
         if message is not None:
             rec['message'] = str(message)[:280]
+        if current_symbol is not None:
+            rec['current_symbol'] = current_symbol
+        if processed is not None:
+            rec['processed'] = int(processed)
+        if total is not None:
+            rec['total'] = int(total)
+        if succeeded is not None:
+            rec['succeeded'] = int(succeeded)
+        if failed is not None:
+            rec['failed'] = int(failed)
+        if extra_fields:
+            for ek, ev in extra_fields.items():
+                rec[ek] = ev
         if log:
             logs: List[str] = rec.setdefault('logs', [])
             stamp = datetime.now(timezone.utc).strftime('%H:%M:%S')
@@ -67,6 +86,11 @@ def update_ops_job(
             if len(logs) > MAX_LOG_LINES:
                 del logs[:-MAX_LOG_LINES]
         rec['updated_at'] = _utc_iso()
+
+
+def get_ops_job_control(job_key: str) -> Optional[JobControl]:
+    with _lock:
+        return _controls.get(job_key)
 
 
 def get_ops_job(job_key: str) -> Optional[Dict[str, Any]]:
@@ -106,6 +130,11 @@ def _collect_unified_pipeline_jobs() -> List[Dict[str, Any]]:
                 'fields_updated': int(s.get('fields_updated') or 0),
                 'error_reason': s.get('error_reason'),
                 'error': s.get('error'),
+                'fixed_by_python': int(s.get('fixed_by_python') or 0),
+                'fixed_by_ai': int(s.get('fixed_by_ai') or 0),
+                'ai_quota_skipped': int(s.get('ai_quota_skipped') or 0),
+                'still_unresolved': int(s.get('still_unresolved') or 0),
+                'ai_quota_exhausted': bool(s.get('ai_quota_exhausted', False)),
                 'started_at': s.get('started_at'),
                 'updated_at': s.get('updated_at'),
                 'elapsed_sec': float(s.get('elapsed_sec') or 0.0),
@@ -409,6 +438,16 @@ def start_ops_job(
                     rec['fields_updated'] = fields_updated
                     rec['error_reason'] = error_reason
                     rec['error'] = error_reason if rec['state'] == 'failed' else None
+                    if isinstance(res, dict):
+                        for tk in ('fixed_by_python', 'fixed_by_ai', 'ai_quota_skipped', 'still_unresolved', 'ai_quota_exhausted', 'processed', 'total'):
+                            if tk in res:
+                                rec[tk] = res[tk]
+                        if 'fixed_by_python' in res or 'fixed_by_ai' in res:
+                            rec['succeeded'] = int(res.get('fixed_by_python') or 0) + int(res.get('fixed_by_ai') or 0)
+                            rec['failed'] = int(res.get('still_unresolved') or 0)
+                        if ctrl.is_stopped():
+                            rec['state'] = 'stopped'
+                            rec['stage'] = 'Stopped'
                     rec['result'] = res if isinstance(res, (dict, list, str, int, float, bool)) or res is None else str(res)
                     rec['finished_at'] = _utc_iso()
                     rec['updated_at'] = rec['finished_at']

@@ -207,6 +207,8 @@ export default function DataCoveragePage({
   const [verErrorCode, setVerErrorCode] = useState('');
   const [verReports, setVerReports] = useState<VerificationReportItem[]>([]);
   const [verTotal, setVerTotal] = useState(0);
+  const [covExpanded, setCovExpanded] = useState(false);
+  const [verExpanded, setVerExpanded] = useState(false);
 
   // Extract Unlinked job state
   const [unlinkedJob, setUnlinkedJob] = useState<{
@@ -374,6 +376,23 @@ export default function DataCoveragePage({
         const repId = job.job_key.slice('tier3_single:'.length);
         setFb(setVerFeedback, repId, mapJobToFeedback(job));
         silentRefreshAll();
+      } else if (job.job_key.startsWith('smart_retry:')) {
+        const repId = job.job_key.slice('smart_retry:'.length);
+        setFb(setVerFeedback, repId, mapJobToFeedback(job));
+        silentRefreshAll();
+      } else if (job.job_key.startsWith('smart_recover:')) {
+        const sym = job.job_key.slice('smart_recover:'.length);
+        setFb(setRowFeedback, sym, mapJobToFeedback(job));
+        silentRefreshAll();
+      } else if (job.job_key === 'smart_recover_coverage') {
+        setFb(setCardFeedback, 'smart_recover_coverage', mapJobToFeedback(job));
+        silentRefreshAll();
+      } else if (job.job_key === 'smart_recover_verification') {
+        setFb(setCardFeedback, 'smart_recover_verification', mapJobToFeedback(job));
+        silentRefreshAll();
+      } else if (job.job_key === 'reevaluate_queue') {
+        setFb(setCardFeedback, 'reevaluate_queue', mapJobToFeedback(job));
+        silentRefreshAll();
       } else if (job.job_key.startsWith('fetch_symbol:')) {
         const sym = job.job_key.slice('fetch_symbol:'.length);
         setFb(setRowFeedback, sym, mapJobToFeedback(job));
@@ -389,6 +408,19 @@ export default function DataCoveragePage({
         const repId = job.job_key.slice('tier3_single:'.length);
         setFb(setVerFeedback, repId, mapJobToFeedback({ ...job, state: 'failed' }));
         void fetchVerReports();
+      } else if (job.job_key.startsWith('smart_retry:')) {
+        const repId = job.job_key.slice('smart_retry:'.length);
+        setFb(setVerFeedback, repId, mapJobToFeedback({ ...job, state: 'failed' }));
+        void fetchVerReports();
+      } else if (job.job_key.startsWith('smart_recover:')) {
+        const sym = job.job_key.slice('smart_recover:'.length);
+        setFb(setRowFeedback, sym, mapJobToFeedback({ ...job, state: 'failed' }));
+      } else if (job.job_key === 'smart_recover_coverage') {
+        setFb(setCardFeedback, 'smart_recover_coverage', mapJobToFeedback({ ...job, state: 'failed' }));
+      } else if (job.job_key === 'smart_recover_verification') {
+        setFb(setCardFeedback, 'smart_recover_verification', mapJobToFeedback({ ...job, state: 'failed' }));
+      } else if (job.job_key === 'reevaluate_queue') {
+        setFb(setCardFeedback, 'reevaluate_queue', mapJobToFeedback({ ...job, state: 'failed' }));
       } else if (job.job_key.startsWith('fetch_symbol:')) {
         const sym = job.job_key.slice('fetch_symbol:'.length);
         setFb(setRowFeedback, sym, mapJobToFeedback({ ...job, state: 'failed' }));
@@ -427,6 +459,49 @@ export default function DataCoveragePage({
             state: 'running',
             action: 'AI Retrying…',
             stage: j.stage || 'Running 5-gate verification',
+            elapsedSec: j.elapsed_sec,
+          },
+        }));
+      } else if (j.job_key.startsWith('smart_retry:')) {
+        const repId = j.job_key.slice('smart_retry:'.length);
+        setVerFeedback((prev) => ({
+          ...prev,
+          [repId]: {
+            state: 'running',
+            action: j.stage === 'ai_fallback' ? 'AI fallback…' : 'Python first…',
+            stage: j.message || 'Smart Retry (Python → AI)',
+            elapsedSec: j.elapsed_sec,
+          },
+        }));
+      } else if (j.job_key.startsWith('smart_recover:')) {
+        const sym = j.job_key.slice('smart_recover:'.length);
+        setRowFeedback((prev) => ({
+          ...prev,
+          [sym]: {
+            state: 'running',
+            action: j.stage === 'ai_fallback' ? 'AI fallback…' : 'Python first…',
+            stage: j.message || 'Smart Recover (Python → AI)',
+            elapsedSec: j.elapsed_sec,
+          },
+        }));
+      } else if (j.job_key === 'smart_recover_coverage' || j.job_key === 'smart_recover_verification') {
+        const counts = `${j.fixed_by_python ?? 0} Python · ${j.fixed_by_ai ?? 0} AI${(j.ai_quota_skipped ?? 0) > 0 ? ` · ${j.ai_quota_skipped} skipped` : ''}`;
+        setCardFeedback((prev) => ({
+          ...prev,
+          [j.job_key]: {
+            state: 'running',
+            action: j.stage === 'ai_fallback' ? 'AI fallback…' : 'Python → AI…',
+            stage: `${j.processed ?? 0}/${j.total ?? '…'} · ${counts}${j.current_symbol ? ` · ${j.current_symbol}` : ''}`,
+            elapsedSec: j.elapsed_sec,
+          },
+        }));
+      } else if (j.job_key === 'reevaluate_queue') {
+        setCardFeedback((prev) => ({
+          ...prev,
+          reevaluate_queue: {
+            state: 'running',
+            action: 'Re-evaluating…',
+            stage: j.stage || 'Running SLFRS checks',
             elapsedSec: j.elapsed_sec,
           },
         }));
@@ -905,6 +980,69 @@ export default function DataCoveragePage({
     }
   };
 
+  // Combined Smart Recover / Smart Retry (Python FIRST 0 API -> conditional AI fallback)
+  const handleSmartRecover = async (opts: {
+    scope: 'coverage' | 'verification';
+    symbols?: string[];
+    reportIds?: string[];
+    label: string;
+  }) => {
+    const singleRep = opts.reportIds?.length === 1 ? opts.reportIds[0] : null;
+    const singleSym = opts.symbols?.length === 1 ? opts.symbols[0].toUpperCase() : null;
+    const jobKey = singleRep
+      ? `smart_retry:${singleRep}`
+      : singleSym
+        ? `smart_recover:${singleSym}`
+        : opts.scope === 'verification'
+          ? 'smart_recover_verification'
+          : 'smart_recover_coverage';
+
+    const initFb: InlineFeedbackItem = {
+      state: 'running',
+      action: 'Python first…',
+      stage: `Starting Smart ${singleRep ? 'Retry' : 'Recover'} (0 API first)`,
+    };
+    if (singleRep) setFb(setVerFeedback, singleRep, initFb);
+    else if (singleSym) setFb(setRowFeedback, singleSym, initFb);
+    else setFb(setCardFeedback, jobKey, initFb);
+
+    const payload: Record<string, unknown> = {
+      mode: 'python_then_ai',
+      scope: opts.scope,
+      limit: singleRep ? 1 : singleSym ? 10 : batchLimit,
+      auto_recompute: batchAutoRecompute,
+    };
+    if (opts.symbols && opts.symbols.length > 0) payload.symbols = opts.symbols;
+    if (opts.reportIds && opts.reportIds.length > 0) payload.report_ids = opts.reportIds;
+    if (!singleRep && !singleSym && opts.scope === 'verification') {
+      if (verBucket !== 'complete') payload.bucket = verBucket;
+      if (verErrorCode.trim()) payload.error_code = verErrorCode.trim();
+      if (verSearch.trim()) payload.search = verSearch.trim();
+    }
+
+    const res = await ops.triggerJob(jobKey, '/api/extraction/smart-recover?background=true', {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const errFb: InlineFeedbackItem = { state: 'error', summary: res.error || `${opts.label} failed to start`, updatedAt: Date.now() };
+      if (singleRep) setFb(setVerFeedback, singleRep, errFb);
+      else if (singleSym) setFb(setRowFeedback, singleSym, errFb);
+      else setFb(setCardFeedback, jobKey, errFb);
+    }
+  };
+
+  const handleReevaluateQueue = async () => {
+    setFb(setCardFeedback, 'reevaluate_queue', { state: 'running', action: 'Re-evaluating…', stage: 'SLFRS validation check (0 API)' });
+    const res = await ops.triggerJob('reevaluate_queue', '/api/label-review/reevaluate?background=true', {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reextract_pdfs: false }),
+    });
+    if (!res.ok) {
+      setFb(setCardFeedback, 'reevaluate_queue', { state: 'error', summary: res.error || 'Re-evaluate failed', updatedAt: Date.now() });
+    }
+  };
+
   // Inline row-level Re-Extract PDF (0 API, deterministic Python)
   const handleReextractSymbol = async (symbol: string) => {
     reextractSymbolRef.current = symbol;
@@ -1052,7 +1190,7 @@ export default function DataCoveragePage({
         pipelineJobs={ops.pipelineJobs}
         runtimeCount={Object.keys(ops.runtimeJobs).length}
         hideJobKeys={['verify_all_keys']}
-        quietRowPrefixes={['tier3_single:', 'fetch_symbol:']}
+        quietRowPrefixes={['tier3_single:', 'fetch_symbol:', 'smart_recover:', 'smart_retry:']}
         onCancelJob={(jk) => void ops.cancelJob(jk)}
         isCancelling={ops.isCancelling}
         onNavigateHub={onNavigateHub}
@@ -1125,80 +1263,115 @@ export default function DataCoveragePage({
             </button>
           </div>
 
-          {/* Primary Quick Actions */}
-          <div className="flex flex-wrap items-center gap-2">
-            {unlinkedJob?.running ? (
-              <div className="flex items-center gap-1.5">
-                {unlinkedJob.state === 'paused' ? (
+          {/* Primary Quick Actions — Separate Python & AI kept intact + Combined Smart Recover */}
+          <div className="flex flex-col items-end gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              {unlinkedJob?.running ? (
+                <div className="flex items-center gap-1.5">
+                  {unlinkedJob.state === 'paused' ? (
+                    <button
+                      type="button"
+                      disabled={unlinkedPending !== null}
+                      onClick={() => void handleUnlinkedControl('resume')}
+                      className={`px-2.5 py-1.5 text-[10px] font-bold uppercase ${t.secondaryBtn} flex items-center gap-1`}
+                    >
+                      <Play size={11} /> Resume
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={unlinkedPending !== null}
+                      onClick={() => void handleUnlinkedControl('pause')}
+                      className={`px-2.5 py-1.5 text-[10px] font-bold uppercase ${t.secondaryBtn} flex items-center gap-1`}
+                    >
+                      <Pause size={11} /> Pause
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={unlinkedPending !== null}
-                    onClick={() => void handleUnlinkedControl('resume')}
-                    className={`px-2.5 py-1.5 text-[10px] font-bold uppercase ${t.primaryBtn} flex items-center gap-1`}
+                    onClick={() => void handleUnlinkedControl('stop')}
+                    className="px-2.5 py-1.5 text-[10px] font-bold uppercase rounded-[var(--r-btn)] bg-rose-600 text-white hover:bg-rose-700 flex items-center gap-1"
                   >
-                    <Play size={11} /> Resume
+                    <Square size={11} /> Stop
                   </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={unlinkedPending !== null}
-                    onClick={() => void handleUnlinkedControl('pause')}
-                    className={`px-2.5 py-1.5 text-[10px] font-bold uppercase ${t.secondaryBtn} flex items-center gap-1`}
-                  >
-                    <Pause size={11} /> Pause
-                  </button>
-                )}
+                </div>
+              ) : (
                 <button
                   type="button"
-                  disabled={unlinkedPending !== null}
-                  onClick={() => void handleUnlinkedControl('stop')}
-                  className="px-2.5 py-1.5 text-[10px] font-bold uppercase rounded-[var(--r-btn)] bg-rose-600 text-white hover:bg-rose-700 flex items-center gap-1"
+                  disabled={unlinkedPending !== null || unlinkedCount === 0}
+                  onClick={() => void handleExtractUnlinked()}
+                  className={`px-3 py-1.5 text-[10px] font-bold uppercase disabled:opacity-50 ${t.secondaryBtn} flex items-center gap-1.5`}
+                  title="Run deterministic Local Python extraction (0 AI quota) on unlinked downloaded PDFs"
                 >
-                  <Square size={11} /> Stop
+                  <HardDrive size={11} /> Local Python Extract ({unlinkedCount})
                 </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                disabled={unlinkedPending !== null || unlinkedCount === 0}
-                onClick={() => void handleExtractUnlinked()}
-                className={`px-3 py-1.5 text-[10px] font-bold uppercase disabled:opacity-50 ${t.secondaryBtn} flex items-center gap-1.5`}
-                title="Run deterministic Python extraction (0 AI quota) on unlinked downloaded PDFs"
-              >
-                <HardDrive size={11} /> Extract Unlinked ({unlinkedCount})
-              </button>
-            )}
+              )}
 
-            {isBatchActive ? (
-              <button
-                type="button"
-                disabled={controlPending !== null}
-                onClick={() => void handleBatchControl('stop')}
-                className="px-3 py-1.5 text-[10px] font-bold uppercase rounded-[var(--r-btn)] bg-rose-600 text-white hover:bg-rose-700 flex items-center gap-1.5"
-              >
-                <Square size={11} /> Stop Batch ({tier3Status?.processed || 0}/{tier3Status?.total || '…'})
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={tier3Triggering || needsRecoveryCount === 0}
-                onClick={() => void handleRunTier3({ target: 'partial_first', limit: batchLimit })}
-                className={`px-3 py-1.5 text-[10px] font-bold uppercase disabled:opacity-50 ${t.primaryBtn} flex items-center gap-1.5`}
-              >
-                <Sparkles size={11} /> Recover Batch ({batchLimit})
-              </button>
-            )}
+              {isBatchActive ? (
+                <button
+                  type="button"
+                  disabled={controlPending !== null}
+                  onClick={() => void handleBatchControl('stop')}
+                  className="px-3 py-1.5 text-[10px] font-bold uppercase rounded-[var(--r-btn)] bg-rose-600 text-white hover:bg-rose-700 flex items-center gap-1.5"
+                >
+                  <Square size={11} /> Stop AI ({tier3Status?.processed || 0}/{tier3Status?.total || '…'})
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={tier3Triggering || needsRecoveryCount === 0}
+                  onClick={() => void handleRunTier3({ target: 'partial_first', limit: batchLimit })}
+                  className={`px-3 py-1.5 text-[10px] font-bold uppercase disabled:opacity-50 ${t.secondaryBtn} flex items-center gap-1.5`}
+                  title="Run Tier-3 AI recovery directly on needs_review filings"
+                >
+                  <Sparkles size={11} /> AI Recover ({batchLimit})
+                </button>
+              )}
+
+              <JobStatusPill job={ops.jobsByKey['smart_recover_coverage']} />
+              {ops.isJobBusy('smart_recover_coverage') ? (
+                <button
+                  type="button"
+                  onClick={() => void ops.cancelJob('smart_recover_coverage')}
+                  className="px-3 py-1.5 text-[10px] font-bold uppercase rounded-[var(--r-btn)] bg-rose-600 text-white hover:bg-rose-700 flex items-center gap-1.5"
+                >
+                  <Square size={11} /> Stop Smart Recover
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={needsRecoveryCount === 0}
+                  onClick={() => void handleSmartRecover({ scope: 'coverage', label: 'Smart Recover (Python → AI)' })}
+                  className={`px-3 py-1.5 text-[10px] font-bold uppercase disabled:opacity-50 ${t.primaryBtn} flex items-center gap-1.5`}
+                  title="Runs fast Local Python first (0 API); falls back to AI only if needed."
+                >
+                  <Zap size={11} /> Smart Recover (Python → AI)
+                </button>
+              )}
+            </div>
+            <span className={`text-[10px] font-mono ${t.textMuted}`}>
+              Runs fast Local Python first (0 API); falls back to AI only if needed.
+            </span>
           </div>
         </div>
 
         {/* Inline feedback directly inside the Quick Action Bar */}
-        {(cardFeedback['extract_unlinked'] || cardFeedback['tier3_batch']) && (
+        {(cardFeedback['extract_unlinked'] || cardFeedback['tier3_batch'] || cardFeedback['smart_recover_coverage']) && (
           <div className="flex flex-wrap gap-2">
+            {cardFeedback['smart_recover_coverage'] && (
+              <InlineActionFeedback
+                variant="card"
+                item={cardFeedback['smart_recover_coverage']}
+                onDismiss={cardFeedback['smart_recover_coverage']?.state === 'running' ? undefined : () => clearFb(setCardFeedback, 'smart_recover_coverage')}
+                className="flex-1 min-w-[260px]"
+              />
+            )}
             {cardFeedback['extract_unlinked'] && (
               <InlineActionFeedback
                 variant="card"
                 item={cardFeedback['extract_unlinked']}
-                onDismiss={() => clearFb(setCardFeedback, 'extract_unlinked')}
+                onDismiss={cardFeedback['extract_unlinked']?.state === 'running' ? undefined : () => clearFb(setCardFeedback, 'extract_unlinked')}
                 className="flex-1 min-w-[260px]"
               />
             )}
@@ -1206,7 +1379,7 @@ export default function DataCoveragePage({
               <InlineActionFeedback
                 variant="card"
                 item={cardFeedback['tier3_batch']}
-                onDismiss={() => clearFb(setCardFeedback, 'tier3_batch')}
+                onDismiss={cardFeedback['tier3_batch']?.state === 'running' ? undefined : () => clearFb(setCardFeedback, 'tier3_batch')}
                 className="flex-1 min-w-[260px]"
               />
             )}
@@ -1275,9 +1448,22 @@ export default function DataCoveragePage({
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="px-3 py-2 flex items-center justify-between gap-2 text-[10px] font-mono border-b border-[var(--border-subtle)]">
+            <span className={t.textMuted}>
+              Showing <strong className={t.textHeading}>{Math.min(coverageRows.length, covExpanded ? coverageRows.length : 250)}</strong> of <strong className={t.textHeading}>{coverageRows.length}</strong> companies
+            </span>
+            <button
+              type="button"
+              onClick={() => setCovExpanded((v) => !v)}
+              className={`px-2 py-0.5 text-[10px] font-bold uppercase ${t.secondaryBtn}`}
+            >
+              {covExpanded ? 'Scroll Box' : 'Expand Full List'}
+            </button>
+          </div>
+
+          <div className={`overflow-x-auto ${covExpanded ? '' : 'max-h-[580px] overflow-y-auto overscroll-contain'} rounded-b-lg`}>
             <table className="w-full text-left tabular-nums">
-              <thead className={`${t.tableHeader} text-[10px] uppercase font-bold`}>
+              <thead className="bg-[var(--bg-surface)] text-[var(--text-muted)] border-b border-[var(--border-subtle)] sticky top-0 z-10 text-[10px] uppercase font-bold">
                 <tr>
                   <th className="px-3 py-2">Company</th>
                   <th className="px-3 py-2">Sector</th>
@@ -1339,9 +1525,21 @@ export default function DataCoveragePage({
                             {row.needs_review_count > 0 && (
                               <button
                                 type="button"
+                                disabled={isRowRunning || ops.isJobBusy(`smart_recover:${row.symbol}`)}
+                                onClick={() => void handleSmartRecover({ scope: 'coverage', symbols: [row.symbol], label: `Smart Recover ${row.symbol}` })}
+                                className={`px-2 py-1 text-[9.5px] font-bold uppercase ${t.primaryBtn} disabled:opacity-50 inline-flex items-center gap-1`}
+                                title="Run Local Python first (0 API); fall back to AI only if still unresolved"
+                              >
+                                {isRowRunning && fb.action?.includes('Python') ? <Loader2 size={10} className="animate-spin" /> : null}
+                                Smart Recover
+                              </button>
+                            )}
+                            {row.needs_review_count > 0 && (
+                              <button
+                                type="button"
                                 disabled={isRowRunning || isBatchActive}
                                 onClick={() => void handleRunTier3({ target: 'symbol', symbol: row.symbol, limit: 10 })}
-                                className={`px-2 py-1 text-[9.5px] font-bold uppercase ${getBadgeClass('blue', t.isDark)} rounded-[var(--r-btn)] hover:opacity-80 disabled:opacity-50 inline-flex items-center gap-1`}
+                                className={`px-2 py-1 text-[9.5px] font-bold uppercase ${t.secondaryBtn} disabled:opacity-50 inline-flex items-center gap-1`}
                                 title="AI recover needs_review filings for this company"
                               >
                                 {isRowRunning && fb.action?.includes('AI') ? <Loader2 size={10} className="animate-spin" /> : null}
@@ -1408,59 +1606,137 @@ export default function DataCoveragePage({
         </div>
       )}
 
-      {/* 3B. Verification Queue (Inline AI Retry right on each report row) */}
+      {/* 3B. Verification Queue (Smart Retry + AI Retry + Bounded Scroll Container) */}
       {activeSubTab === 'verification' && (
         <div className={`${t.card} overflow-hidden`}>
-          <div className={`p-3 ${t.cardHeader} flex flex-wrap items-center justify-between gap-2`}>
-            <div className="flex flex-wrap gap-1.5 items-center">
-              {(
-                [
-                  { id: 'partial' as const, label: `Partial (${verSummary?.partial.count ?? 0})` },
-                  { id: 'unverified' as const, label: `Failed (${verSummary?.unverified.count ?? 0})` },
-                  { id: 'complete' as const, label: `Verified (${verSummary?.complete.count ?? 0})` },
-                ]
-              ).map((b) => (
+          <div className={`p-3 ${t.cardHeader} space-y-2.5`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5 items-center">
+                {(
+                  [
+                    { id: 'partial' as const, label: `Partial (${verSummary?.partial.count ?? 0})` },
+                    { id: 'unverified' as const, label: `Failed (${verSummary?.unverified.count ?? 0})` },
+                    { id: 'complete' as const, label: `Verified (${verSummary?.complete.count ?? 0})` },
+                  ]
+                ).map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => setVerBucket(b.id)}
+                    className={`px-2.5 py-1 text-[10px] font-bold uppercase border rounded-[var(--r-btn)] ${
+                      verBucket === b.id ? t.tabActive : t.tabInactive
+                    }`}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
                 <button
-                  key={b.id}
                   type="button"
-                  onClick={() => setVerBucket(b.id)}
-                  className={`px-2.5 py-1 text-[10px] font-bold uppercase border rounded-[var(--r-btn)] ${
-                    verBucket === b.id ? t.tabActive : t.tabInactive
-                  }`}
+                  disabled={ops.isJobBusy('reevaluate_queue')}
+                  onClick={() => void handleReevaluateQueue()}
+                  className={`px-2.5 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase disabled:opacity-50`}
+                  title="Re-evaluate needs_review rows with updated SLFRS rules (0 API)"
                 >
-                  {b.label}
+                  {ops.isJobBusy('reevaluate_queue') ? 'Re-evaluating…' : 'Re-evaluate (0 API)'}
                 </button>
-              ))}
+                <button
+                  type="button"
+                  disabled={tier3Triggering || isBatchActive || needsRecoveryCount === 0}
+                  onClick={() => void handleRunTier3({ target: verBucket === 'unverified' ? 'unverified_only' : 'partial_first', limit: batchLimit })}
+                  className={`px-2.5 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase disabled:opacity-50`}
+                  title="Run AI Recovery directly on this queue"
+                >
+                  AI Recover Batch
+                </button>
+                <JobStatusPill job={ops.jobsByKey['smart_recover_verification']} />
+                {ops.isJobBusy('smart_recover_verification') ? (
+                  <button
+                    type="button"
+                    onClick={() => void ops.cancelJob('smart_recover_verification')}
+                    className="px-2.5 py-1 bg-rose-600 text-white rounded-[var(--r-btn)] text-[10px] font-bold uppercase flex items-center gap-1"
+                  >
+                    <Square size={10} /> Stop
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={verReports.length === 0 && verBucket !== 'complete'}
+                    onClick={() => void handleSmartRecover({ scope: 'verification', label: 'Smart Retry Batch (Python → AI)' })}
+                    className={`px-3 py-1 ${t.primaryBtn} text-[10px] font-bold uppercase disabled:opacity-50 inline-flex items-center gap-1`}
+                    title="Runs Local Python first (0 API); escalates to AI Retry only if still failing verification"
+                  >
+                    <Zap size={10} /> Smart Retry (Python → AI)
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="flex flex-wrap gap-2 items-center text-xs font-mono">
-              <CompanySearchInput
-                mode="filter"
-                value={verSearch}
-                onChange={setVerSearch}
-                onSelect={(sym) => setVerSearch(sym)}
-                onSubmit={() => void fetchVerReports()}
-                placeholder="Search symbol/year..."
-                className="w-44"
-                inputClassName={`${t.input} py-1`}
-              />
-              <select value={verErrorCode} onChange={(e) => setVerErrorCode(e.target.value)} className={`${t.input} px-2 py-1`}>
-                <option value="">All Error Codes</option>
-                <option value="alias_not_found">alias_not_found</option>
-                <option value="statement_not_found">statement_not_found</option>
-                <option value="comparative_mismatch">comparative_mismatch</option>
-                <option value="eps_consistency_mismatch">eps_consistency_mismatch</option>
-                <option value="period_column_ambiguous">period_column_ambiguous</option>
-                <option value="unit_mismatch">unit_mismatch</option>
-              </select>
-              <button type="button" onClick={() => void fetchVerReports()} className={`px-2.5 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase`}>
-                Filter
-              </button>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+              <div className="flex flex-wrap gap-2 items-center">
+                <CompanySearchInput
+                  mode="filter"
+                  value={verSearch}
+                  onChange={setVerSearch}
+                  onSelect={(sym) => setVerSearch(sym)}
+                  onSubmit={() => void fetchVerReports()}
+                  placeholder="Search symbol/year..."
+                  className="w-44"
+                  inputClassName={`${t.input} py-1`}
+                />
+                <select value={verErrorCode} onChange={(e) => setVerErrorCode(e.target.value)} className={`${t.input} px-2 py-1`}>
+                  <option value="">All Error Codes</option>
+                  <option value="alias_not_found">alias_not_found</option>
+                  <option value="statement_not_found">statement_not_found</option>
+                  <option value="comparative_mismatch">comparative_mismatch</option>
+                  <option value="eps_consistency_mismatch">eps_consistency_mismatch</option>
+                  <option value="period_column_ambiguous">period_column_ambiguous</option>
+                  <option value="unit_mismatch">unit_mismatch</option>
+                </select>
+                <button type="button" onClick={() => void fetchVerReports()} className={`px-2.5 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase`}>
+                  Filter
+                </button>
+              </div>
+              <div className="flex items-center gap-2 text-[10px]">
+                <span className={t.textMuted}>
+                  Showing <strong className={t.textHeading}>{verReports.length}</strong> of <strong className={t.textHeading}>{verTotal}</strong> items
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setVerExpanded((v) => !v)}
+                  className={`px-2 py-0.5 text-[10px] font-bold uppercase ${t.secondaryBtn}`}
+                >
+                  {verExpanded ? 'Scroll Box' : 'Expand Full List'}
+                </button>
+              </div>
             </div>
+
+            {(cardFeedback['smart_recover_verification'] || cardFeedback['reevaluate_queue']) && (
+              <div className="flex flex-wrap gap-2">
+                {cardFeedback['smart_recover_verification'] && (
+                  <InlineActionFeedback
+                    variant="card"
+                    item={cardFeedback['smart_recover_verification']}
+                    onDismiss={cardFeedback['smart_recover_verification']?.state === 'running' ? undefined : () => clearFb(setCardFeedback, 'smart_recover_verification')}
+                    className="flex-1 min-w-[260px]"
+                  />
+                )}
+                {cardFeedback['reevaluate_queue'] && (
+                  <InlineActionFeedback
+                    variant="card"
+                    item={cardFeedback['reevaluate_queue']}
+                    onDismiss={cardFeedback['reevaluate_queue']?.state === 'running' ? undefined : () => clearFb(setCardFeedback, 'reevaluate_queue')}
+                    className="flex-1 min-w-[260px]"
+                  />
+                )}
+              </div>
+            )}
           </div>
 
-          <div className="overflow-x-auto">
+          <div className={`overflow-x-auto ${verExpanded ? '' : 'max-h-[560px] overflow-y-auto overscroll-contain'} rounded-b-lg`}>
             <table className="w-full text-left text-xs font-mono tabular-nums">
-              <thead className={`${t.tableHeader} text-[10px] uppercase`}>
+              <thead className="bg-[var(--bg-surface)] text-[var(--text-muted)] border-b border-[var(--border-subtle)] sticky top-0 z-10 text-[10px] uppercase">
                 <tr>
                   <th className="px-3 py-2">Symbol</th>
                   <th className="px-3 py-2">Period</th>
@@ -1493,12 +1769,24 @@ export default function DataCoveragePage({
                             {vr.bucket !== 'complete' && (
                               <button
                                 type="button"
-                                onClick={() => void handleRetrySingle(vr.id, `${vr.symbol} ${vr.fiscal_year} ${vr.period}`)}
-                                disabled={running}
-                                className={`px-2 py-1 ${getBadgeClass('blue', t.isDark)} rounded-[var(--r-btn)] text-[10px] font-bold uppercase hover:opacity-80 disabled:opacity-50 inline-flex items-center gap-1`}
+                                onClick={() => void handleSmartRecover({ scope: 'verification', reportIds: [vr.id], label: `Smart Retry ${vr.symbol}` })}
+                                disabled={running || ops.isJobBusy(`smart_retry:${vr.id}`)}
+                                className={`px-2 py-1 ${t.primaryBtn} text-[10px] font-bold uppercase disabled:opacity-50 inline-flex items-center gap-1`}
+                                title="Runs Local Python first (0 API); falls back to AI Retry only if needed"
                               >
-                                {running ? <Loader2 size={10} className="animate-spin" /> : null}
-                                {running ? 'Retrying…' : 'AI Retry'}
+                                {ops.isJobBusy(`smart_retry:${vr.id}`) ? <Loader2 size={10} className="animate-spin" /> : null}
+                                Smart Retry
+                              </button>
+                            )}
+                            {vr.bucket !== 'complete' && (
+                              <button
+                                type="button"
+                                onClick={() => void handleRetrySingle(vr.id, `${vr.symbol} ${vr.fiscal_year} ${vr.period}`)}
+                                disabled={running || ops.isJobBusy(`smart_retry:${vr.id}`)}
+                                className={`px-2 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase disabled:opacity-50 inline-flex items-center gap-1`}
+                              >
+                                {running && !ops.isJobBusy(`smart_retry:${vr.id}`) ? <Loader2 size={10} className="animate-spin" /> : null}
+                                {running && !ops.isJobBusy(`smart_retry:${vr.id}`) ? 'Retrying…' : 'AI Retry'}
                               </button>
                             )}
                             <button type="button" onClick={() => onOpenExplorer(vr.symbol)} className={`px-2 py-1 ${t.secondaryBtn} text-[10px] uppercase`}>

@@ -1,7 +1,9 @@
+import asyncio
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Body, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
+from ..services.smart_recover import run_smart_recover_waterfall
 from ..extraction.key_pool import (
     DuplicateApiKeyError,
     add_api_key,
@@ -324,3 +326,97 @@ def extract_unlinked_resume():
 @router.post('/extract-unlinked/stop')
 def extract_unlinked_stop():
     return {'status': stop_extract_unlinked()}
+
+
+class SmartRecoverBody(BaseModel):
+    model_config = ConfigDict(extra='ignore')
+    mode: str = 'python_then_ai'
+    scope: str = 'coverage'
+    symbols: Optional[List[str]] = None
+    report_ids: Optional[List[str]] = None
+    bucket: Optional[str] = None
+    error_code: Optional[str] = None
+    search: Optional[str] = None
+    limit: int = 50
+    auto_recompute: bool = True
+
+
+@router.post('/smart-recover')
+async def api_smart_recover(
+    body: Optional[SmartRecoverBody] = Body(default=None),
+    background: bool = Query(default=False),
+):
+    req = body or SmartRecoverBody()
+    if req.report_ids and len(req.report_ids) == 1:
+        job_key = f'smart_retry:{req.report_ids[0]}'
+        label = f'Smart Retry ({req.report_ids[0][:8]})'
+        hub = 'coverage'
+    elif req.symbols and len(req.symbols) == 1:
+        sym = req.symbols[0].strip().upper()
+        job_key = f'smart_recover:{sym}'
+        label = f'Smart Recover ({sym})'
+        hub = 'coverage'
+    elif req.scope == 'verification':
+        job_key = 'smart_recover_verification'
+        label = 'Smart Retry Batch (Python → AI)'
+        hub = 'coverage'
+    else:
+        job_key = 'smart_recover_coverage'
+        label = 'Smart Recover Batch (Python → AI)'
+        hub = 'coverage'
+
+    def _run():
+        return run_smart_recover_waterfall(
+            job_key if background else None,
+            symbols=req.symbols,
+            report_ids=req.report_ids,
+            bucket=req.bucket,
+            error_code=req.error_code,
+            search=req.search,
+            limit=req.limit,
+            auto_recompute=req.auto_recompute,
+        )
+
+    if background:
+        started, job = start_ops_job(
+            job_key,
+            label,
+            _run,
+            stage='python',
+            source_hub=hub,
+            job_type='smart_recover',
+            current_symbol=req.symbols[0].strip().upper() if (req.symbols and len(req.symbols) == 1) else None,
+        )
+        return JSONResponse(
+            status_code=202,
+            content={'started': started, 'already_running': not started, 'job_key': job_key, 'job': job},
+        )
+    return await asyncio.to_thread(_run)
+
+
+@router.post('/smart-retry-single/{report_id}')
+async def api_smart_retry_single(report_id: str, background: bool = Query(default=False)):
+    job_key = f'smart_retry:{report_id}'
+
+    def _run():
+        return run_smart_recover_waterfall(
+            job_key if background else None,
+            report_ids=[report_id],
+            limit=1,
+            auto_recompute=True,
+        )
+
+    if background:
+        started, job = start_ops_job(
+            job_key,
+            f'Smart Retry ({report_id[:8]})',
+            _run,
+            stage='python',
+            source_hub='coverage',
+            job_type='smart_retry_single',
+        )
+        return JSONResponse(
+            status_code=202,
+            content={'started': started, 'already_running': not started, 'job_key': job_key, 'job': job},
+        )
+    return await asyncio.to_thread(_run)

@@ -22,6 +22,11 @@ export interface OpsJobSnapshot {
   fields_updated?: number;
   error_reason?: string | null;
   error: string | null;
+  fixed_by_python?: number;
+  fixed_by_ai?: number;
+  ai_quota_skipped?: number;
+  still_unresolved?: number;
+  ai_quota_exhausted?: boolean;
   result: any;
   started_at: string | null;
   finished_at: string | null;
@@ -53,6 +58,11 @@ export interface PipelineJobSnapshot {
   fields_updated?: number;
   error_reason?: string | null;
   error: string | null;
+  fixed_by_python?: number;
+  fixed_by_ai?: number;
+  ai_quota_skipped?: number;
+  still_unresolved?: number;
+  ai_quota_exhausted?: boolean;
   started_at: string | null;
   updated_at: string | null;
   elapsed_sec: number;

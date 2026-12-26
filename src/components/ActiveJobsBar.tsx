@@ -28,7 +28,7 @@ export function ActiveJobsBar({
   onNavigateHub,
   hideJobKeys = [],
   hideJobKeyPrefixes = [],
-  quietRowPrefixes = ['tier3_single:', 'fetch_symbol:'],
+  quietRowPrefixes = ['tier3_single:', 'fetch_symbol:', 'smart_recover:', 'smart_retry:'],
 }: {
   jobsByKey: Record<string, OpsJobSnapshot>;
   pipelineJobs?: PipelineJobSnapshot[];
