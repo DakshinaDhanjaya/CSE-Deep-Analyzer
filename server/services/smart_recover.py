@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..db.companies import list_companies
 from ..db.connection import get_db
 from ..db.prices import get_prices_by_symbol
 from ..db.settings import get_settings
-from ..extraction.key_pool import select_ordered_keys
+from ..extraction.key_pool import get_pool_availability
 from ..extraction.pipeline import extract_and_save_pdf
 from .job_runtime import JobControl, PDF_EXTRACT_SEM
 from .ops_jobs import get_ops_job_control, update_ops_job
@@ -137,12 +138,47 @@ def _run_python_stage(
     return resolved, str(saved_ext or saved_status or 'needs_review'), None
 
 
+MAX_TRANSIENT_COOLDOWN_WAIT_SEC = 65
+MAX_COOLDOWN_WAITS_PER_REPORT = 2
+
+
+def _interruptible_sleep(seconds: float, ctrl: Optional[JobControl]) -> bool:
+    """Sleep in 0.5s ticks; return True if cancelled early via ``ctrl.is_stopped()``."""
+    deadline = time.monotonic() + max(0.0, float(seconds))
+    while True:
+        if ctrl is not None and ctrl.is_stopped():
+            return True
+        rem = deadline - time.monotonic()
+        if rem <= 0:
+            return False
+        time.sleep(min(0.5, rem))
+
+
+def _format_exhaustion_summary(avail: Dict[str, Any], *, requires_vision: bool) -> str:
+    elig = int(avail.get('eligible_total') or 0)
+    rpd = int(avail.get('rpd_exhausted') or 0)
+    cd = int(avail.get('in_short_cooldown') or 0)
+    scope = 'vision' if requires_vision else 'Tier-3'
+    if elig == 0:
+        return f'No eligible {scope} API keys configured/enabled'
+    parts = [f'{avail.get("ready_now", 0)} ready']
+    if rpd > 0:
+        parts.append(f'{rpd} RPD')
+    if cd > 0:
+        parts.append(f'{cd} cooldown')
+    return f'All {elig} eligible {scope} keys unavailable ({", ".join(parts)})'
+
+
 def recover_item_python_then_ai(
     cand: Dict[str, Any],
     company: Any,
     *,
     ai_quota_exhausted: bool = False,
+    vision_quota_exhausted: bool = False,
     offline_mode: bool = False,
+    ctrl: Optional[JobControl] = None,
+    job_key: Optional[str] = None,
+    max_cooldown_waits: int = MAX_COOLDOWN_WAITS_PER_REPORT,
 ) -> Dict[str, Any]:
     """Execute the 2-stage Python -> AI waterfall on a single report row."""
     report_id = str(cand['id'])
@@ -155,6 +191,7 @@ def recover_item_python_then_ai(
             'outcome': 'fixed_by_python',
             'resolved': True,
             'trigger_quota_exhausted': False,
+            'trigger_vision_exhausted': False,
             'before_status': before_status,
             'after_status': py_after_status or 'auto_verified',
             'fields_updated': 0,
@@ -168,6 +205,7 @@ def recover_item_python_then_ai(
             'outcome': 'ai_quota_skipped',
             'resolved': False,
             'trigger_quota_exhausted': True,
+            'trigger_vision_exhausted': True,
             'before_status': before_status,
             'after_status': py_after_status or before_status,
             'fields_updated': 0,
@@ -180,111 +218,178 @@ def recover_item_python_then_ai(
             'outcome': 'ai_quota_skipped',
             'resolved': False,
             'trigger_quota_exhausted': False,
+            'trigger_vision_exhausted': False,
             'before_status': before_status,
             'after_status': py_after_status or before_status,
             'fields_updated': 0,
-            'summary': 'Python unresolved · AI skipped (quota exhausted)',
+            'summary': 'Python unresolved · AI skipped (all eligible Tier-3 keys exhausted)',
             'error_reason': py_err,
         }
 
-    try:
-        ai_res = retry_single_report_tier3(report_id)
-    except Exception as exc:
-        err_msg = str(exc)[:200]
-        if is_quota_or_unavailable_error(err_msg):
-            pool_has_more = False
-            try:
-                pool_has_more = bool(select_ordered_keys(is_image_only=False))
-            except Exception:
-                pool_has_more = False
-            if not pool_has_more:
-                return {
-                    'outcome': 'ai_quota_skipped',
-                    'resolved': False,
-                    'trigger_quota_exhausted': True,
-                    'before_status': before_status,
-                    'after_status': py_after_status or before_status,
-                    'fields_updated': 0,
-                    'summary': f'AI quota/availability limit ({err_msg[:90]}) — skipped AI',
-                    'error_reason': err_msg,
-                }
+    waits_done = 0
+    while True:
+        if ctrl is not None and ctrl.is_stopped():
             return {
                 'outcome': 'still_unresolved',
                 'resolved': False,
                 'trigger_quota_exhausted': False,
+                'trigger_vision_exhausted': False,
+                'cancelled': True,
                 'before_status': before_status,
                 'after_status': py_after_status or before_status,
                 'fields_updated': 0,
-                'summary': f'Single-key limit hit ({err_msg[:80]}) · pool still has ready keys',
-                'error_reason': err_msg,
+                'summary': 'Stopped by user during AI fallback',
+                'error_reason': 'stopped_by_user',
             }
-        return {
-            'outcome': 'still_unresolved',
-            'resolved': False,
-            'trigger_quota_exhausted': False,
-            'before_status': before_status,
-            'after_status': py_after_status or before_status,
-            'fields_updated': 0,
-            'summary': f'Unresolved · {err_msg[:120]}',
-            'error_reason': err_msg,
-        }
 
-    if ai_res.get('ok'):
-        after_st = str(ai_res.get('after_status') or 'auto_verified')
-        f_upd = int(ai_res.get('fields_updated') or 0)
-        suffix = f' (+{f_upd} field(s))' if f_upd > 0 else ''
-        return {
-            'outcome': 'fixed_by_ai',
-            'resolved': True,
-            'trigger_quota_exhausted': False,
-            'before_status': before_status,
-            'after_status': after_st,
-            'fields_updated': f_upd,
-            'summary': f'Fixed by AI fallback · {before_status} → {after_st}{suffix}',
-            'error_reason': None,
-        }
-
-    ai_err = str(ai_res.get('error_reason') or ai_res.get('error') or ai_res.get('message') or 'AI verification failed')
-    if is_quota_or_unavailable_error(ai_err):
-        # Verify the pool genuinely has zero usable (key, model) pairs left before aborting AI fallback!
-        pool_has_more = False
         try:
-            pool_has_more = bool(select_ordered_keys(is_image_only=False))
+            ai_res = retry_single_report_tier3(report_id)
+        except Exception as exc:
+            err_msg = str(exc)[:200]
+            if not is_quota_or_unavailable_error(err_msg):
+                return {
+                    'outcome': 'still_unresolved',
+                    'resolved': False,
+                    'trigger_quota_exhausted': False,
+                    'trigger_vision_exhausted': False,
+                    'before_status': before_status,
+                    'after_status': py_after_status or before_status,
+                    'fields_updated': 0,
+                    'summary': f'Unresolved · {err_msg[:120]}',
+                    'error_reason': err_msg,
+                }
+            ai_res = {'ok': False, 'error': err_msg, 'requires_vision': False}
+
+        if ai_res.get('ok'):
+            after_st = str(ai_res.get('after_status') or 'auto_verified')
+            f_upd = int(ai_res.get('fields_updated') or 0)
+            suffix = f' (+{f_upd} field(s))' if f_upd > 0 else ''
+            return {
+                'outcome': 'fixed_by_ai',
+                'resolved': True,
+                'trigger_quota_exhausted': False,
+                'trigger_vision_exhausted': False,
+                'before_status': before_status,
+                'after_status': after_st,
+                'fields_updated': f_upd,
+                'summary': f'Fixed by AI fallback · {before_status} → {after_st}{suffix}',
+                'error_reason': None,
+            }
+
+        ai_err = str(ai_res.get('error_reason') or ai_res.get('error') or ai_res.get('message') or 'AI verification failed')
+        if not is_quota_or_unavailable_error(ai_err):
+            return {
+                'outcome': 'still_unresolved',
+                'resolved': False,
+                'trigger_quota_exhausted': False,
+                'trigger_vision_exhausted': False,
+                'before_status': before_status,
+                'after_status': py_after_status or before_status,
+                'fields_updated': 0,
+                'summary': f'Unresolved after Python + AI · {ai_err[:100]}',
+                'error_reason': ai_err[:200],
+            }
+
+        req_vision = bool(ai_res.get('requires_vision', False))
+        try:
+            avail = ai_res.get('pool_availability') or get_pool_availability(task='tier3', is_image_only=req_vision)
         except Exception:
-            pool_has_more = False
-        if not pool_has_more:
+            avail = {'eligible_total': 0, 'ready_now': 0, 'in_short_cooldown': 0, 'rpd_exhausted': 0, 'next_ready_in_sec': None}
+
+        ready_now = int(avail.get('ready_now') or 0)
+        wait_sec = avail.get('next_ready_in_sec')
+
+        # Wait interruptibly if eligible keys are temporarily in short RPM cooldown
+        if ready_now == 0 and wait_sec is not None and 0 < int(wait_sec) <= MAX_TRANSIENT_COOLDOWN_WAIT_SEC and waits_done < max_cooldown_waits:
+            waits_done += 1
+            slot_lbl = str(avail.get('next_ready_label') or 'next key')
+            slot_mod = str(avail.get('next_ready_model') or '')
+            slot_desc = f'{slot_lbl} · {slot_mod}' if slot_mod else slot_lbl
+            scope_lbl = 'vision AI' if req_vision else 'AI'
+            if job_key:
+                update_ops_job(
+                    job_key,
+                    stage='cooldown_wait',
+                    message=f'RPM cooldown — waiting {int(wait_sec)}s ({slot_desc})',
+                    log=f'All eligible {scope_lbl} slots in RPM cooldown — waiting {int(wait_sec)}s for {slot_desc}',
+                )
+            stopped = _interruptible_sleep(float(wait_sec), ctrl)
+            if stopped:
+                return {
+                    'outcome': 'still_unresolved',
+                    'resolved': False,
+                    'trigger_quota_exhausted': False,
+                    'trigger_vision_exhausted': False,
+                    'cancelled': True,
+                    'before_status': before_status,
+                    'after_status': py_after_status or before_status,
+                    'fields_updated': 0,
+                    'summary': 'Stopped by user during RPM cooldown wait',
+                    'error_reason': 'stopped_by_user',
+                }
+            continue
+
+        # Genuine filter-matched exhaustion (or long cooldown > 65s / waits exhausted)
+        if req_vision:
+            # Check whether non-vision text keys are still available before aborting whole batch!
+            try:
+                text_avail = get_pool_availability(task='tier3', is_image_only=False)
+            except Exception:
+                text_avail = {'ready_now': 0, 'next_ready_in_sec': None}
+            has_text_path = (int(text_avail.get('ready_now') or 0) > 0) or (
+                text_avail.get('next_ready_in_sec') is not None and int(text_avail['next_ready_in_sec']) <= MAX_TRANSIENT_COOLDOWN_WAIT_SEC
+            )
+            ex_summary = _format_exhaustion_summary(avail, requires_vision=True)
+            if has_text_path:
+                return {
+                    'outcome': 'ai_quota_skipped',
+                    'resolved': False,
+                    'trigger_quota_exhausted': False,
+                    'trigger_vision_exhausted': True,
+                    'before_status': before_status,
+                    'after_status': py_after_status or before_status,
+                    'fields_updated': 0,
+                    'summary': f'{ex_summary} — skipped vision PDF (text keys remain active)',
+                    'error_reason': ai_err[:200],
+                }
             return {
                 'outcome': 'ai_quota_skipped',
                 'resolved': False,
                 'trigger_quota_exhausted': True,
+                'trigger_vision_exhausted': True,
                 'before_status': before_status,
                 'after_status': py_after_status or before_status,
                 'fields_updated': 0,
-                'summary': f'AI pool exhausted ({ai_err[:90]}) — skipped AI',
+                'summary': f'{ex_summary} — continuing in Python-only mode',
                 'error_reason': ai_err[:200],
             }
-        # Other keys/models remain available in the pool -> treat only this item as unresolved, do NOT stop batch AI!
+
+        ex_summary = _format_exhaustion_summary(avail, requires_vision=req_vision)
+        if ready_now > 0:
+            # A compatible key WAS ready right after failure; stop looping after single attempt and report honestly
+            return {
+                'outcome': 'still_unresolved',
+                'resolved': False,
+                'trigger_quota_exhausted': False,
+                'trigger_vision_exhausted': False,
+                'before_status': before_status,
+                'after_status': py_after_status or before_status,
+                'fields_updated': 0,
+                'summary': f'AI retry failed ({ai_err[:90]}) · {ready_now} eligible key(s) ready',
+                'error_reason': ai_err[:200],
+            }
+
         return {
-            'outcome': 'still_unresolved',
+            'outcome': 'ai_quota_skipped',
             'resolved': False,
-            'trigger_quota_exhausted': False,
+            'trigger_quota_exhausted': True,
+            'trigger_vision_exhausted': req_vision,
             'before_status': before_status,
             'after_status': py_after_status or before_status,
             'fields_updated': 0,
-            'summary': f'Single-key limit hit ({ai_err[:80]}) · pool still has ready keys',
+            'summary': f'{ex_summary} — continuing in Python-only mode',
             'error_reason': ai_err[:200],
         }
-
-    return {
-        'outcome': 'still_unresolved',
-        'resolved': False,
-        'trigger_quota_exhausted': False,
-        'before_status': before_status,
-        'after_status': py_after_status or before_status,
-        'fields_updated': 0,
-        'summary': f'Unresolved after Python + AI · {ai_err[:100]}',
-        'error_reason': ai_err[:200],
-    }
 
 
 def _format_waterfall_summary(
@@ -348,6 +453,7 @@ def run_smart_recover_waterfall(
     still_unresolved = 0
     processed = 0
     ai_quota_exhausted = offline_mode
+    vision_quota_exhausted = offline_mode
     cancelled = False
     last_item_res: Optional[Dict[str, Any]] = None
 
@@ -405,9 +511,17 @@ def run_smart_recover_waterfall(
             cand,
             company,
             ai_quota_exhausted=ai_quota_exhausted,
+            vision_quota_exhausted=vision_quota_exhausted,
             offline_mode=offline_mode,
+            ctrl=active_ctrl,
+            job_key=job_key,
         )
         last_item_res = res
+        if res.get('cancelled'):
+            cancelled = True
+            if job_key:
+                update_ops_job(job_key, log='Stop requested — halted cleanly during AI fallback')
+            break
         processed += 1
 
         outcome_code = res['outcome']
@@ -420,13 +534,21 @@ def run_smart_recover_waterfall(
         else:
             still_unresolved += 1
 
+        if res.get('trigger_vision_exhausted') and not vision_quota_exhausted:
+            vision_quota_exhausted = True
+            if job_key and not res.get('trigger_quota_exhausted'):
+                update_ops_job(
+                    job_key,
+                    log='All eligible vision AI keys exhausted — skipping vision-only PDFs while keeping text AI keys active',
+                )
+
         if res.get('trigger_quota_exhausted') and not ai_quota_exhausted:
             ai_quota_exhausted = True
             if job_key:
                 update_ops_job(
                     job_key,
                     stage='python',
-                    log='AI quota/availability limit reached — continuing remaining items in Python-only mode',
+                    log=f'{res["summary"]}',
                 )
 
         if job_key:

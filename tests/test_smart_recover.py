@@ -204,3 +204,169 @@ def test_smart_recover_endpoints_non_blocking_202_and_cooperative_cancel(monkeyp
         assert pjs['smart_recover_verification']['state'] == 'completed'
     finally:
         set_db_for_tests(None)
+
+
+def test_round_robin_even_rotation_across_3_ready_keys(monkeypatch, tmp_path):
+    from server.extraction import key_pool as kp
+
+    _setup_db(monkeypatch, tmp_path)
+    kp._in_use_key_ids.clear()
+    kp._rr_cursor = 0
+    try:
+        kp.save_ai_control_settings({
+            'rotation_mode': 'round_robin',
+            'provider_order': ['gemini', 'groq', 'openrouter'],
+            'smart_vision_routing': True,
+        })
+        k1 = kp.add_api_key(provider='groq', label='Groq 1', api_key='gsk_Rotate11111', priority=1)
+        k2 = kp.add_api_key(provider='groq', label='Groq 2', api_key='gsk_Rotate22222', priority=1)
+        k3 = kp.add_api_key(provider='groq', label='Groq 3', api_key='gsk_Rotate33333', priority=1)
+
+        first_picks = [kp.select_ordered_keys(is_image_only=False)[0]['id'] for _ in range(3)]
+        assert first_picks == [k1['id'], k2['id'], k3['id']]
+    finally:
+        set_db_for_tests(None)
+
+
+def test_transient_rpm_cooldown_waits_and_recovers_and_stops_on_cancel(monkeypatch, tmp_path):
+    import threading
+    from datetime import timedelta
+    from server.extraction import key_pool as kp
+    from server.utils.time_utils import now_sl
+
+    db = _setup_db(monkeypatch, tmp_path)
+    try:
+        k1 = kp.add_api_key(provider='groq', label='Groq Short CD', api_key='gsk_ShortCd11111', priority=1)
+        cd_ts = (now_sl() + timedelta(seconds=1)).isoformat(timespec='seconds')
+        with transaction(db):
+            db.execute(
+                "UPDATE api_key_pool SET last_status = 'rate_limited', cooldown_until = ? WHERE id = ?",
+                (cd_ts, k1['id']),
+            )
+
+        monkeypatch.setattr(
+            sr,
+            'extract_and_save_pdf',
+            lambda *a, **kw: (
+                SimpleNamespace(extraction_status='needs_review'),
+                SimpleNamespace(status='needs_review', extraction_status='needs_review'),
+            ),
+        )
+        attempts = []
+
+        def _mock_ai(rid):
+            attempts.append(rid)
+            if len(attempts) == 1:
+                avail = kp.get_pool_availability(task='tier3', is_image_only=False)
+                return {
+                    'ok': False,
+                    'error': 'no_eligible_api_keys',
+                    'requires_vision': False,
+                    'pool_availability': avail,
+                }
+            return {'ok': True, 'after_status': 'auto_verified', 'fields_updated': 2}
+
+        monkeypatch.setattr(sr, 'retry_single_report_tier3', _mock_ai)
+        monkeypatch.setattr(sr, 'recompute_all_scores', lambda: {'count': 1, 'failed': 0})
+
+        res = sr.run_smart_recover_waterfall(report_ids=['rep1'], limit=1)
+        assert len(attempts) == 2
+        assert res['fixed_by_ai'] == 1
+        assert res['ai_quota_skipped'] == 0
+        assert res['ai_quota_exhausted'] is False
+
+        # Verify interruptible stop aborts cooldown wait immediately
+        attempts.clear()
+        cd_ts_long = (now_sl() + timedelta(seconds=40)).isoformat(timespec='seconds')
+        with transaction(db):
+            db.execute(
+                "UPDATE api_key_pool SET last_status = 'rate_limited', cooldown_until = ? WHERE id = ?",
+                (cd_ts_long, k1['id']),
+            )
+        ctrl = JobControl('test_cd_cancel')
+        ctrl.reset('running')
+        t0 = time.monotonic()
+        stopper = threading.Timer(0.15, ctrl.request_stop)
+        stopper.start()
+        try:
+            res_cancel = sr.run_smart_recover_waterfall(report_ids=['rep1'], limit=1, ctrl=ctrl)
+        finally:
+            stopper.cancel()
+        assert (time.monotonic() - t0) < 2.0
+        assert res_cancel['cancelled'] is True
+    finally:
+        set_db_for_tests(None)
+
+
+def test_filter_matched_vision_exhaustion_preserves_text_keys(monkeypatch, tmp_path):
+    from server.extraction import key_pool as kp
+
+    db = _setup_db(monkeypatch, tmp_path)
+    try:
+        g1 = kp.add_api_key(provider='gemini', label='Gem Ex', api_key='AIzaSyVisionEx11111', priority=1)
+        q1 = kp.add_api_key(provider='groq', label='Groq Ready', api_key='gsk_TextReady22222', priority=1)
+        with transaction(db):
+            db.execute(
+                'UPDATE api_key_pool SET requests_today = 14, daily_request_limit = 14 WHERE id = ?',
+                (g1['id'],),
+            )
+
+        vis_avail = kp.get_pool_availability(task='tier3', is_image_only=True)
+        txt_avail = kp.get_pool_availability(task='tier3', is_image_only=False)
+        assert vis_avail['eligible_total'] == 1
+        assert vis_avail['ready_now'] == 0
+        assert vis_avail['rpd_exhausted'] == 1
+        assert vis_avail['next_ready_in_sec'] is None
+        assert txt_avail['ready_now'] == 1
+
+        monkeypatch.setattr(
+            sr,
+            'extract_and_save_pdf',
+            lambda *a, **kw: (
+                SimpleNamespace(extraction_status='needs_review'),
+                SimpleNamespace(status='needs_review', extraction_status='needs_review'),
+            ),
+        )
+
+        def _mock_ai(rid):
+            if rid == 'rep1':
+                return {
+                    'ok': False,
+                    'error': 'no_eligible_api_keys',
+                    'requires_vision': True,
+                    'pool_availability': vis_avail,
+                }
+            # rep2 is text-only and succeeds on Groq!
+            return {'ok': True, 'after_status': 'auto_verified', 'fields_updated': 1}
+
+        monkeypatch.setattr(sr, 'retry_single_report_tier3', _mock_ai)
+        monkeypatch.setattr(sr, 'recompute_all_scores', lambda: {'count': 2, 'failed': 0})
+
+        res = sr.run_smart_recover_waterfall(report_ids=['rep1', 'rep2'], limit=2)
+        assert res['ai_quota_skipped'] == 1
+        assert res['fixed_by_ai'] == 1
+        assert res['ai_quota_exhausted'] is False
+        assert 'pool still has ready keys' not in res['summary']
+        assert q1['id'] in [k['id'] for k in kp.select_ordered_keys(is_image_only=False)]
+    finally:
+        set_db_for_tests(None)
+
+
+def test_model_shift_on_primary_exhaustion_is_immediately_ready(monkeypatch, tmp_path):
+    from server.extraction import key_pool as kp
+
+    _setup_db(monkeypatch, tmp_path)
+    try:
+        free_models = list(kp.FREE_MODELS_BY_PROVIDER['gemini'])
+        k1 = kp.add_api_key(provider='gemini', label='Gem Shift', api_key='AIzaSyShiftKey11111', model=free_models[0], priority=1)
+        kp.record_key_error(k1['id'], 429, 'Quota exceeded per day (RPD)', model=free_models[0])
+
+        ordered = kp.select_ordered_keys(is_image_only=True)
+        assert len(ordered) == 1
+        assert ordered[0]['id'] == k1['id']
+        assert ordered[0]['model'] == free_models[1]
+        avail = kp.get_pool_availability(task='tier3', is_image_only=True)
+        assert avail['ready_now'] == 1
+        assert avail['next_ready_in_sec'] is None
+    finally:
+        set_db_for_tests(None)

@@ -434,7 +434,8 @@ def retry_single_report_tier3(report_id: str) -> Dict[str, Any]:
     )
     if payload is None:
         err_msg = str(meta.get('error') or 'provider_failed')
-        _record_gate_rejection(row['id'], f'ai_gate_failed:{err_msg[:120]}')
+        if err_msg not in ('no_eligible_api_keys', 'stopped_by_user'):
+            _record_gate_rejection(row['id'], f'ai_gate_failed:{err_msg[:120]}')
         return {
             'ok': False,
             'error': err_msg,
@@ -444,6 +445,8 @@ def retry_single_report_tier3(report_id: str) -> Dict[str, Any]:
             'after_status': before_status,
             'fields_updated': 0,
             'error_reason': err_msg[:200],
+            'requires_vision': bool(meta.get('requires_vision', False)),
+            'pool_availability': meta.get('pool_availability'),
         }
 
     ok, msg, saved_id = verify_and_persist_tier3(

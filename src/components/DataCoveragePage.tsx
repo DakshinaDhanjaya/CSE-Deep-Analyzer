@@ -416,12 +416,21 @@ export default function DataCoveragePage({
         }));
       } else if (j.job_key === 'smart_recover_coverage' || j.job_key === 'smart_recover_verification') {
         const counts = `${j.fixed_by_python ?? 0} Python · ${j.fixed_by_ai ?? 0} AI${(j.ai_quota_skipped ?? 0) > 0 ? ` · ${j.ai_quota_skipped} skipped` : ''}`;
+        const actionLbl =
+          j.stage === 'cooldown_wait'
+            ? 'RPM cooldown wait…'
+            : j.stage === 'ai_fallback'
+              ? 'AI fallback…'
+              : 'Python → AI…';
         setCardFeedback((prev) => ({
           ...prev,
           [j.job_key]: {
             state: 'running',
-            action: j.stage === 'ai_fallback' ? 'AI fallback…' : 'Python → AI…',
-            stage: `${j.processed ?? 0}/${j.total ?? '…'} · ${counts}${j.current_symbol ? ` · ${j.current_symbol}` : ''}`,
+            action: actionLbl,
+            stage:
+              j.stage === 'cooldown_wait'
+                ? (j.message || 'Waiting for next eligible AI key')
+                : `${j.processed ?? 0}/${j.total ?? '…'} · ${counts}${j.current_symbol ? ` · ${j.current_symbol}` : ''}`,
             elapsedSec: j.elapsed_sec,
           },
         }));

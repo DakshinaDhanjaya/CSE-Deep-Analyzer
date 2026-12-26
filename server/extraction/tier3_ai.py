@@ -14,6 +14,7 @@ from .key_pool import (
     acquire_key_slot,
     extract_token_usage,
     get_ai_control_settings,
+    get_pool_availability,
     get_soonest_cooldown_info,
     is_rpm_rate_limit_error,
     record_key_error,
@@ -1226,7 +1227,14 @@ def extract_with_tier3_ai(
 
     ordered_keys = select_ordered_keys(is_image_only=use_vision)
     if not ordered_keys:
-        return None, {'error': 'no_eligible_api_keys', 'provider': None, 'context': ctx}
+        avail = get_pool_availability(task='tier3', is_image_only=use_vision)
+        return None, {
+            'error': 'no_eligible_api_keys',
+            'provider': None,
+            'context': ctx,
+            'requires_vision': use_vision,
+            'pool_availability': avail,
+        }
 
     if prefer_stronger:
         def _strength_rank(krec: Dict[str, Any]) -> int:
@@ -1411,7 +1419,7 @@ def extract_with_tier3_ai(
             logged_in_pool = True
 
     if not _wait_retried and not (stop_event is not None and stop_event.is_set()):
-        cd = get_soonest_cooldown_info()
+        cd = get_soonest_cooldown_info(is_image_only=use_vision)
         if cd and cd['wait_seconds'] <= 45:
             wait_sec = float(cd['wait_seconds'])
             if stop_event is not None:

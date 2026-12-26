@@ -999,6 +999,7 @@ def select_ordered_keys(is_image_only: bool = False) -> List[Dict[str, Any]]:
 
         prov_rank = {p: i for i, p in enumerate(order)}
         if cfg['rotation_mode'] == 'round_robin':
+            # Sort deterministically by (in_use, prov_rank, priority, id), then rotate evenly using a monotonic cursor
             eligible.sort(
                 key=lambda x: (
                     1 if x['id'] in in_use_snapshot else 0,
@@ -1008,10 +1009,13 @@ def select_ordered_keys(is_image_only: bool = False) -> List[Dict[str, Any]]:
                 )
             )
             if len(eligible) > 1:
-                shift = _rr_cursor % len(eligible)
-                eligible = eligible[shift:] + eligible[:shift]
-                eligible.sort(key=lambda x: 1 if x['id'] in in_use_snapshot else 0)
-                _rr_cursor = (_rr_cursor + 1) % len(eligible)
+                free_cnt = sum(1 for x in eligible if x['id'] not in in_use_snapshot)
+                if free_cnt > 1:
+                    shift = _rr_cursor % free_cnt
+                    free_part = eligible[:free_cnt]
+                    busy_part = eligible[free_cnt:]
+                    eligible = free_part[shift:] + free_part[:shift] + busy_part
+                _rr_cursor = (_rr_cursor + 1) % 1_000_000
         else:
             eligible.sort(
                 key=lambda x: (
@@ -1023,6 +1027,111 @@ def select_ordered_keys(is_image_only: bool = False) -> List[Dict[str, Any]]:
                 )
             )
         return eligible
+
+
+def get_pool_availability(
+    *,
+    task: str = 'tier3',
+    is_image_only: bool = False,
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Filter-matched pool readiness summary for a specific task/modality.
+
+    Returns exact counts for ``eligible_total``, ``ready_now``,
+    ``in_short_cooldown``, ``rpd_exhausted``, and ``next_ready_in_sec``
+    (shortest remaining transient cooldown among eligible keys, or ``None``).
+    """
+    with _pool_lock:
+        bootstrap_keys_from_env()
+        _reset_stale_daily_counters()
+        db = get_db()
+        _ensure_key_pool_columns(db)
+        now = now_sl()
+        rows = db.execute(
+            'SELECT id, provider, label, model, enabled, last_status, cooldown_until, daily_request_limit, requests_today, remaining_requests_header, exhausted_models_json, exhausted_models_date FROM api_key_pool ORDER BY priority ASC, id ASC'
+        ).fetchall()
+
+        prov_filter = (provider or '').strip().lower() or None
+        model_filter = (model or '').strip() or None
+        today = _utc_today()
+
+        eligible_total = 0
+        ready_now = 0
+        in_short_cooldown = 0
+        rpd_exhausted = 0
+        next_ready_in_sec: Optional[int] = None
+        next_ready_label: Optional[str] = None
+        next_ready_model: Optional[str] = None
+
+        for r in rows:
+            d = dict(r)
+            if not d.get('enabled'):
+                continue
+            if d.get('last_status') == 'invalid_key':
+                continue
+            if prov_filter and str(d.get('provider') or '').lower() != prov_filter:
+                continue
+            if model_filter and str(d.get('model') or '') != model_filter:
+                continue
+            if is_image_only and not is_vision_capable_key(d):
+                continue
+
+            eligible_total += 1
+
+            # Check daily quota exhaustion on this key
+            d_lim = d.get('daily_request_limit')
+            r_today = int(d.get('requests_today') or 0)
+            rem_hdr = d.get('remaining_requests_header')
+            is_rpd_done = bool((d_lim and r_today >= int(d_lim)) or (rem_hdr is not None and int(rem_hdr) <= 0))
+            if is_rpd_done:
+                rpd_exhausted += 1
+                continue
+
+            # Check active cooldown on this key
+            cd_dt = parse_ts_to_sl(d.get('cooldown_until')) if d.get('cooldown_until') else None
+            if cd_dt is not None and cd_dt > now:
+                wait_sec = max(1, int((cd_dt - now).total_seconds()) + 1)
+                in_short_cooldown += 1
+                if next_ready_in_sec is None or wait_sec < next_ready_in_sec:
+                    next_ready_in_sec = wait_sec
+                    next_ready_label = str(d.get('label') or f"Key #{d['id']}")
+                    next_ready_model = str(d.get('model') or '')
+                continue
+
+            # Check if every fallback model on this key was already marked exhausted today
+            prov = str(d.get('provider') or '').lower()
+            free_models = FREE_MODELS_BY_PROVIDER.get(prov, [])
+            ex_list: List[str] = []
+            if d.get('exhausted_models_date') == today and d.get('exhausted_models_json'):
+                try:
+                    parsed = json.loads(d['exhausted_models_json'])
+                    if isinstance(parsed, list):
+                        ex_list = [str(x) for x in parsed]
+                except Exception:
+                    ex_list = []
+            if model_filter and model_filter in ex_list:
+                rpd_exhausted += 1
+                continue
+            if free_models and d.get('model') in ex_list and all(m in ex_list for m in free_models):
+                rpd_exhausted += 1
+                continue
+
+            ready_now += 1
+
+        return {
+            'task': task,
+            'is_image_only': bool(is_image_only),
+            'provider_filter': prov_filter,
+            'model_filter': model_filter,
+            'eligible_total': eligible_total,
+            'ready_now': ready_now,
+            'in_short_cooldown': in_short_cooldown,
+            'rpd_exhausted': rpd_exhausted,
+            'next_ready_in_sec': next_ready_in_sec,
+            'next_ready_label': next_ready_label,
+            'next_ready_model': next_ready_model,
+        }
 
 
 def _parse_int_header(headers: Dict[str, Any], key: str) -> Optional[int]:
@@ -1055,32 +1164,18 @@ def _parse_reset_seconds(headers: Dict[str, Any], error_msg: str = '', default_s
     return default_sec
 
 
-def get_soonest_cooldown_info() -> Optional[Dict[str, Any]]:
-    db = get_db()
-    now = now_sl()
-    rows = db.execute(
-        """
-        SELECT id, provider, label, cooldown_until, daily_request_limit, requests_today
-        FROM api_key_pool
-        WHERE enabled = 1 AND last_status != 'invalid_key' AND cooldown_until IS NOT NULL
-        """
-    ).fetchall()
-    best: Optional[Dict[str, Any]] = None
-    for r in rows:
-        if r['daily_request_limit'] and r['requests_today'] >= r['daily_request_limit']:
-            continue
-        dt = parse_ts_to_sl(r['cooldown_until'])
-        if dt is None or dt <= now:
-            continue
-        wait_sec = max(1, int((dt - now).total_seconds()) + 1)
-        if best is None or wait_sec < best['wait_seconds']:
-            best = {
-                'id': r['id'],
-                'provider': r['provider'],
-                'label': r['label'],
-                'wait_seconds': wait_sec,
-            }
-    return best
+def get_soonest_cooldown_info(is_image_only: bool = False) -> Optional[Dict[str, Any]]:
+    avail = get_pool_availability(is_image_only=is_image_only)
+    wait_sec = avail.get('next_ready_in_sec')
+    if wait_sec is None:
+        return None
+    return {
+        'id': None,
+        'provider': avail.get('provider_filter'),
+        'label': avail.get('next_ready_label'),
+        'model': avail.get('next_ready_model'),
+        'wait_seconds': int(wait_sec),
+    }
 
 
 def record_key_success(
