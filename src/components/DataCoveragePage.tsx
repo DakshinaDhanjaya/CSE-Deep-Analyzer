@@ -7,20 +7,19 @@ import {
   Download,
   ExternalLink,
   HardDrive,
-  Key,
   Loader2,
   Pause,
   Play,
-  Plus,
   RefreshCw,
   Sparkles,
   Square,
-  Trash2,
   Zap,
 } from 'lucide-react';
 import type {
   AiControlSettings,
   ApiKeyPoolItem,
+  ApiPoolShiftEvent,
+  ApiPoolSummary,
   CompanyCoverageRow,
   IngestionStatusResponse,
   PipelineReconciliation,
@@ -34,54 +33,8 @@ import CompanySearchInput from './CompanySearchInput.js';
 import { KpiCard, PageHeader, PageShell, StatusBadge } from './ui/PagePrimitives.js';
 import { AuditDrawer, InfoHint, MetricLabel } from './ui/MetricHelp.js';
 import { InlineActionFeedback, type InlineFeedbackItem } from './ui/InlineActionFeedback.js';
+import ApiPoolPanel from './ApiPoolPanel.js';
 import DataQualityAuditPanel from './DataQualityAuditPanel.js';
-
-type AiProvider = 'gemini' | 'groq' | 'openrouter' | 'cerebras' | 'mistral' | 'sambanova';
-
-const PROVIDER_DISPLAY: Record<AiProvider, string> = {
-  gemini: 'Gemini',
-  openrouter: 'OpenRouter',
-  groq: 'Groq',
-  cerebras: 'Cerebras',
-  mistral: 'Mistral',
-  sambanova: 'SambaNova',
-};
-
-const MODEL_PRESETS: Record<AiProvider, string[]> = {
-  gemini: ['gemini-3.1-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemma-3-27b-it'],
-  openrouter: [
-    'openrouter/free',
-    'google/gemma-4-31b-it:free',
-    'google/gemma-4-26b-a4b-it:free',
-    'nvidia/nemotron-3-ultra-550b-a55b:free',
-    'z-ai/glm-5.3:free',
-  ],
-  groq: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'qwen/qwen3-32b', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b'],
-  cerebras: ['llama-3.3-70b', 'llama3.1-8b'],
-  mistral: ['mistral-small-latest', 'open-mistral-nemo'],
-  sambanova: ['Meta-Llama-3.3-70B-Instruct', 'Meta-Llama-3.1-8B-Instruct'],
-};
-
-function detectProviderFromKey(rawKey: string): AiProvider | null {
-  const k = rawKey.trim();
-  if (k.startsWith('AIza') || k.startsWith('AQ.')) return 'gemini';
-  if (k.startsWith('sk-or-')) return 'openrouter';
-  if (k.startsWith('gsk_')) return 'groq';
-  if (k.startsWith('csk-')) return 'cerebras';
-  return null;
-}
-
-function nextSequentialLabel(provider: AiProvider, existingKeys: ApiKeyPoolItem[]): string {
-  const display = PROVIDER_DISPLAY[provider];
-  let maxIdx = 0;
-  const matches = existingKeys.filter((k) => k.provider === provider);
-  for (const k of matches) {
-    const m = /#(\d+)\s*$/.exec(k.label || '');
-    if (m) maxIdx = Math.max(maxIdx, Number(m[1]));
-  }
-  if (maxIdx === 0 && matches.length > 0) maxIdx = matches.length;
-  return `${display} Key #${maxIdx + 1}`;
-}
 
 function formatDuration(secs: number | null | undefined): string {
   const s = Math.max(0, Math.round(Number(secs || 0)));
@@ -159,13 +112,14 @@ export default function DataCoveragePage({
   const [globalError, setGlobalError] = useState<string | null>(null);
 
   // Clean focused default: Company Coverage table first!
-  const [activeSubTab, setActiveSubTab] = useState<'companies' | 'verification' | 'quality_audit'>('companies');
+  const [activeSubTab, setActiveSubTab] = useState<'companies' | 'verification' | 'api_pool' | 'quality_audit'>('companies');
+  const [poolSummary, setPoolSummary] = useState<ApiPoolSummary | null>(null);
+  const [recentShifts, setRecentShifts] = useState<ApiPoolShiftEvent[]>([]);
 
   // Sticky per-row / per-report / per-card inline feedback (NEVER auto-vanishes!)
   const [rowFeedback, setRowFeedback] = useState<Record<string, InlineFeedbackItem>>({});
   const [verFeedback, setVerFeedback] = useState<Record<string, InlineFeedbackItem>>({});
   const [cardFeedback, setCardFeedback] = useState<Record<string, InlineFeedbackItem>>({});
-  const [keyFeedback, setKeyFeedback] = useState<Record<number, InlineFeedbackItem>>({});
 
   // Track which symbol owns an active single-symbol Recover or Re-Extract run
   const recoverSymbolRef = useRef<string | null>(null);
@@ -227,20 +181,7 @@ export default function DataCoveragePage({
   // API Key Pool & AI Settings
   const [apiKeys, setApiKeys] = useState<ApiKeyPoolItem[]>([]);
   const [aiSettings, setAiSettings] = useState<AiControlSettings | null>(null);
-  const [newProvider, setNewProvider] = useState<AiProvider>('gemini');
-  const [providerManual, setProviderManual] = useState(false);
-  const [newLabel, setNewLabel] = useState('');
-  const [labelEdited, setLabelEdited] = useState(false);
-  const [newKey, setNewKey] = useState('');
-  const [newModel, setNewModel] = useState(MODEL_PRESETS.gemini[0]);
-  const [useCustomAddModel, setUseCustomAddModel] = useState(false);
-  const [newPriority, setNewPriority] = useState(1);
-  const [testingKeyId, setTestingKeyId] = useState<number | null>(null);
   const [savingAiCfg, setSavingAiCfg] = useState(false);
-  const [liveModelsByKey, setLiveModelsByKey] = useState<Record<number, string[]>>({});
-  const [fetchingModelsKeyId, setFetchingModelsKeyId] = useState<number | null>(null);
-  const [editingCustomModelKeyId, setEditingCustomModelKeyId] = useState<number | null>(null);
-  const [customModelDraft, setCustomModelDraft] = useState('');
 
   // Persistent Error Log
   const [errorLogs, setErrorLogs] = useState<any[]>([]);
@@ -258,11 +199,6 @@ export default function DataCoveragePage({
   const [batchSymbol, setBatchSymbol] = useState('');
   const [batchRetryFailed, setBatchRetryFailed] = useState(false);
   const [batchAutoRecompute, setBatchAutoRecompute] = useState(true);
-
-  const labelEditedRef = useRef(labelEdited);
-  labelEditedRef.current = labelEdited;
-  const newProviderRef = useRef(newProvider);
-  newProviderRef.current = newProvider;
 
   const fetchTier3Status = useCallback(async (signal?: AbortSignal) => {
     const reqEpoch = controlEpochRef.current;
@@ -301,9 +237,8 @@ export default function DataCoveragePage({
         const kd = await keysRes.json();
         const items: ApiKeyPoolItem[] = Array.isArray(kd.items) ? kd.items : [];
         setApiKeys(items);
-        if (!labelEditedRef.current) {
-          setNewLabel((curr) => curr || nextSequentialLabel(newProviderRef.current, items));
-        }
+        if (kd.summary) setPoolSummary(kd.summary);
+        if (Array.isArray(kd.recent_shifts)) setRecentShifts(kd.recent_shifts);
       }
       if (setRes.ok) setAiSettings(await setRes.json());
     } catch {
@@ -522,7 +457,7 @@ export default function DataCoveragePage({
           verify_all_keys: {
             state: 'running',
             action: 'Verifying keys…',
-            stage: j.stage || 'Checking API providers',
+            stage: j.total && j.total > 0 ? `${j.processed ?? 0}/${j.total} · ${j.message || 'Checking providers'}` : (j.stage || 'Checking API providers'),
             elapsedSec: j.elapsed_sec,
           },
         }));
@@ -790,83 +725,45 @@ export default function DataCoveragePage({
     }
   };
 
-  const handleAddKey = async (e: any) => {
-    e.preventDefault();
-    if (!newKey.trim()) return;
-    setFb(setCardFeedback, 'add_key', { state: 'running', action: 'Saving key…' });
+  const handleReenableAllKeys = async () => {
+    setFb(setCardFeedback, 'verify_all_keys', { state: 'running', action: 'Re-enabling keys…', stage: 'Clearing cooldowns & quota flags' });
     try {
-      const res = await fetch('/api/extraction/ai-keys', {
+      const res = await fetch('/api/extraction/ai-keys/reenable-all', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          provider: newProvider,
-          label: newLabel.trim(),
-          api_key: newKey.trim(),
-          model: newModel,
-          priority: newPriority,
-        }),
+        body: JSON.stringify({ include_invalid: false }),
       });
       const d = await res.json();
-      if (!res.ok || d.error) throw new Error(d.error || 'Failed to add key');
-      setNewKey('');
-      setNewLabel('');
-      setLabelEdited(false);
-      setProviderManual(false);
-      setFb(setCardFeedback, 'add_key', {
-        state: 'success',
-        summary: `Added ${d.item.label} (${d.item.masked_key})`,
-        updatedAt: Date.now(),
-      });
-      void fetchAiCenterData();
+      if (!res.ok) throw new Error(d.error || d.detail || `HTTP ${res.status}`);
+      if (Array.isArray(d.items)) setApiKeys(d.items);
+      if (d.summary) setPoolSummary(d.summary);
+      if (Array.isArray(d.recent_shifts)) setRecentShifts(d.recent_shifts);
+      const rk = Number(d.reenabled_keys || 0);
+      const cm = Number(d.cleared_model_cooldowns || 0);
+      setFb(
+        setCardFeedback,
+        'verify_all_keys',
+        rk > 0 || cm > 0
+          ? { state: 'success', summary: `Restored ${rk} key(s) · ${cm} model slot(s) reset`, updatedAt: Date.now() }
+          : { state: 'no_change', summary: 'All eligible keys were already ready', updatedAt: Date.now() },
+      );
       void fetchTier3Status();
     } catch (err: any) {
-      setFb(setCardFeedback, 'add_key', { state: 'error', summary: err.message || 'Failed to add key', updatedAt: Date.now() });
+      setFb(setCardFeedback, 'verify_all_keys', { state: 'error', summary: err.message || 'Re-enable failed', updatedAt: Date.now() });
     }
   };
 
-  const handleToggleKey = async (item: ApiKeyPoolItem) => {
+  const handleCleanupDisabledKeys = async () => {
+    if (!window.confirm('Remove all manually disabled / broken keys?')) return;
     try {
-      await fetch(`/api/extraction/ai-keys/${item.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled: !item.enabled }),
-      });
-      setKeyFeedback((prev) => ({
-        ...prev,
-        [item.id]: {
-          state: 'success',
-          summary: item.enabled ? 'Disabled' : 'Enabled',
-          updatedAt: Date.now(),
-        },
-      }));
-      void fetchAiCenterData();
-      void fetchTier3Status();
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleTestKey = async (keyId: number) => {
-    setTestingKeyId(keyId);
-    setKeyFeedback((prev) => ({ ...prev, [keyId]: { state: 'running', action: 'Testing…' } }));
-    try {
-      const res = await fetch(`/api/extraction/ai-keys/${keyId}/test`, { method: 'POST' });
+      const res = await fetch('/api/ai/keys/cleanup-disabled', { method: 'DELETE' });
       const d = await res.json();
-      setKeyFeedback((prev) => ({
-        ...prev,
-        [keyId]: d.ok
-          ? { state: 'success', summary: 'Ready · API check passed', updatedAt: Date.now() }
-          : { state: 'error', summary: d.last_error || d.error || 'Key check failed', updatedAt: Date.now() },
-      }));
+      if (!res.ok) throw new Error(d.error || 'Cleanup failed');
+      setFb(setCardFeedback, 'verify_all_keys', { state: 'no_change', summary: `Removed ${d.deleted ?? 0} disabled key(s)`, updatedAt: Date.now() });
       void fetchAiCenterData();
       void fetchTier3Status();
     } catch (err: any) {
-      setKeyFeedback((prev) => ({
-        ...prev,
-        [keyId]: { state: 'error', summary: err.message || 'Key test failed', updatedAt: Date.now() },
-      }));
-    } finally {
-      setTestingKeyId(null);
+      setFb(setCardFeedback, 'verify_all_keys', { state: 'error', summary: err.message || 'Cleanup failed', updatedAt: Date.now() });
     }
   };
 
@@ -882,69 +779,6 @@ export default function DataCoveragePage({
     });
     if (!res.ok) {
       setFb(setCardFeedback, 'verify_all_keys', { state: 'error', summary: res.error || 'Failed to start verification', updatedAt: Date.now() });
-    }
-  };
-
-  const handleDeleteKey = async (keyId: number, label?: string) => {
-    if (!window.confirm(`Delete API key "${label || `#${keyId}`}"?`)) return;
-    try {
-      const res = await fetch(`/api/ai/keys/${keyId}`, { method: 'DELETE' });
-      const d = await res.json();
-      if (!res.ok) throw new Error(d.error || 'Failed to delete key');
-      setFb(setCardFeedback, 'verify_all_keys', { state: 'no_change', summary: `Deleted ${label || `key #${keyId}`}`, updatedAt: Date.now() });
-      void fetchAiCenterData();
-      void fetchTier3Status();
-    } catch (err: any) {
-      setFb(setCardFeedback, 'verify_all_keys', { state: 'error', summary: err.message || 'Failed to delete key', updatedAt: Date.now() });
-    }
-  };
-
-  const handleChangeKeyModel = async (keyId: number, model: string) => {
-    const trimmed = model.trim();
-    if (!trimmed) return;
-    try {
-      const res = await fetch(`/api/extraction/keys/${keyId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: trimmed }),
-      });
-      const d = await res.json();
-      if (!res.ok || d.error) throw new Error(d.error || 'Failed to update model');
-      setEditingCustomModelKeyId(null);
-      setCustomModelDraft('');
-      setKeyFeedback((prev) => ({
-        ...prev,
-        [keyId]: { state: 'success', summary: `Model → ${trimmed}`, updatedAt: Date.now() },
-      }));
-      void fetchAiCenterData();
-    } catch (err: any) {
-      setKeyFeedback((prev) => ({
-        ...prev,
-        [keyId]: { state: 'error', summary: err.message || 'Model update failed', updatedAt: Date.now() },
-      }));
-    }
-  };
-
-  const handleFetchKeyModels = async (keyId: number) => {
-    setFetchingModelsKeyId(keyId);
-    setKeyFeedback((prev) => ({ ...prev, [keyId]: { state: 'running', action: 'Loading models…' } }));
-    try {
-      const res = await fetch(`/api/extraction/keys/${keyId}/models`);
-      const d = await res.json();
-      if (!res.ok || !d.ok) throw new Error(d.error || 'Failed to fetch live models');
-      const list = Array.isArray(d.models) ? d.models : [];
-      setLiveModelsByKey((prev) => ({ ...prev, [keyId]: list }));
-      setKeyFeedback((prev) => ({
-        ...prev,
-        [keyId]: { state: 'success', summary: `Loaded ${list.length} live model(s)`, updatedAt: Date.now() },
-      }));
-    } catch (err: any) {
-      setKeyFeedback((prev) => ({
-        ...prev,
-        [keyId]: { state: 'error', summary: err.message || 'Model fetch failed', updatedAt: Date.now() },
-      }));
-    } finally {
-      setFetchingModelsKeyId(null);
     }
   };
 
@@ -1253,6 +1087,13 @@ export default function DataCoveragePage({
               className={`px-3 py-1.5 ${activeSubTab === 'verification' ? t.tabActive : t.tabInactive}`}
             >
               Verification Queue ({needsRecoveryCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('api_pool')}
+              className={`px-3 py-1.5 ${activeSubTab === 'api_pool' ? t.tabActive : t.tabInactive}`}
+            >
+              API Pool ({poolSummary?.ready_keys ?? apiKeys.filter((k) => k.enabled && k.last_status === 'ready').length}/{apiKeys.length})
             </button>
             <button
               type="button"
@@ -1821,6 +1662,32 @@ export default function DataCoveragePage({
         </div>
       )}
 
+      {/* 3B.5 API Key Pool Tab (Restored Token Telemetry, Verify All, Re-enable All, 2D Key×Model Matrix) */}
+      {activeSubTab === 'api_pool' && (
+        <ApiPoolPanel
+          apiKeys={apiKeys}
+          poolSummary={poolSummary}
+          recentShifts={recentShifts}
+          aiSettings={aiSettings}
+          setAiSettings={(next) => setAiSettings(next)}
+          verifyJob={ops.jobsByKey['verify_all_keys']}
+          verifyBusy={ops.isJobBusy('verify_all_keys')}
+          onVerifyAll={(ex) => void handleBulkVerifyKeys(ex)}
+          onReenableAll={handleReenableAllKeys}
+          onCleanupDisabled={handleCleanupDisabledKeys}
+          onRefresh={() => {
+            void fetchAiCenterData();
+            void fetchTier3Status();
+          }}
+          onSaveSettings={handleSaveAiSettings}
+          savingAiCfg={savingAiCfg}
+          verifyFeedback={cardFeedback['verify_all_keys']}
+          onDismissVerifyFeedback={() => clearFb(setCardFeedback, 'verify_all_keys')}
+          settingsFeedback={cardFeedback['ai_settings']}
+          onDismissSettingsFeedback={() => clearFb(setCardFeedback, 'ai_settings')}
+        />
+      )}
+
       {/* 3C. Quality Audit Tab */}
       {activeSubTab === 'quality_audit' && (
         <DataQualityAuditPanel onInspectSymbol={onOpenExplorer} />
@@ -1973,281 +1840,38 @@ export default function DataCoveragePage({
             )}
           </div>
 
-          {/* API Key Pool */}
-          <div className={`${t.subCard} p-3 space-y-3`}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className={`text-[11px] font-bold uppercase tracking-wider ${t.textHeading} flex items-center gap-1.5`}>
-                <Key size={13} className="text-blue-500" /> AI Provider &amp; Multi-Key Pool
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <JobStatusPill job={ops.jobsByKey['verify_all_keys']} />
-                {apiKeys.length > 0 && (
-                  <button type="button" onClick={() => void handleBulkVerifyKeys(false)} disabled={ops.isJobBusy('verify_all_keys')} className={`px-2.5 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase flex items-center gap-1 disabled:opacity-50`}>
-                    <RefreshCw size={11} className={ops.isJobBusy('verify_all_keys') ? 'animate-spin' : ''} />
-                    Verify All Keys
-                  </button>
-                )}
-                {apiKeys.some((k) => !k.enabled || k.last_status !== 'ready') && (
-                  <button type="button" onClick={() => void handleBulkVerifyKeys(true)} disabled={ops.isJobBusy('verify_all_keys')} className={`px-2.5 py-1 ${getBadgeClass('amber', t.isDark)} text-[10px] font-bold uppercase rounded-[var(--r-btn)] flex items-center gap-1 disabled:opacity-50`}>
-                    <Zap size={11} /> Re-check Exhausted
-                  </button>
-                )}
-                {apiKeys.some((k) => !k.enabled && k.last_status !== 'quota_exhausted') && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      if (!window.confirm('Remove all manually disabled / broken keys?')) return;
-                      try {
-                        const res = await fetch('/api/ai/keys/cleanup-disabled', { method: 'DELETE' });
-                        const d = await res.json();
-                        if (!res.ok) throw new Error(d.error || 'Cleanup failed');
-                        setFb(setCardFeedback, 'verify_all_keys', { state: 'no_change', summary: `Removed ${d.deleted ?? 0} disabled key(s)`, updatedAt: Date.now() });
-                        void fetchAiCenterData();
-                      } catch (err: any) {
-                        setFb(setCardFeedback, 'verify_all_keys', { state: 'error', summary: err.message || 'Cleanup failed', updatedAt: Date.now() });
-                      }
-                    }}
-                    className={`px-2 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase`}
-                  >
-                    Cleanup Disabled
-                  </button>
-                )}
-              </div>
+          {/* API Key Pool quick link (full panel lives in API Pool tab) */}
+          <div className={`${t.subCard} p-3 flex flex-wrap items-center justify-between gap-2`}>
+            <div className="text-[11px] font-mono">
+              <strong className={t.textHeading}>API Provider Pool ({poolSummary?.ready_keys ?? 0}/{apiKeys.length} ready)</strong>
+              <span className={`ml-2 ${t.textMuted}`}>
+                Today: {(poolSummary?.requests_today ?? 0).toLocaleString()} req · {(poolSummary?.total_tokens_today ?? 0).toLocaleString()} tok
+              </span>
             </div>
-
-            {cardFeedback['verify_all_keys'] && (
-              <InlineActionFeedback variant="card" item={cardFeedback['verify_all_keys']} onDismiss={() => clearFb(setCardFeedback, 'verify_all_keys')} />
-            )}
-
-            <form onSubmit={handleAddKey} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2 items-end text-xs font-mono">
-              <div>
-                <label className={`block text-[10px] font-bold uppercase ${t.textMuted} mb-1`}>Provider</label>
-                <select
-                  value={newProvider}
-                  onChange={(e) => {
-                    const p = e.target.value as AiProvider;
-                    setProviderManual(true);
-                    setNewProvider(p);
-                    setNewModel(MODEL_PRESETS[p][0]);
-                    setUseCustomAddModel(false);
-                    if (!labelEdited) setNewLabel(nextSequentialLabel(p, apiKeys));
-                  }}
-                  className={`w-full ${t.input} px-2 py-1.5`}
-                >
-                  <option value="gemini">Google Gemini (Free)</option>
-                  <option value="openrouter">OpenRouter (:free)</option>
-                  <option value="groq">Groq (Free Fast)</option>
-                  <option value="cerebras">Cerebras (Free)</option>
-                  <option value="mistral">Mistral (Free)</option>
-                  <option value="sambanova">SambaNova (Free)</option>
-                </select>
-              </div>
-              <div>
-                <label className={`block text-[10px] font-bold uppercase ${t.textMuted} mb-1`}>Label</label>
-                <input type="text" value={newLabel} onChange={(e) => { setLabelEdited(true); setNewLabel(e.target.value); }} placeholder={nextSequentialLabel(newProvider, apiKeys)} className={`w-full ${t.input} px-2 py-1.5`} />
-              </div>
-              <div className="lg:col-span-2">
-                <label className={`block text-[10px] font-bold uppercase ${t.textMuted} mb-1`}>API Key</label>
-                <input
-                  type="password"
-                  value={newKey}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setNewKey(val);
-                    if (!providerManual) {
-                      const detected = detectProviderFromKey(val);
-                      if (detected && detected !== newProvider) {
-                        setNewProvider(detected);
-                        setNewModel(MODEL_PRESETS[detected][0]);
-                        setUseCustomAddModel(false);
-                        if (!labelEdited) setNewLabel(nextSequentialLabel(detected, apiKeys));
-                      } else if (!labelEdited && !newLabel) {
-                        setNewLabel(nextSequentialLabel(newProvider, apiKeys));
-                      }
-                    }
-                  }}
-                  placeholder="Paste API key..."
-                  className={`w-full ${t.input} px-2 py-1.5`}
-                />
-              </div>
-              <div>
-                <label className={`block text-[10px] font-bold uppercase ${t.textMuted} mb-1`}>Model</label>
-                {useCustomAddModel ? (
-                  <div className="flex gap-1">
-                    <input type="text" value={newModel} onChange={(e) => setNewModel(e.target.value)} placeholder="Custom ID" className={`w-full ${t.input} px-2 py-1.5`} />
-                    <button type="button" onClick={() => { setUseCustomAddModel(false); setNewModel(MODEL_PRESETS[newProvider][0]); }} className={`px-2 py-1 ${t.secondaryBtn} text-[10px]`}>List</button>
-                  </div>
-                ) : (
-                  <select
-                    value={MODEL_PRESETS[newProvider].includes(newModel) ? newModel : '__custom__'}
-                    onChange={(e) => {
-                      if (e.target.value === '__custom__') { setUseCustomAddModel(true); setNewModel(''); }
-                      else setNewModel(e.target.value);
-                    }}
-                    className={`w-full ${t.input} px-2 py-1.5`}
-                  >
-                    {MODEL_PRESETS[newProvider].map((m) => <option key={m} value={m}>{m}</option>)}
-                    <option value="__custom__">+ Custom model ID...</option>
-                  </select>
-                )}
-              </div>
-              <div>
-                <label className={`block text-[10px] font-bold uppercase ${t.textMuted} mb-1`}>Priority</label>
-                <input type="number" min={1} max={10} value={newPriority} onChange={(e) => setNewPriority(Number(e.target.value))} className={`w-full ${t.input} px-2 py-1.5`} />
-              </div>
-              <button type="submit" className={`px-3 py-1.5 ${t.primaryBtn} text-[10px] font-bold uppercase flex items-center justify-center gap-1`}>
-                <Plus size={12} /> Add Key
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleBulkVerifyKeys(false)}
+                disabled={ops.isJobBusy('verify_all_keys')}
+                className={`px-2.5 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase disabled:opacity-50`}
+              >
+                {ops.isJobBusy('verify_all_keys') ? 'Verifying…' : 'Enable & Verify All'}
               </button>
-            </form>
-            {cardFeedback['add_key'] && (
-              <InlineActionFeedback item={cardFeedback['add_key']} onDismiss={() => clearFb(setCardFeedback, 'add_key')} />
-            )}
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs font-mono tabular-nums">
-                <thead className={`${t.tableHeader} text-[10px] uppercase`}>
-                  <tr>
-                    <th className="px-2 py-1.5">Provider</th>
-                    <th className="px-2 py-1.5">Label</th>
-                    <th className="px-2 py-1.5">Model</th>
-                    <th className="px-2 py-1.5">Usage</th>
-                    <th className="px-2 py-1.5">Status</th>
-                    <th className="px-2 py-1.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className={`divide-y ${t.divider}`}>
-                  {apiKeys.length === 0 ? (
-                    <tr><td colSpan={6} className={`px-3 py-4 text-center ${t.textMuted}`}>No API keys configured.</td></tr>
-                  ) : (
-                    apiKeys.map((k) => {
-                      const limit = k.limit_requests_header ?? k.daily_request_limit;
-                      const used = k.remaining_requests_header != null && limit > 0 ? Math.max(0, limit - k.remaining_requests_header) : k.requests_today;
-                      const kf = keyFeedback[k.id];
-                      return (
-                        <Fragment key={k.id}>
-                          <tr className={t.tableRowHover}>
-                            <td className={`px-2 py-1.5 uppercase font-bold ${t.textPrimary}`}>{k.provider}</td>
-                            <td className={`px-2 py-1.5 ${t.textPrimary}`}>{k.label} <span className={t.textMuted}>{k.masked_key}</span></td>
-                            <td className="px-2 py-1.5 text-[11px]">
-                              {editingCustomModelKeyId === k.id ? (
-                                <div className="flex items-center gap-1">
-                                  <input type="text" value={customModelDraft} onChange={(e) => setCustomModelDraft(e.target.value)} className={`${t.input} px-1.5 py-0.5 text-[10px] w-40`} />
-                                  <button type="button" onClick={() => void handleChangeKeyModel(k.id, customModelDraft)} className={`px-1.5 py-0.5 ${t.primaryBtn} text-[9px]`}>Save</button>
-                                  <button type="button" onClick={() => setEditingCustomModelKeyId(null)} className={`px-1.5 py-0.5 ${t.secondaryBtn} text-[9px]`}>Cancel</button>
-                                </div>
-                              ) : (
-                                <div className="flex items-center gap-1">
-                                  <select
-                                    value={k.model}
-                                    onChange={(e) => {
-                                      if (e.target.value === '__custom__') { setEditingCustomModelKeyId(k.id); setCustomModelDraft(k.model); }
-                                      else void handleChangeKeyModel(k.id, e.target.value);
-                                    }}
-                                    className={`${t.input} px-1.5 py-0.5 text-[10px] max-w-[180px]`}
-                                  >
-                                    {Array.from(new Set([k.model, ...(MODEL_PRESETS[k.provider] || []), ...(liveModelsByKey[k.id] || [])])).map((m) => (
-                                      <option key={m} value={m}>{m}</option>
-                                    ))}
-                                    <option value="__custom__">+ Custom...</option>
-                                  </select>
-                                  <button type="button" onClick={() => void handleFetchKeyModels(k.id)} disabled={fetchingModelsKeyId === k.id} className={`px-1.5 py-0.5 ${t.secondaryBtn} text-[9px]`}>
-                                    {fetchingModelsKeyId === k.id ? '…' : 'Fetch'}
-                                  </button>
-                                </div>
-                              )}
-                            </td>
-                            <td className="px-2 py-1.5 text-[10px]">{used}/{limit}</td>
-                            <td className="px-2 py-1.5">
-                              <StatusBadge variant={k.last_status === 'quota_exhausted' ? 'red' : !k.enabled ? 'slate' : k.last_status === 'ready' ? 'emerald' : 'amber'}>
-                                {k.last_status === 'quota_exhausted' ? 'QUOTA' : !k.enabled ? 'Off' : k.last_status}
-                              </StatusBadge>
-                            </td>
-                            <td className="px-2 py-1.5 text-right whitespace-nowrap space-x-1">
-                              <button type="button" onClick={() => void handleToggleKey(k)} className={`px-2 py-0.5 text-[10px] ${t.secondaryBtn}`}>{k.enabled ? 'Disable' : 'Enable'}</button>
-                              <button type="button" onClick={() => void handleTestKey(k.id)} disabled={testingKeyId === k.id} className={`px-2 py-0.5 text-[10px] ${getBadgeClass('blue', t.isDark)} rounded-[var(--r-btn)] inline-flex items-center gap-1`}>
-                                {testingKeyId === k.id ? <Loader2 size={10} className="animate-spin" /> : <Zap size={10} />}
-                                Test
-                              </button>
-                              <button type="button" onClick={() => void handleDeleteKey(k.id, k.label)} aria-label={`Delete key ${k.label}`} className={`p-1 ${t.isDark ? 'text-rose-400' : 'text-red-600'} rounded inline-flex`}>
-                                <Trash2 size={12} />
-                              </button>
-                            </td>
-                          </tr>
-                          {kf && (
-                            <tr>
-                              <td colSpan={6} className="px-2 py-1">
-                                <InlineActionFeedback item={kf} onDismiss={kf.state === 'running' ? undefined : () => setKeyFeedback((prev) => { const n = { ...prev }; delete n[k.id]; return n; })} />
-                              </td>
-                            </tr>
-                          )}
-                        </Fragment>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+              <button
+                type="button"
+                onClick={() => void handleReenableAllKeys()}
+                className={`px-2.5 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase`}
+              >
+                Re-enable All
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSubTab('api_pool')}
+                className={`px-2.5 py-1 ${t.primaryBtn} text-[10px] font-bold uppercase`}
+              >
+                Open API Pool Tab
+              </button>
             </div>
-
-            {aiSettings && (
-              <div className={`pt-3 border-t ${t.divider} space-y-2`}>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2 items-end text-xs font-mono">
-                  <div>
-                    <label className={`block text-[10px] font-bold uppercase ${t.textMuted} mb-1`}>Rotation</label>
-                    <select value={aiSettings.rotation_mode} onChange={(e) => setAiSettings({ ...aiSettings, rotation_mode: e.target.value as any })} className={`w-full ${t.input} px-2 py-1.5`}>
-                      <option value="exhaust_first">Exhaust-First</option>
-                      <option value="round_robin">Round-Robin</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className={`block text-[10px] font-bold uppercase ${t.textMuted} mb-1`}>Order</label>
-                    <select value={aiSettings.provider_order.join(',')} onChange={(e) => setAiSettings({ ...aiSettings, provider_order: e.target.value.split(',') })} className={`w-full ${t.input} px-2 py-1.5`}>
-                      <option value="groq,gemini,openrouter">Groq → Gemini → OR</option>
-                      <option value="gemini,groq,openrouter">Gemini → Groq → OR</option>
-                      <option value="openrouter,groq,gemini">OR → Groq → Gemini</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className={`block text-[10px] font-bold uppercase ${t.textMuted} mb-1`}>Max Pages</label>
-                    <select
-                      value={aiSettings.max_pages <= 0 ? 'auto' : String(aiSettings.max_pages)}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        if (v === 'auto') setAiSettings({ ...aiSettings, max_pages: 0, page_mode: 'auto' });
-                        else setAiSettings({ ...aiSettings, max_pages: Number(v), page_mode: 'manual' });
-                      }}
-                      className={`w-full ${t.input} px-2 py-1.5`}
-                    >
-                      <option value="auto">Auto</option>
-                      {[6, 8, 10, 12, 14, 16, 18, 20].map((n) => <option key={n} value={String(n)}>{n} pages</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label className={`block text-[10px] font-bold uppercase ${t.textMuted} mb-1`}>Delay (s)</label>
-                    <input type="number" min={0} max={5} step={0.5} value={aiSettings.request_delay_sec} onChange={(e) => setAiSettings({ ...aiSettings, request_delay_sec: Number(e.target.value) })} className={`w-full ${t.input} px-2 py-1.5`} />
-                  </div>
-                  <div>
-                    <label className={`block text-[10px] font-bold uppercase ${t.textMuted} mb-1`}>Workers</label>
-                    <input type="number" min={1} max={8} value={aiSettings.concurrency ?? 4} onChange={(e) => setAiSettings({ ...aiSettings, concurrency: Number(e.target.value) })} className={`w-full ${t.input} px-2 py-1.5`} />
-                  </div>
-                  <div className={`flex flex-col gap-1 text-[10px] font-bold uppercase ${t.textSecondary}`}>
-                    <label className="flex items-center gap-1 cursor-pointer">
-                      <input type="checkbox" checked={aiSettings.smart_vision_routing} onChange={(e) => setAiSettings({ ...aiSettings, smart_vision_routing: e.target.checked })} className="accent-blue-600" />
-                      Smart Vision
-                    </label>
-                    <label className="flex items-center gap-1 cursor-pointer">
-                      <input type="checkbox" checked={aiSettings.multimodal_enabled} onChange={(e) => setAiSettings({ ...aiSettings, multimodal_enabled: e.target.checked })} className="accent-blue-600" />
-                      Multimodal
-                    </label>
-                  </div>
-                  <button type="button" onClick={() => void handleSaveAiSettings()} disabled={savingAiCfg} className={`px-3 py-1.5 ${t.secondaryBtn} text-[10px] font-bold uppercase`}>
-                    {savingAiCfg ? 'Saving…' : 'Save Settings'}
-                  </button>
-                </div>
-                {cardFeedback['ai_settings'] && (
-                  <InlineActionFeedback item={cardFeedback['ai_settings']} onDismiss={() => clearFb(setCardFeedback, 'ai_settings')} />
-                )}
-              </div>
-            )}
           </div>
 
           {/* Persistent Error Log */}

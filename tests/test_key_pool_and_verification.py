@@ -57,6 +57,15 @@ def test_multi_key_rotation_on_429_and_masked_serialization(memory_db):
     assert [k['label'] for k in ordered_after_1] == ['Gemini #2', 'Groq #1']
 
     record_key_error(k2['id'], 429, 'RESOURCE_EXHAUSTED')
+    # 2D (Key x Model) isolation shifts Gemini #2 to its next free model instead of disabling immediately
+    k2_shifted = next(x for x in list_api_keys_masked() if x['id'] == k2['id'])
+    assert k2_shifted['enabled'] is True
+    assert k2_shifted['auto_rotated_from'] == 'gemini-3.1-flash-lite'
+    for _ in range(5):
+        cur_k2 = next(x for x in list_api_keys_masked() if x['id'] == k2['id'])
+        if not cur_k2['enabled']:
+            break
+        record_key_error(k2['id'], 429, 'RESOURCE_EXHAUSTED')
     ordered_after_2 = select_ordered_keys(is_image_only=False)
     assert [k['label'] for k in ordered_after_2] == ['Groq #1']
 
@@ -733,7 +742,8 @@ def test_bulk_enable_and_verify_all_keys_parallel_summary_and_manual_preservatio
         assert res_no_manual['total_checked'] == 2
         assert res_no_manual['ready_count'] == 1
         assert res_no_manual['exhausted_count'] == 0
-        assert res_no_manual['error_count'] == 1
+        assert res_no_manual['invalid_count'] == 1
+        assert res_no_manual['error_count'] == 0
 
         all_after_1 = {x['id']: x for x in list_api_keys_masked()}
         assert all_after_1[k_auto['id']]['enabled'] is True
@@ -753,7 +763,8 @@ def test_bulk_enable_and_verify_all_keys_parallel_summary_and_manual_preservatio
         body = http_res.json()
         assert body['total_checked'] == 3
         assert body['ready_count'] == 2
-        assert body['error_count'] == 1
+        assert body['invalid_count'] == 1
+        assert body['error_count'] == 0
         all_after_2 = {x['id']: x for x in body['items']}
         assert all_after_2[k_manual['id']]['enabled'] is True
         assert all_after_2[k_manual['id']]['last_status'] == 'ready'

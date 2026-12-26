@@ -142,7 +142,7 @@ def test_coverage_and_downloader_heavy_routes_are_non_blocking_and_unified(tmp_p
         monkeypatch.setattr(
             t3_route,
             'enable_and_verify_all_keys',
-            lambda include_manual=True, exhausted_only=False: (
+            lambda include_manual=True, exhausted_only=False, progress_cb=None: (
                 time.sleep(0.35) or {'ready_count': 2, 'total_checked': 2, 'exhausted_count': 0, 'error_count': 0}
             ),
         )

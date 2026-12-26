@@ -760,6 +760,21 @@ export interface AppSettings {
   tv_divergence_threshold_pct?: number;
 }
 
+export interface ApiKeyModelState {
+  model: string;
+  is_active: boolean;
+  status: string;
+  cooldown_until: string | null;
+  cooldown_remaining_sec: number;
+  requests_today: number;
+  requests_total: number;
+  prompt_tokens_today: number;
+  output_tokens_today: number;
+  tokens_today: number;
+  total_tokens: number;
+  last_error?: string | null;
+}
+
 export interface ApiKeyPoolItem {
   id: number;
   provider: 'gemini' | 'groq' | 'openrouter' | 'cerebras' | 'mistral' | 'sambanova';
@@ -771,17 +786,66 @@ export interface ApiKeyPoolItem {
   daily_request_limit: number;
   rpm_limit: number;
   requests_today: number;
+  requests_total?: number;
   tokens_today: number;
+  prompt_tokens_today?: number;
+  output_tokens_today?: number;
+  total_tokens?: number;
   remaining_requests_header: number | null;
   remaining_tokens_header: number | null;
   limit_requests_header: number | null;
   limit_tokens_header: number | null;
   cooldown_until: string | null;
+  cooldown_remaining_sec?: number;
   last_status: string;
   last_error: string | null;
   last_used_at: string | null;
   last_tested_at?: string | null;
+  last_latency_ms?: number | null;
   auto_rotated_from?: string | null;
+  model_states?: ApiKeyModelState[];
+}
+
+export interface ApiPoolShiftEvent {
+  ts: string;
+  event_type: string;
+  from_key: string;
+  from_model: string;
+  reason: string;
+  to_key?: string | null;
+  to_model?: string | null;
+}
+
+export interface ApiPoolSummary {
+  total_keys: number;
+  ready_keys: number;
+  cooldown_keys: number;
+  exhausted_keys: number;
+  invalid_keys: number;
+  disabled_keys: number;
+  requests_today: number;
+  requests_total: number;
+  prompt_tokens_today: number;
+  output_tokens_today: number;
+  total_tokens_today: number;
+  total_tokens: number;
+  next_active: { id: number; label: string; provider: string; model: string } | null;
+}
+
+export interface ApiPoolStatusResponse {
+  items: ApiKeyPoolItem[];
+  summary: ApiPoolSummary;
+  per_model_summary: Array<{
+    model: string;
+    ready_keys: number;
+    cooldown_keys: number;
+    exhausted_keys: number;
+    requests_today: number;
+    tokens_today: number;
+    prompt_tokens_today: number;
+    output_tokens_today: number;
+  }>;
+  recent_shifts: ApiPoolShiftEvent[];
 }
 
 export interface BulkVerifyKeysResponse {

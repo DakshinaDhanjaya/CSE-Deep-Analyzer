@@ -2,6 +2,7 @@ import base64
 import json
 import os
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Tuple
@@ -11,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from ..db.reports import list_reports_by_symbol
 from .key_pool import (
     acquire_key_slot,
+    extract_token_usage,
     get_ai_control_settings,
     get_soonest_cooldown_info,
     is_rpm_rate_limit_error,
@@ -19,6 +21,14 @@ from .key_pool import (
     rotate_key_to_next_free_model,
     select_ordered_keys,
 )
+
+_tok_tl = threading.local()
+
+
+def _pop_token_split() -> Tuple[int, int]:
+    vals = getattr(_tok_tl, 'split', (0, 0))
+    _tok_tl.split = (0, 0)
+    return int(vals[0]), int(vals[1])
 from .locate import locate_statements
 
 TIER3_FIELD_NAMES = (
@@ -952,9 +962,10 @@ def _call_gemini(
         setattr(err, 'headers', resp_headers)
         raise err
     j = resp.json()
-    toks = int((j.get('usageMetadata') or {}).get('totalTokenCount') or 0)
     cand_parts = (((j.get('candidates') or [{}])[0].get('content') or {}).get('parts') or [])
     text_out = ''.join(str(p.get('text') or '') for p in cand_parts)
+    p_tok, o_tok, toks = extract_token_usage(j, 'gemini', fallback_prompt_chars=len(prompt), fallback_output_chars=len(text_out))
+    _tok_tl.split = (p_tok, o_tok)
     data = _extract_json_object(text_out)
     if not data:
         raise ValueError('Gemini returned non-JSON output')
@@ -995,10 +1006,11 @@ def _call_openai_compat(
         setattr(err, 'headers', resp_headers)
         raise err
     j = resp.json()
-    toks = int((j.get('usage') or {}).get('total_tokens') or 0)
     choices = j.get('choices') or []
     msg_obj = (choices[0].get('message') or {}) if choices else {}
     content = str(msg_obj.get('content') or '')
+    p_tok, o_tok, toks = extract_token_usage(j, 'openai', fallback_prompt_chars=len(prompt), fallback_output_chars=len(content))
+    _tok_tl.split = (p_tok, o_tok)
     data = _extract_json_object(content)
     if not data:
         raise ValueError(f'{model_name} returned non-JSON output')
@@ -1077,7 +1089,8 @@ def extract_missing_fields_pass2(
                         prompt,
                         extra_headers={'HTTP-Referer': 'https://localhost', 'X-Title': 'CSE Analyst Desktop'},
                     )
-                record_key_success(kid, tokens_used=toks, headers=hdrs)
+                _pt, _ot = _pop_token_split()
+                record_key_success(kid, tokens_used=toks, headers=hdrs, model=model, prompt_tokens=_pt, output_tokens=_ot)
             return payload, {
                 'provider': f'{prov}:{model}',
                 'key_id': kid,
@@ -1092,6 +1105,7 @@ def extract_missing_fields_pass2(
                 getattr(exc, 'status_code', None),
                 last_err,
                 headers=getattr(exc, 'headers', None),
+                model=model,
                 ticker=symbol,
                 report_id=report_id,
                 period_label=f'{fiscal_year} {period} (pass2)',
@@ -1169,7 +1183,8 @@ def repair_accounting_mismatch(
                         prompt,
                         extra_headers={'HTTP-Referer': 'https://localhost', 'X-Title': 'CSE Analyst Desktop'},
                     )
-                record_key_success(kid, tokens_used=toks, headers=hdrs)
+                _pt, _ot = _pop_token_split()
+                record_key_success(kid, tokens_used=toks, headers=hdrs, model=model, prompt_tokens=_pt, output_tokens=_ot)
             return payload, {'provider': f'{prov}:{model}', 'key_id': kid, 'repaired': True}
         except Exception as exc:
             last_err = str(exc)
@@ -1178,6 +1193,7 @@ def repair_accounting_mismatch(
                 getattr(exc, 'status_code', None),
                 last_err,
                 headers=getattr(exc, 'headers', None),
+                model=model,
                 ticker=symbol,
                 report_id=report_id,
                 period_label=f'{fiscal_year} {period} (repair)',
@@ -1285,7 +1301,8 @@ def extract_with_tier3_ai(
                                         raise
                                 else:
                                     raise
-                            record_key_success(kid, tokens_used=toks, headers=hdrs)
+                            _pt, _ot = _pop_token_split()
+                            record_key_success(kid, tokens_used=toks, headers=hdrs, model=used_model, prompt_tokens=_pt, output_tokens=_ot)
                         elif prov in ('groq', 'cerebras', 'mistral', 'sambanova'):
                             ep_map = {
                                 'groq': 'https://api.groq.com/openai/v1/chat/completions',
@@ -1299,7 +1316,8 @@ def extract_with_tier3_ai(
                                 used_model,
                                 active_prompt,
                             )
-                            record_key_success(kid, tokens_used=toks, headers=hdrs)
+                            _pt, _ot = _pop_token_split()
+                            record_key_success(kid, tokens_used=toks, headers=hdrs, model=used_model, prompt_tokens=_pt, output_tokens=_ot)
                         else:
                             or_candidates = [used_model] + [m for m in OPENROUTER_MODELS if m != used_model]
                             last_or_exc: Optional[Exception] = None
@@ -1330,7 +1348,8 @@ def extract_with_tier3_ai(
                                     raise
                             if last_or_exc is not None:
                                 raise last_or_exc
-                            record_key_success(kid, tokens_used=toks, headers=hdrs)
+                            _pt, _ot = _pop_token_split()
+                            record_key_success(kid, tokens_used=toks, headers=hdrs, model=used_model, prompt_tokens=_pt, output_tokens=_ot)
                         break
                     except Exception as rot_exc:
                         rot_sc = getattr(rot_exc, 'status_code', None)
@@ -1384,6 +1403,7 @@ def extract_with_tier3_ai(
                 sc,
                 last_err,
                 headers=hdrs,
+                model=model,
                 ticker=symbol,
                 report_id=report_id,
                 period_label=f'{fiscal_year} {period}',

@@ -37,6 +37,8 @@ def _setup_db(monkeypatch, tmp_path: Path):
                 (rid, sym, str(pdf)),
             )
     monkeypatch.setattr(sr, 'get_settings', lambda: SimpleNamespace(offline_mode=False))
+    from server.extraction import key_pool as kp
+    monkeypatch.setattr(kp, 'bootstrap_keys_from_env', lambda: 0)
     return db
 
 

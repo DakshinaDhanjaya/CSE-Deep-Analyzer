@@ -11,6 +11,7 @@ from ..db.prices import get_latest_price
 from ..db.reports import list_reports_by_symbol
 from ..services.error_logger import log_system_error, resolve_report_errors
 from .key_pool import (
+    extract_token_usage,
     get_ai_control_settings,
     record_key_error,
     record_key_success,
@@ -323,10 +324,10 @@ def _call_qualitative_ai(
                     setattr(err, 'headers', hdrs)
                     raise err
                 j = resp.json()
-                toks = int((j.get('usageMetadata') or {}).get('totalTokenCount') or 0)
                 cand_parts = (((j.get('candidates') or [{}])[0].get('content') or {}).get('parts') or [])
                 raw_txt = ''.join(str(p.get('text') or '') for p in cand_parts)
-                record_key_success(kid, tokens_used=toks, headers=hdrs)
+                p_tok, o_tok, toks = extract_token_usage(j, 'gemini', fallback_prompt_chars=len(active_prompt), fallback_output_chars=len(raw_txt))
+                record_key_success(kid, tokens_used=toks, headers=hdrs, model=model, prompt_tokens=p_tok, output_tokens=o_tok)
             else:
                 endpoint = (
                     'https://api.groq.com/openai/v1/chat/completions'
@@ -356,9 +357,9 @@ def _call_qualitative_ai(
                     setattr(err, 'headers', hdrs)
                     raise err
                 j = resp.json()
-                toks = int((j.get('usage') or {}).get('total_tokens') or 0)
                 raw_txt = j['choices'][0]['message']['content']
-                record_key_success(kid, tokens_used=toks, headers=hdrs)
+                p_tok, o_tok, toks = extract_token_usage(j, prov, fallback_prompt_chars=len(active_prompt), fallback_output_chars=len(raw_txt))
+                record_key_success(kid, tokens_used=toks, headers=hdrs, model=model, prompt_tokens=p_tok, output_tokens=o_tok)
 
             data = _extract_json_object(raw_txt)
             if not data:
@@ -370,7 +371,7 @@ def _call_qualitative_ai(
             sc = getattr(exc, 'status_code', None)
             # Only penalize the key for HTTP/network errors, not 200 OK JSON parse errors
             if sc is not None or not isinstance(exc, ValueError):
-                record_key_error(kid, sc, last_err, headers=getattr(exc, 'headers', None))
+                record_key_error(kid, sc, last_err, headers=getattr(exc, 'headers', None), model=model)
 
     return None, None, last_err or 'all_providers_failed'
 

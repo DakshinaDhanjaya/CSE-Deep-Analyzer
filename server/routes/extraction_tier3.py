@@ -12,13 +12,15 @@ from ..extraction.key_pool import (
     enable_and_verify_all_keys,
     fetch_live_models_for_key,
     get_ai_control_settings,
+    get_api_pool_status,
     list_api_keys_masked,
+    reenable_all_keys,
     reenable_quota_exhausted_keys,
     save_ai_control_settings,
     test_api_key,
     update_api_key,
 )
-from ..services.ops_jobs import start_ops_job
+from ..services.ops_jobs import start_ops_job, update_ops_job
 from ..services.tier3_backfill import (
     get_tier3_backfill_status,
     get_verification_summary,
@@ -83,7 +85,12 @@ class AiSettingsBody(BaseModel):
 
 @router.get('/ai-keys')
 def get_ai_keys():
-    return {'items': list_api_keys_masked()}
+    return get_api_pool_status()
+
+
+@router.get('/ai-pool/status')
+def get_ai_pool_status_route():
+    return get_api_pool_status()
 
 
 @router.post('/ai-keys')
@@ -118,13 +125,26 @@ def patch_ai_key(key_id: int, body: UpdateApiKeyBody):
 @router.post('/ai-keys/reenable-exhausted')
 @ai_keys_router.post('/keys/reenable-exhausted')
 def reenable_exhausted():
-    count = reenable_quota_exhausted_keys()
-    return {'reenabled': count, 'items': list_api_keys_masked()}
+    res = reenable_all_keys(include_invalid=False, exhausted_only=True)
+    return {'reenabled': res['reenabled_keys'], **res}
+
+
+class ReenableAllBody(BaseModel):
+    model_config = ConfigDict(extra='ignore')
+    include_invalid: bool = False
+
+
+@router.post('/ai-keys/reenable-all')
+@ai_keys_router.post('/keys/reenable-all')
+def reenable_all_route(body: Optional[ReenableAllBody] = Body(default=None)):
+    opts = body or ReenableAllBody()
+    return reenable_all_keys(include_invalid=opts.include_invalid)
 
 
 @keys_router.post('/keys/enable-and-verify-all')
 @ai_keys_router.post('/keys/enable-and-verify-all')
 @router.post('/ai-keys/enable-and-verify-all')
+@router.post('/ai-keys/verify-all')
 def bulk_enable_and_verify_keys(
     body: Optional[EnableAndVerifyAllBody] = Body(default=None),
     background: bool = Query(default=False),
@@ -135,9 +155,28 @@ def bulk_enable_and_verify_keys(
         summary = enable_and_verify_all_keys(
             include_manual=opts.include_manual,
             exhausted_only=opts.exhausted_only,
+            progress_cb=(
+                (lambda done, tot, lbl: update_ops_job(
+                    'verify_all_keys',
+                    processed=done,
+                    total=tot,
+                    current_symbol=lbl,
+                    progress_pct=round((done / max(1, tot)) * 100.0, 1),
+                    message=f'Probed {done}/{tot} ({lbl})',
+                ))
+                if background
+                else None
+            ),
         )
-        msg = f"{summary.get('ready_count', 0)} / {summary.get('total_checked', 0)} keys enabled & READY"
-        return {**summary, 'items': list_api_keys_masked(), 'message': msg}
+        parts = [f"{summary.get('ready_count', 0)} healthy"]
+        if summary.get('exhausted_count', 0) > 0:
+            parts.append(f"{summary['exhausted_count']} quota-limited")
+        if summary.get('invalid_count', 0) > 0:
+            parts.append(f"{summary['invalid_count']} invalid")
+        if summary.get('error_count', 0) > 0:
+            parts.append(f"{summary['error_count']} error")
+        msg = ' · '.join(parts)
+        return {**summary, 'summary_text': msg, 'message': msg}
 
     if background:
         lbl = 'Re-check Exhausted AI Keys' if opts.exhausted_only else 'Enable & Verify All AI Keys'

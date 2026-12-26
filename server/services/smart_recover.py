@@ -16,6 +16,7 @@ from ..db.companies import list_companies
 from ..db.connection import get_db
 from ..db.prices import get_prices_by_symbol
 from ..db.settings import get_settings
+from ..extraction.key_pool import select_ordered_keys
 from ..extraction.pipeline import extract_and_save_pdf
 from .job_runtime import JobControl, PDF_EXTRACT_SEM
 from .ops_jobs import get_ops_job_control, update_ops_job
@@ -191,14 +192,30 @@ def recover_item_python_then_ai(
     except Exception as exc:
         err_msg = str(exc)[:200]
         if is_quota_or_unavailable_error(err_msg):
+            pool_has_more = False
+            try:
+                pool_has_more = bool(select_ordered_keys(is_image_only=False))
+            except Exception:
+                pool_has_more = False
+            if not pool_has_more:
+                return {
+                    'outcome': 'ai_quota_skipped',
+                    'resolved': False,
+                    'trigger_quota_exhausted': True,
+                    'before_status': before_status,
+                    'after_status': py_after_status or before_status,
+                    'fields_updated': 0,
+                    'summary': f'AI quota/availability limit ({err_msg[:90]}) — skipped AI',
+                    'error_reason': err_msg,
+                }
             return {
-                'outcome': 'ai_quota_skipped',
+                'outcome': 'still_unresolved',
                 'resolved': False,
-                'trigger_quota_exhausted': True,
+                'trigger_quota_exhausted': False,
                 'before_status': before_status,
                 'after_status': py_after_status or before_status,
                 'fields_updated': 0,
-                'summary': f'AI quota/availability limit ({err_msg[:90]}) — skipped AI',
+                'summary': f'Single-key limit hit ({err_msg[:80]}) · pool still has ready keys',
                 'error_reason': err_msg,
             }
         return {
@@ -229,14 +246,32 @@ def recover_item_python_then_ai(
 
     ai_err = str(ai_res.get('error_reason') or ai_res.get('error') or ai_res.get('message') or 'AI verification failed')
     if is_quota_or_unavailable_error(ai_err):
+        # Verify the pool genuinely has zero usable (key, model) pairs left before aborting AI fallback!
+        pool_has_more = False
+        try:
+            pool_has_more = bool(select_ordered_keys(is_image_only=False))
+        except Exception:
+            pool_has_more = False
+        if not pool_has_more:
+            return {
+                'outcome': 'ai_quota_skipped',
+                'resolved': False,
+                'trigger_quota_exhausted': True,
+                'before_status': before_status,
+                'after_status': py_after_status or before_status,
+                'fields_updated': 0,
+                'summary': f'AI pool exhausted ({ai_err[:90]}) — skipped AI',
+                'error_reason': ai_err[:200],
+            }
+        # Other keys/models remain available in the pool -> treat only this item as unresolved, do NOT stop batch AI!
         return {
-            'outcome': 'ai_quota_skipped',
+            'outcome': 'still_unresolved',
             'resolved': False,
-            'trigger_quota_exhausted': True,
+            'trigger_quota_exhausted': False,
             'before_status': before_status,
             'after_status': py_after_status or before_status,
             'fields_updated': 0,
-            'summary': f'AI quota/availability limit ({ai_err[:90]}) — skipped AI',
+            'summary': f'Single-key limit hit ({ai_err[:80]}) · pool still has ready keys',
             'error_reason': ai_err[:200],
         }
 
