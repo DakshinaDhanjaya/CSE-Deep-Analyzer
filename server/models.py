@@ -19,6 +19,7 @@ UnitMultiplier = Literal[1, 1000, 1000000]
 BenchmarkBasis = Literal['sector', 'market', 'absolute']
 CalibrationBasis = Literal['fixed', 'percentile']
 BacktestStrategy = Literal['sma_crossover', 'rsi', 'macd', 'momentum_threshold']
+BacktestExecutionMode = Literal['next_open', 'next_close']
 IngestionJobStatus = Literal['pending', 'running', 'done', 'failed']
 
 
@@ -411,11 +412,17 @@ class BacktestParams(StrictBase):
     strategy: BacktestStrategy
     short_window: Optional[int] = Field(default=None, ge=2, le=100)
     long_window: Optional[int] = Field(default=None, ge=5, le=300)
-    rsi_low: Optional[float] = Field(default=None, ge=5, le=60)
-    rsi_high: Optional[float] = Field(default=None, ge=40, le=95)
+    rsi_low: Optional[float] = Field(default=None, ge=1, le=99)
+    rsi_high: Optional[float] = Field(default=None, ge=1, le=99)
+    macd_fast: Optional[int] = Field(default=None, ge=2, le=100)
+    macd_slow: Optional[int] = Field(default=None, ge=3, le=200)
+    macd_signal: Optional[int] = Field(default=None, ge=1, le=100)
     momentum_threshold: Optional[float] = Field(default=None, ge=10, le=95)
-    transaction_cost_pct: Optional[float] = Field(default=None, ge=0, le=0.1)
+    transaction_cost_pct: Optional[float] = Field(default=None, ge=0, lt=0.25)
     initial_capital: Optional[float] = Field(default=None, gt=0)
+    start_date: Optional[str] = Field(default=None, max_length=10)
+    end_date: Optional[str] = Field(default=None, max_length=10)
+    execution_mode: BacktestExecutionMode = 'next_open'
 
 
 class BacktestPoint(StrictBase):
@@ -423,6 +430,22 @@ class BacktestPoint(StrictBase):
     strategy_equity: float
     buy_hold_equity: float
     aspi_equity: Optional[float] = None
+    signal_event: Optional[Literal['entry', 'exit']] = None
+
+
+class BacktestTradeRecord(StrictBase):
+    trade_no: int
+    entry_date: str
+    entry_price: float
+    exit_date: Optional[str] = None
+    exit_price: Optional[float] = None
+    shares: float
+    gross_return_pct: Optional[float] = None
+    net_return_pct: Optional[float] = None
+    fees_lkr: float
+    pnl_lkr: Optional[float] = None
+    holding_days: int
+    status: Literal['closed', 'open']
 
 
 class BacktestResult(StrictBase):
@@ -430,14 +453,42 @@ class BacktestResult(StrictBase):
     strategy: BacktestStrategy
     start_date: str
     end_date: str
+    aligned_start_date: str = ''
+    aligned_end_date: str = ''
+    trading_days: int = 0
+    aspi_forward_filled_days: int = 0
+    initial_capital: float = 100000.0
+    final_strategy_equity: float = 100000.0
+    final_buy_hold_equity: float = 100000.0
+    final_aspi_equity: Optional[float] = None
+    transaction_cost_pct: float = 0.0112
+    round_trip_cost_pct: float = 2.22
+    execution_mode_requested: BacktestExecutionMode = 'next_open'
+    execution_mode_used: str = 'next_open'
+    open_fallback_count: int = 0
     total_return: float
     cagr: float
     max_drawdown: float
     sharpe: float
-    win_rate: float
+    win_rate: Optional[float] = None
     num_trades: int
+    closed_trades: int = 0
+    winning_trades: int = 0
+    open_position: bool = False
+    total_fees_lkr: float = 0.0
     buy_hold_return: float
+    buy_hold_total_return_pct: float = 0.0
+    buy_hold_cagr_pct: float = 0.0
+    buy_hold_max_drawdown_pct: float = 0.0
+    buy_hold_sharpe_ratio: float = 0.0
     aspi_return: Optional[float] = None
+    aspi_total_return_pct: Optional[float] = None
+    aspi_cagr_pct: Optional[float] = None
+    aspi_max_drawdown_pct: Optional[float] = None
+    aspi_sharpe_ratio: Optional[float] = None
+    alpha_pct: Optional[float] = None
+    cagr_alpha_pct: Optional[float] = None
+    trade_log: List[BacktestTradeRecord] = Field(default_factory=list)
     equity_curve: List[BacktestPoint]
     note: str
 

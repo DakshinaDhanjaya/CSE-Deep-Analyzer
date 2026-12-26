@@ -83910,557 +83910,557 @@
         "strategy": "sma_crossover",
         "start_date": "2025-07-01",
         "end_date": "2025-09-28",
-        "total_return": 29.81,
-        "cagr": 191.71,
-        "max_drawdown": 0.49,
-        "sharpe": 15.11,
-        "win_rate": 100,
+        "total_return": 29.0,
+        "cagr": 184.34,
+        "max_drawdown": 1.11,
+        "sharpe": 12.43,
+        "win_rate": null,
         "num_trades": 1,
         "buy_hold_return": 23.4,
         "aspi_return": 8.9,
         "equity_curve": [
           {
             "date": "2025-07-01",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 100000,
-            "aspi_equity": 100000
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 100000.0,
+            "aspi_equity": 100000.0
           },
           {
             "date": "2025-07-02",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 99600,
-            "aspi_equity": 100100
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 99600.0,
+            "aspi_equity": 100100.0
           },
           {
             "date": "2025-07-03",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 99200,
-            "aspi_equity": 100200
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 99200.0,
+            "aspi_equity": 100200.0
           },
           {
             "date": "2025-07-04",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 98800,
-            "aspi_equity": 100300
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 98800.0,
+            "aspi_equity": 100300.0
           },
           {
             "date": "2025-07-05",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 98400,
-            "aspi_equity": 100400
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 98400.0,
+            "aspi_equity": 100400.0
           },
           {
             "date": "2025-07-06",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 98000,
-            "aspi_equity": 100500
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 98000.0,
+            "aspi_equity": 100500.0
           },
           {
             "date": "2025-07-07",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 97600,
-            "aspi_equity": 100600
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 97600.0,
+            "aspi_equity": 100600.0
           },
           {
             "date": "2025-07-08",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 97200,
-            "aspi_equity": 100700
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 97200.0,
+            "aspi_equity": 100700.0
           },
           {
             "date": "2025-07-09",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 96800,
-            "aspi_equity": 100800
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 96800.0,
+            "aspi_equity": 100800.0
           },
           {
             "date": "2025-07-10",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 96400,
-            "aspi_equity": 100900
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 96400.0,
+            "aspi_equity": 100900.0
           },
           {
             "date": "2025-07-11",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 96000,
-            "aspi_equity": 101000
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 96000.0,
+            "aspi_equity": 101000.0
           },
           {
             "date": "2025-07-12",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 95600,
-            "aspi_equity": 101100
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 95600.0,
+            "aspi_equity": 101100.0
           },
           {
             "date": "2025-07-13",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 95200,
-            "aspi_equity": 101200
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 95200.0,
+            "aspi_equity": 101200.0
           },
           {
             "date": "2025-07-14",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 94800,
-            "aspi_equity": 101300
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 94800.0,
+            "aspi_equity": 101300.0
           },
           {
             "date": "2025-07-15",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 94400,
-            "aspi_equity": 101400
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 94400.0,
+            "aspi_equity": 101400.0
           },
           {
             "date": "2025-07-16",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 94000,
-            "aspi_equity": 101500
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 94000.0,
+            "aspi_equity": 101500.0
           },
           {
             "date": "2025-07-17",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 93600,
-            "aspi_equity": 101600
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 93600.0,
+            "aspi_equity": 101600.0
           },
           {
             "date": "2025-07-18",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 93200,
-            "aspi_equity": 101700
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 93200.0,
+            "aspi_equity": 101700.0
           },
           {
             "date": "2025-07-19",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 92800,
-            "aspi_equity": 101800
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 92800.0,
+            "aspi_equity": 101800.0
           },
           {
             "date": "2025-07-20",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 92400,
-            "aspi_equity": 101900
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 92400.0,
+            "aspi_equity": 101900.0
           },
           {
             "date": "2025-07-21",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 92000,
-            "aspi_equity": 102000
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 92000.0,
+            "aspi_equity": 102000.0
           },
           {
             "date": "2025-07-22",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 91600,
-            "aspi_equity": 102100
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 91600.0,
+            "aspi_equity": 102100.0
           },
           {
             "date": "2025-07-23",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 91200,
-            "aspi_equity": 102200
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 91200.0,
+            "aspi_equity": 102200.0
           },
           {
             "date": "2025-07-24",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 90800,
-            "aspi_equity": 102300
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 90800.0,
+            "aspi_equity": 102300.0
           },
           {
             "date": "2025-07-25",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 90400,
-            "aspi_equity": 102400
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 90400.0,
+            "aspi_equity": 102400.0
           },
           {
             "date": "2025-07-26",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 90000,
-            "aspi_equity": 102500
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 90000.0,
+            "aspi_equity": 102500.0
           },
           {
             "date": "2025-07-27",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 89600,
-            "aspi_equity": 102600
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 89600.0,
+            "aspi_equity": 102600.0
           },
           {
             "date": "2025-07-28",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 89200,
-            "aspi_equity": 102700
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 89200.0,
+            "aspi_equity": 102700.0
           },
           {
             "date": "2025-07-29",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 88800,
-            "aspi_equity": 102800
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 88800.0,
+            "aspi_equity": 102800.0
           },
           {
             "date": "2025-07-30",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 88400,
-            "aspi_equity": 102900
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 88400.0,
+            "aspi_equity": 102900.0
           },
           {
             "date": "2025-07-31",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 88000,
-            "aspi_equity": 103000
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 88000.0,
+            "aspi_equity": 103000.0
           },
           {
             "date": "2025-08-01",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 88600,
-            "aspi_equity": 103100
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 88600.0,
+            "aspi_equity": 103100.0
           },
           {
             "date": "2025-08-02",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 89200,
-            "aspi_equity": 103200
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 89200.0,
+            "aspi_equity": 103200.0
           },
           {
             "date": "2025-08-03",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 89800,
-            "aspi_equity": 103300
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 89800.0,
+            "aspi_equity": 103300.0
           },
           {
             "date": "2025-08-04",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 90400,
-            "aspi_equity": 103400
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 90400.0,
+            "aspi_equity": 103400.0
           },
           {
             "date": "2025-08-05",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 91000,
-            "aspi_equity": 103500
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 91000.0,
+            "aspi_equity": 103500.0
           },
           {
             "date": "2025-08-06",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 91600,
-            "aspi_equity": 103600
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 91600.0,
+            "aspi_equity": 103600.0
           },
           {
             "date": "2025-08-07",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 92200,
-            "aspi_equity": 103700
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 92200.0,
+            "aspi_equity": 103700.0
           },
           {
             "date": "2025-08-08",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 92800,
-            "aspi_equity": 103800
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 92800.0,
+            "aspi_equity": 103800.0
           },
           {
             "date": "2025-08-09",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 93400,
-            "aspi_equity": 103900
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 93400.0,
+            "aspi_equity": 103900.0
           },
           {
             "date": "2025-08-10",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 94000,
-            "aspi_equity": 104000
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 94000.0,
+            "aspi_equity": 104000.0
           },
           {
             "date": "2025-08-11",
-            "strategy_equity": 99511.15,
-            "buy_hold_equity": 94600,
-            "aspi_equity": 104100
+            "strategy_equity": 98892.41,
+            "buy_hold_equity": 94600.0,
+            "aspi_equity": 104100.0
           },
           {
             "date": "2025-08-12",
-            "strategy_equity": 100142.3,
-            "buy_hold_equity": 95200,
-            "aspi_equity": 104200
+            "strategy_equity": 99519.63,
+            "buy_hold_equity": 95200.0,
+            "aspi_equity": 104200.0
           },
           {
             "date": "2025-08-13",
-            "strategy_equity": 100773.45,
-            "buy_hold_equity": 95800,
-            "aspi_equity": 104300
+            "strategy_equity": 100146.85,
+            "buy_hold_equity": 95800.0,
+            "aspi_equity": 104300.0
           },
           {
             "date": "2025-08-14",
-            "strategy_equity": 101404.6,
-            "buy_hold_equity": 96400,
-            "aspi_equity": 104400
+            "strategy_equity": 100774.08,
+            "buy_hold_equity": 96400.0,
+            "aspi_equity": 104400.0
           },
           {
             "date": "2025-08-15",
-            "strategy_equity": 102035.74,
-            "buy_hold_equity": 97000,
-            "aspi_equity": 104500
+            "strategy_equity": 101401.3,
+            "buy_hold_equity": 97000.0,
+            "aspi_equity": 104500.0
           },
           {
             "date": "2025-08-16",
-            "strategy_equity": 102666.89,
-            "buy_hold_equity": 97600,
-            "aspi_equity": 104600
+            "strategy_equity": 102028.53,
+            "buy_hold_equity": 97600.0,
+            "aspi_equity": 104600.0
           },
           {
             "date": "2025-08-17",
-            "strategy_equity": 103298.04,
-            "buy_hold_equity": 98200,
-            "aspi_equity": 104700
+            "strategy_equity": 102655.75,
+            "buy_hold_equity": 98200.0,
+            "aspi_equity": 104700.0
           },
           {
             "date": "2025-08-18",
-            "strategy_equity": 103929.19,
-            "buy_hold_equity": 98800,
-            "aspi_equity": 104800
+            "strategy_equity": 103282.98,
+            "buy_hold_equity": 98800.0,
+            "aspi_equity": 104800.0
           },
           {
             "date": "2025-08-19",
-            "strategy_equity": 104560.34,
-            "buy_hold_equity": 99400,
-            "aspi_equity": 104900
+            "strategy_equity": 103910.2,
+            "buy_hold_equity": 99400.0,
+            "aspi_equity": 104900.0
           },
           {
             "date": "2025-08-20",
-            "strategy_equity": 105191.49,
-            "buy_hold_equity": 100000,
-            "aspi_equity": 105000
+            "strategy_equity": 104537.43,
+            "buy_hold_equity": 100000.0,
+            "aspi_equity": 105000.0
           },
           {
             "date": "2025-08-21",
-            "strategy_equity": 105822.64,
-            "buy_hold_equity": 100600,
-            "aspi_equity": 105100
+            "strategy_equity": 105164.65,
+            "buy_hold_equity": 100600.0,
+            "aspi_equity": 105100.0
           },
           {
             "date": "2025-08-22",
-            "strategy_equity": 106453.79,
-            "buy_hold_equity": 101200,
-            "aspi_equity": 105200
+            "strategy_equity": 105791.88,
+            "buy_hold_equity": 101200.0,
+            "aspi_equity": 105200.0
           },
           {
             "date": "2025-08-23",
-            "strategy_equity": 107084.94,
-            "buy_hold_equity": 101800,
-            "aspi_equity": 105300
+            "strategy_equity": 106419.1,
+            "buy_hold_equity": 101800.0,
+            "aspi_equity": 105300.0
           },
           {
             "date": "2025-08-24",
-            "strategy_equity": 107716.09,
-            "buy_hold_equity": 102400,
-            "aspi_equity": 105400
+            "strategy_equity": 107046.32,
+            "buy_hold_equity": 102400.0,
+            "aspi_equity": 105400.0
           },
           {
             "date": "2025-08-25",
-            "strategy_equity": 108347.23,
-            "buy_hold_equity": 103000,
-            "aspi_equity": 105500
+            "strategy_equity": 107673.55,
+            "buy_hold_equity": 103000.0,
+            "aspi_equity": 105500.0
           },
           {
             "date": "2025-08-26",
-            "strategy_equity": 108978.38,
-            "buy_hold_equity": 103600,
-            "aspi_equity": 105600
+            "strategy_equity": 108300.77,
+            "buy_hold_equity": 103600.0,
+            "aspi_equity": 105600.0
           },
           {
             "date": "2025-08-27",
-            "strategy_equity": 109609.53,
-            "buy_hold_equity": 104200,
-            "aspi_equity": 105700
+            "strategy_equity": 108928.0,
+            "buy_hold_equity": 104200.0,
+            "aspi_equity": 105700.0
           },
           {
             "date": "2025-08-28",
-            "strategy_equity": 110240.68,
-            "buy_hold_equity": 104800,
-            "aspi_equity": 105800
+            "strategy_equity": 109555.22,
+            "buy_hold_equity": 104800.0,
+            "aspi_equity": 105800.0
           },
           {
             "date": "2025-08-29",
-            "strategy_equity": 110871.83,
-            "buy_hold_equity": 105400,
-            "aspi_equity": 105900
+            "strategy_equity": 110182.45,
+            "buy_hold_equity": 105400.0,
+            "aspi_equity": 105900.0
           },
           {
             "date": "2025-08-30",
-            "strategy_equity": 111502.98,
-            "buy_hold_equity": 106000,
-            "aspi_equity": 106000
+            "strategy_equity": 110809.67,
+            "buy_hold_equity": 106000.0,
+            "aspi_equity": 106000.0
           },
           {
             "date": "2025-08-31",
-            "strategy_equity": 112134.13,
-            "buy_hold_equity": 106600,
-            "aspi_equity": 106100
+            "strategy_equity": 111436.9,
+            "buy_hold_equity": 106600.0,
+            "aspi_equity": 106100.0
           },
           {
             "date": "2025-09-01",
-            "strategy_equity": 112765.28,
-            "buy_hold_equity": 107200,
-            "aspi_equity": 106200
+            "strategy_equity": 112064.12,
+            "buy_hold_equity": 107200.0,
+            "aspi_equity": 106200.0
           },
           {
             "date": "2025-09-02",
-            "strategy_equity": 113396.43,
-            "buy_hold_equity": 107800,
-            "aspi_equity": 106300
+            "strategy_equity": 112691.35,
+            "buy_hold_equity": 107800.0,
+            "aspi_equity": 106300.0
           },
           {
             "date": "2025-09-03",
-            "strategy_equity": 114027.57,
-            "buy_hold_equity": 108400,
-            "aspi_equity": 106400
+            "strategy_equity": 113318.57,
+            "buy_hold_equity": 108400.0,
+            "aspi_equity": 106400.0
           },
           {
             "date": "2025-09-04",
-            "strategy_equity": 114658.72,
-            "buy_hold_equity": 109000,
-            "aspi_equity": 106500
+            "strategy_equity": 113945.79,
+            "buy_hold_equity": 109000.0,
+            "aspi_equity": 106500.0
           },
           {
             "date": "2025-09-05",
-            "strategy_equity": 115289.87,
-            "buy_hold_equity": 109600,
-            "aspi_equity": 106600
+            "strategy_equity": 114573.02,
+            "buy_hold_equity": 109600.0,
+            "aspi_equity": 106600.0
           },
           {
             "date": "2025-09-06",
-            "strategy_equity": 115921.02,
-            "buy_hold_equity": 110200,
-            "aspi_equity": 106700
+            "strategy_equity": 115200.24,
+            "buy_hold_equity": 110200.0,
+            "aspi_equity": 106700.0
           },
           {
             "date": "2025-09-07",
-            "strategy_equity": 116552.17,
-            "buy_hold_equity": 110800,
-            "aspi_equity": 106800
+            "strategy_equity": 115827.47,
+            "buy_hold_equity": 110800.0,
+            "aspi_equity": 106800.0
           },
           {
             "date": "2025-09-08",
-            "strategy_equity": 117183.32,
-            "buy_hold_equity": 111400,
-            "aspi_equity": 106900
+            "strategy_equity": 116454.69,
+            "buy_hold_equity": 111400.0,
+            "aspi_equity": 106900.0
           },
           {
             "date": "2025-09-09",
-            "strategy_equity": 117814.47,
-            "buy_hold_equity": 112000,
-            "aspi_equity": 107000
+            "strategy_equity": 117081.92,
+            "buy_hold_equity": 112000.0,
+            "aspi_equity": 107000.0
           },
           {
             "date": "2025-09-10",
-            "strategy_equity": 118445.62,
-            "buy_hold_equity": 112600,
-            "aspi_equity": 107100
+            "strategy_equity": 117709.14,
+            "buy_hold_equity": 112600.0,
+            "aspi_equity": 107100.0
           },
           {
             "date": "2025-09-11",
-            "strategy_equity": 119076.77,
-            "buy_hold_equity": 113200,
-            "aspi_equity": 107200
+            "strategy_equity": 118336.37,
+            "buy_hold_equity": 113200.0,
+            "aspi_equity": 107200.0
           },
           {
             "date": "2025-09-12",
-            "strategy_equity": 119707.91,
-            "buy_hold_equity": 113800,
-            "aspi_equity": 107300
+            "strategy_equity": 118963.59,
+            "buy_hold_equity": 113800.0,
+            "aspi_equity": 107300.0
           },
           {
             "date": "2025-09-13",
-            "strategy_equity": 120339.06,
-            "buy_hold_equity": 114400,
-            "aspi_equity": 107400
+            "strategy_equity": 119590.82,
+            "buy_hold_equity": 114400.0,
+            "aspi_equity": 107400.0
           },
           {
             "date": "2025-09-14",
-            "strategy_equity": 120970.21,
-            "buy_hold_equity": 115000,
-            "aspi_equity": 107500
+            "strategy_equity": 120218.04,
+            "buy_hold_equity": 115000.0,
+            "aspi_equity": 107500.0
           },
           {
             "date": "2025-09-15",
-            "strategy_equity": 121601.36,
-            "buy_hold_equity": 115600,
-            "aspi_equity": 107600
+            "strategy_equity": 120845.26,
+            "buy_hold_equity": 115600.0,
+            "aspi_equity": 107600.0
           },
           {
             "date": "2025-09-16",
-            "strategy_equity": 122232.51,
-            "buy_hold_equity": 116200,
-            "aspi_equity": 107700
+            "strategy_equity": 121472.49,
+            "buy_hold_equity": 116200.0,
+            "aspi_equity": 107700.0
           },
           {
             "date": "2025-09-17",
-            "strategy_equity": 122863.66,
-            "buy_hold_equity": 116800,
-            "aspi_equity": 107800
+            "strategy_equity": 122099.71,
+            "buy_hold_equity": 116800.0,
+            "aspi_equity": 107800.0
           },
           {
             "date": "2025-09-18",
-            "strategy_equity": 123494.81,
-            "buy_hold_equity": 117400,
-            "aspi_equity": 107900
+            "strategy_equity": 122726.94,
+            "buy_hold_equity": 117400.0,
+            "aspi_equity": 107900.0
           },
           {
             "date": "2025-09-19",
-            "strategy_equity": 124125.96,
-            "buy_hold_equity": 118000,
-            "aspi_equity": 108000
+            "strategy_equity": 123354.16,
+            "buy_hold_equity": 118000.0,
+            "aspi_equity": 108000.0
           },
           {
             "date": "2025-09-20",
-            "strategy_equity": 124757.11,
-            "buy_hold_equity": 118600,
-            "aspi_equity": 108100
+            "strategy_equity": 123981.39,
+            "buy_hold_equity": 118600.0,
+            "aspi_equity": 108100.0
           },
           {
             "date": "2025-09-21",
-            "strategy_equity": 125388.26,
-            "buy_hold_equity": 119200,
-            "aspi_equity": 108200
+            "strategy_equity": 124608.61,
+            "buy_hold_equity": 119200.0,
+            "aspi_equity": 108200.0
           },
           {
             "date": "2025-09-22",
-            "strategy_equity": 126019.4,
-            "buy_hold_equity": 119800,
-            "aspi_equity": 108300
+            "strategy_equity": 125235.84,
+            "buy_hold_equity": 119800.0,
+            "aspi_equity": 108300.0
           },
           {
             "date": "2025-09-23",
-            "strategy_equity": 126650.55,
-            "buy_hold_equity": 120400,
-            "aspi_equity": 108400
+            "strategy_equity": 125863.06,
+            "buy_hold_equity": 120400.0,
+            "aspi_equity": 108400.0
           },
           {
             "date": "2025-09-24",
-            "strategy_equity": 127281.7,
-            "buy_hold_equity": 121000,
-            "aspi_equity": 108500
+            "strategy_equity": 126490.29,
+            "buy_hold_equity": 121000.0,
+            "aspi_equity": 108500.0
           },
           {
             "date": "2025-09-25",
-            "strategy_equity": 127912.85,
-            "buy_hold_equity": 121600,
-            "aspi_equity": 108600
+            "strategy_equity": 127117.51,
+            "buy_hold_equity": 121600.0,
+            "aspi_equity": 108600.0
           },
           {
             "date": "2025-09-26",
-            "strategy_equity": 128544,
-            "buy_hold_equity": 122200,
-            "aspi_equity": 108700
+            "strategy_equity": 127744.73,
+            "buy_hold_equity": 122200.0,
+            "aspi_equity": 108700.0
           },
           {
             "date": "2025-09-27",
-            "strategy_equity": 129175.15,
-            "buy_hold_equity": 122800,
-            "aspi_equity": 108800
+            "strategy_equity": 128371.96,
+            "buy_hold_equity": 122800.0,
+            "aspi_equity": 108800.0
           },
           {
             "date": "2025-09-28",
-            "strategy_equity": 129806.3,
-            "buy_hold_equity": 123400,
-            "aspi_equity": 108900
+            "strategy_equity": 128999.18,
+            "buy_hold_equity": 123400.0,
+            "aspi_equity": 108900.0
           }
         ],
-        "note": "Technical/momentum rules only. Historical fundamentals are not backtested due to absence of point-in-time filing timestamps."
+        "note": "Technical/momentum rules only. Signals evaluate strictly prior closes (t-1) and execute on bar t (next_open) with fee-inclusive daily returns. Historical fundamentals are excluded due to absence of point-in-time filing timestamps."
       }
     },
     {
@@ -86282,557 +86282,557 @@
         "strategy": "rsi",
         "start_date": "2025-07-01",
         "end_date": "2025-09-28",
-        "total_return": 2.93,
-        "cagr": 12.58,
-        "max_drawdown": 1.12,
-        "sharpe": 1.56,
-        "win_rate": 100,
+        "total_return": 2.91,
+        "cagr": 12.49,
+        "max_drawdown": 1.11,
+        "sharpe": -0.52,
+        "win_rate": 100.0,
         "num_trades": 2,
         "buy_hold_return": 23.4,
         "aspi_return": 8.9,
         "equity_curve": [
           {
             "date": "2025-07-01",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 100000,
-            "aspi_equity": 100000
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 100000.0,
+            "aspi_equity": 100000.0
           },
           {
             "date": "2025-07-02",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 99600,
-            "aspi_equity": 100100
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 99600.0,
+            "aspi_equity": 100100.0
           },
           {
             "date": "2025-07-03",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 99200,
-            "aspi_equity": 100200
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 99200.0,
+            "aspi_equity": 100200.0
           },
           {
             "date": "2025-07-04",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 98800,
-            "aspi_equity": 100300
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 98800.0,
+            "aspi_equity": 100300.0
           },
           {
             "date": "2025-07-05",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 98400,
-            "aspi_equity": 100400
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 98400.0,
+            "aspi_equity": 100400.0
           },
           {
             "date": "2025-07-06",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 98000,
-            "aspi_equity": 100500
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 98000.0,
+            "aspi_equity": 100500.0
           },
           {
             "date": "2025-07-07",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 97600,
-            "aspi_equity": 100600
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 97600.0,
+            "aspi_equity": 100600.0
           },
           {
             "date": "2025-07-08",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 97200,
-            "aspi_equity": 100700
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 97200.0,
+            "aspi_equity": 100700.0
           },
           {
             "date": "2025-07-09",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 96800,
-            "aspi_equity": 100800
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 96800.0,
+            "aspi_equity": 100800.0
           },
           {
             "date": "2025-07-10",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 96400,
-            "aspi_equity": 100900
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 96400.0,
+            "aspi_equity": 100900.0
           },
           {
             "date": "2025-07-11",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 96000,
-            "aspi_equity": 101000
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 96000.0,
+            "aspi_equity": 101000.0
           },
           {
             "date": "2025-07-12",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 95600,
-            "aspi_equity": 101100
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 95600.0,
+            "aspi_equity": 101100.0
           },
           {
             "date": "2025-07-13",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 95200,
-            "aspi_equity": 101200
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 95200.0,
+            "aspi_equity": 101200.0
           },
           {
             "date": "2025-07-14",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 94800,
-            "aspi_equity": 101300
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 94800.0,
+            "aspi_equity": 101300.0
           },
           {
             "date": "2025-07-15",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 94400,
-            "aspi_equity": 101400
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 94400.0,
+            "aspi_equity": 101400.0
           },
           {
             "date": "2025-07-16",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 94000,
-            "aspi_equity": 101500
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 94000.0,
+            "aspi_equity": 101500.0
           },
           {
             "date": "2025-07-17",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 93600,
-            "aspi_equity": 101600
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 93600.0,
+            "aspi_equity": 101600.0
           },
           {
             "date": "2025-07-18",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 93200,
-            "aspi_equity": 101700
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 93200.0,
+            "aspi_equity": 101700.0
           },
           {
             "date": "2025-07-19",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 92800,
-            "aspi_equity": 101800
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 92800.0,
+            "aspi_equity": 101800.0
           },
           {
             "date": "2025-07-20",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 92400,
-            "aspi_equity": 101900
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 92400.0,
+            "aspi_equity": 101900.0
           },
           {
             "date": "2025-07-21",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 92000,
-            "aspi_equity": 102000
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 92000.0,
+            "aspi_equity": 102000.0
           },
           {
             "date": "2025-07-22",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 91600,
-            "aspi_equity": 102100
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 91600.0,
+            "aspi_equity": 102100.0
           },
           {
             "date": "2025-07-23",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 91200,
-            "aspi_equity": 102200
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 91200.0,
+            "aspi_equity": 102200.0
           },
           {
             "date": "2025-07-24",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 90800,
-            "aspi_equity": 102300
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 90800.0,
+            "aspi_equity": 102300.0
           },
           {
             "date": "2025-07-25",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 90400,
-            "aspi_equity": 102400
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 90400.0,
+            "aspi_equity": 102400.0
           },
           {
             "date": "2025-07-26",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 90000,
-            "aspi_equity": 102500
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 90000.0,
+            "aspi_equity": 102500.0
           },
           {
             "date": "2025-07-27",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 89600,
-            "aspi_equity": 102600
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 89600.0,
+            "aspi_equity": 102600.0
           },
           {
             "date": "2025-07-28",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 89200,
-            "aspi_equity": 102700
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 89200.0,
+            "aspi_equity": 102700.0
           },
           {
             "date": "2025-07-29",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 88800,
-            "aspi_equity": 102800
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 88800.0,
+            "aspi_equity": 102800.0
           },
           {
             "date": "2025-07-30",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 88400,
-            "aspi_equity": 102900
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 88400.0,
+            "aspi_equity": 102900.0
           },
           {
             "date": "2025-07-31",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 88000,
-            "aspi_equity": 103000
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 88000.0,
+            "aspi_equity": 103000.0
           },
           {
             "date": "2025-08-01",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 88600,
-            "aspi_equity": 103100
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 88600.0,
+            "aspi_equity": 103100.0
           },
           {
             "date": "2025-08-02",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 89200,
-            "aspi_equity": 103200
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 89200.0,
+            "aspi_equity": 103200.0
           },
           {
             "date": "2025-08-03",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 89800,
-            "aspi_equity": 103300
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 89800.0,
+            "aspi_equity": 103300.0
           },
           {
             "date": "2025-08-04",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 90400,
-            "aspi_equity": 103400
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 90400.0,
+            "aspi_equity": 103400.0
           },
           {
             "date": "2025-08-05",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 91000,
-            "aspi_equity": 103500
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 91000.0,
+            "aspi_equity": 103500.0
           },
           {
             "date": "2025-08-06",
-            "strategy_equity": 99531.96,
-            "buy_hold_equity": 91600,
-            "aspi_equity": 103600
+            "strategy_equity": 98892.41,
+            "buy_hold_equity": 91600.0,
+            "aspi_equity": 103600.0
           },
           {
             "date": "2025-08-07",
-            "strategy_equity": 100183.91,
-            "buy_hold_equity": 92200,
-            "aspi_equity": 103700
+            "strategy_equity": 99540.17,
+            "buy_hold_equity": 92200.0,
+            "aspi_equity": 103700.0
           },
           {
             "date": "2025-08-08",
-            "strategy_equity": 100835.87,
-            "buy_hold_equity": 92800,
-            "aspi_equity": 103800
+            "strategy_equity": 100187.94,
+            "buy_hold_equity": 92800.0,
+            "aspi_equity": 103800.0
           },
           {
             "date": "2025-08-09",
-            "strategy_equity": 101487.82,
-            "buy_hold_equity": 93400,
-            "aspi_equity": 103900
+            "strategy_equity": 100835.71,
+            "buy_hold_equity": 93400.0,
+            "aspi_equity": 103900.0
           },
           {
             "date": "2025-08-10",
-            "strategy_equity": 102139.78,
-            "buy_hold_equity": 94000,
-            "aspi_equity": 104000
+            "strategy_equity": 101483.47,
+            "buy_hold_equity": 94000.0,
+            "aspi_equity": 104000.0
           },
           {
             "date": "2025-08-11",
-            "strategy_equity": 102791.74,
-            "buy_hold_equity": 94600,
-            "aspi_equity": 104100
+            "strategy_equity": 102131.24,
+            "buy_hold_equity": 94600.0,
+            "aspi_equity": 104100.0
           },
           {
             "date": "2025-08-12",
-            "strategy_equity": 103443.69,
-            "buy_hold_equity": 95200,
-            "aspi_equity": 104200
+            "strategy_equity": 102779.01,
+            "buy_hold_equity": 95200.0,
+            "aspi_equity": 104200.0
           },
           {
             "date": "2025-08-13",
-            "strategy_equity": 104095.65,
-            "buy_hold_equity": 95800,
-            "aspi_equity": 104300
+            "strategy_equity": 103426.77,
+            "buy_hold_equity": 95800.0,
+            "aspi_equity": 104300.0
           },
           {
             "date": "2025-08-14",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 96400,
-            "aspi_equity": 104400
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 96400.0,
+            "aspi_equity": 104400.0
           },
           {
             "date": "2025-08-15",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 97000,
-            "aspi_equity": 104500
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 97000.0,
+            "aspi_equity": 104500.0
           },
           {
             "date": "2025-08-16",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 97600,
-            "aspi_equity": 104600
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 97600.0,
+            "aspi_equity": 104600.0
           },
           {
             "date": "2025-08-17",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 98200,
-            "aspi_equity": 104700
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 98200.0,
+            "aspi_equity": 104700.0
           },
           {
             "date": "2025-08-18",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 98800,
-            "aspi_equity": 104800
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 98800.0,
+            "aspi_equity": 104800.0
           },
           {
             "date": "2025-08-19",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 99400,
-            "aspi_equity": 104900
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 99400.0,
+            "aspi_equity": 104900.0
           },
           {
             "date": "2025-08-20",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 100000,
-            "aspi_equity": 105000
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 100000.0,
+            "aspi_equity": 105000.0
           },
           {
             "date": "2025-08-21",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 100600,
-            "aspi_equity": 105100
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 100600.0,
+            "aspi_equity": 105100.0
           },
           {
             "date": "2025-08-22",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 101200,
-            "aspi_equity": 105200
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 101200.0,
+            "aspi_equity": 105200.0
           },
           {
             "date": "2025-08-23",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 101800,
-            "aspi_equity": 105300
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 101800.0,
+            "aspi_equity": 105300.0
           },
           {
             "date": "2025-08-24",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 102400,
-            "aspi_equity": 105400
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 102400.0,
+            "aspi_equity": 105400.0
           },
           {
             "date": "2025-08-25",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 103000,
-            "aspi_equity": 105500
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 103000.0,
+            "aspi_equity": 105500.0
           },
           {
             "date": "2025-08-26",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 103600,
-            "aspi_equity": 105600
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 103600.0,
+            "aspi_equity": 105600.0
           },
           {
             "date": "2025-08-27",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 104200,
-            "aspi_equity": 105700
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 104200.0,
+            "aspi_equity": 105700.0
           },
           {
             "date": "2025-08-28",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 104800,
-            "aspi_equity": 105800
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 104800.0,
+            "aspi_equity": 105800.0
           },
           {
             "date": "2025-08-29",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 105400,
-            "aspi_equity": 105900
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 105400.0,
+            "aspi_equity": 105900.0
           },
           {
             "date": "2025-08-30",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 106000,
-            "aspi_equity": 106000
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 106000.0,
+            "aspi_equity": 106000.0
           },
           {
             "date": "2025-08-31",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 106600,
-            "aspi_equity": 106100
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 106600.0,
+            "aspi_equity": 106100.0
           },
           {
             "date": "2025-09-01",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 107200,
-            "aspi_equity": 106200
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 107200.0,
+            "aspi_equity": 106200.0
           },
           {
             "date": "2025-09-02",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 107800,
-            "aspi_equity": 106300
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 107800.0,
+            "aspi_equity": 106300.0
           },
           {
             "date": "2025-09-03",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 108400,
-            "aspi_equity": 106400
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 108400.0,
+            "aspi_equity": 106400.0
           },
           {
             "date": "2025-09-04",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 109000,
-            "aspi_equity": 106500
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 109000.0,
+            "aspi_equity": 106500.0
           },
           {
             "date": "2025-09-05",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 109600,
-            "aspi_equity": 106600
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 109600.0,
+            "aspi_equity": 106600.0
           },
           {
             "date": "2025-09-06",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 110200,
-            "aspi_equity": 106700
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 110200.0,
+            "aspi_equity": 106700.0
           },
           {
             "date": "2025-09-07",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 110800,
-            "aspi_equity": 106800
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 110800.0,
+            "aspi_equity": 106800.0
           },
           {
             "date": "2025-09-08",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 111400,
-            "aspi_equity": 106900
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 111400.0,
+            "aspi_equity": 106900.0
           },
           {
             "date": "2025-09-09",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 112000,
-            "aspi_equity": 107000
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 112000.0,
+            "aspi_equity": 107000.0
           },
           {
             "date": "2025-09-10",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 112600,
-            "aspi_equity": 107100
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 112600.0,
+            "aspi_equity": 107100.0
           },
           {
             "date": "2025-09-11",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 113200,
-            "aspi_equity": 107200
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 113200.0,
+            "aspi_equity": 107200.0
           },
           {
             "date": "2025-09-12",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 113800,
-            "aspi_equity": 107300
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 113800.0,
+            "aspi_equity": 107300.0
           },
           {
             "date": "2025-09-13",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 114400,
-            "aspi_equity": 107400
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 114400.0,
+            "aspi_equity": 107400.0
           },
           {
             "date": "2025-09-14",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 115000,
-            "aspi_equity": 107500
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 115000.0,
+            "aspi_equity": 107500.0
           },
           {
             "date": "2025-09-15",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 115600,
-            "aspi_equity": 107600
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 115600.0,
+            "aspi_equity": 107600.0
           },
           {
             "date": "2025-09-16",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 116200,
-            "aspi_equity": 107700
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 116200.0,
+            "aspi_equity": 107700.0
           },
           {
             "date": "2025-09-17",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 116800,
-            "aspi_equity": 107800
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 116800.0,
+            "aspi_equity": 107800.0
           },
           {
             "date": "2025-09-18",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 117400,
-            "aspi_equity": 107900
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 117400.0,
+            "aspi_equity": 107900.0
           },
           {
             "date": "2025-09-19",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 118000,
-            "aspi_equity": 108000
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 118000.0,
+            "aspi_equity": 108000.0
           },
           {
             "date": "2025-09-20",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 118600,
-            "aspi_equity": 108100
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 118600.0,
+            "aspi_equity": 108100.0
           },
           {
             "date": "2025-09-21",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 119200,
-            "aspi_equity": 108200
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 119200.0,
+            "aspi_equity": 108200.0
           },
           {
             "date": "2025-09-22",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 119800,
-            "aspi_equity": 108300
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 119800.0,
+            "aspi_equity": 108300.0
           },
           {
             "date": "2025-09-23",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 120400,
-            "aspi_equity": 108400
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 120400.0,
+            "aspi_equity": 108400.0
           },
           {
             "date": "2025-09-24",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 121000,
-            "aspi_equity": 108500
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 121000.0,
+            "aspi_equity": 108500.0
           },
           {
             "date": "2025-09-25",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 121600,
-            "aspi_equity": 108600
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 121600.0,
+            "aspi_equity": 108600.0
           },
           {
             "date": "2025-09-26",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 122200,
-            "aspi_equity": 108700
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 122200.0,
+            "aspi_equity": 108700.0
           },
           {
             "date": "2025-09-27",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 122800,
-            "aspi_equity": 108800
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 122800.0,
+            "aspi_equity": 108800.0
           },
           {
             "date": "2025-09-28",
-            "strategy_equity": 102929.78,
-            "buy_hold_equity": 123400,
-            "aspi_equity": 108900
+            "strategy_equity": 102908.9,
+            "buy_hold_equity": 123400.0,
+            "aspi_equity": 108900.0
           }
         ],
-        "note": "Technical/momentum rules only. Historical fundamentals are not backtested due to absence of point-in-time filing timestamps."
+        "note": "Technical/momentum rules only. Signals evaluate strictly prior closes (t-1) and execute on bar t (next_open) with fee-inclusive daily returns. Historical fundamentals are excluded due to absence of point-in-time filing timestamps."
       }
     },
     {
@@ -88652,557 +88652,557 @@
         "strategy": "macd",
         "start_date": "2025-07-01",
         "end_date": "2025-09-28",
-        "total_return": 34.98,
-        "cagr": 242.42,
-        "max_drawdown": 0.46,
-        "sharpe": 17.62,
-        "win_rate": 100,
+        "total_return": 34.1,
+        "cagr": 233.42,
+        "max_drawdown": 1.11,
+        "sharpe": 14.53,
+        "win_rate": null,
         "num_trades": 1,
         "buy_hold_return": 23.4,
         "aspi_return": 8.9,
         "equity_curve": [
           {
             "date": "2025-07-01",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 100000,
-            "aspi_equity": 100000
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 100000.0,
+            "aspi_equity": 100000.0
           },
           {
             "date": "2025-07-02",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 99600,
-            "aspi_equity": 100100
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 99600.0,
+            "aspi_equity": 100100.0
           },
           {
             "date": "2025-07-03",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 99200,
-            "aspi_equity": 100200
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 99200.0,
+            "aspi_equity": 100200.0
           },
           {
             "date": "2025-07-04",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 98800,
-            "aspi_equity": 100300
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 98800.0,
+            "aspi_equity": 100300.0
           },
           {
             "date": "2025-07-05",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 98400,
-            "aspi_equity": 100400
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 98400.0,
+            "aspi_equity": 100400.0
           },
           {
             "date": "2025-07-06",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 98000,
-            "aspi_equity": 100500
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 98000.0,
+            "aspi_equity": 100500.0
           },
           {
             "date": "2025-07-07",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 97600,
-            "aspi_equity": 100600
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 97600.0,
+            "aspi_equity": 100600.0
           },
           {
             "date": "2025-07-08",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 97200,
-            "aspi_equity": 100700
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 97200.0,
+            "aspi_equity": 100700.0
           },
           {
             "date": "2025-07-09",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 96800,
-            "aspi_equity": 100800
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 96800.0,
+            "aspi_equity": 100800.0
           },
           {
             "date": "2025-07-10",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 96400,
-            "aspi_equity": 100900
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 96400.0,
+            "aspi_equity": 100900.0
           },
           {
             "date": "2025-07-11",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 96000,
-            "aspi_equity": 101000
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 96000.0,
+            "aspi_equity": 101000.0
           },
           {
             "date": "2025-07-12",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 95600,
-            "aspi_equity": 101100
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 95600.0,
+            "aspi_equity": 101100.0
           },
           {
             "date": "2025-07-13",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 95200,
-            "aspi_equity": 101200
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 95200.0,
+            "aspi_equity": 101200.0
           },
           {
             "date": "2025-07-14",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 94800,
-            "aspi_equity": 101300
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 94800.0,
+            "aspi_equity": 101300.0
           },
           {
             "date": "2025-07-15",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 94400,
-            "aspi_equity": 101400
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 94400.0,
+            "aspi_equity": 101400.0
           },
           {
             "date": "2025-07-16",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 94000,
-            "aspi_equity": 101500
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 94000.0,
+            "aspi_equity": 101500.0
           },
           {
             "date": "2025-07-17",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 93600,
-            "aspi_equity": 101600
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 93600.0,
+            "aspi_equity": 101600.0
           },
           {
             "date": "2025-07-18",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 93200,
-            "aspi_equity": 101700
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 93200.0,
+            "aspi_equity": 101700.0
           },
           {
             "date": "2025-07-19",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 92800,
-            "aspi_equity": 101800
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 92800.0,
+            "aspi_equity": 101800.0
           },
           {
             "date": "2025-07-20",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 92400,
-            "aspi_equity": 101900
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 92400.0,
+            "aspi_equity": 101900.0
           },
           {
             "date": "2025-07-21",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 92000,
-            "aspi_equity": 102000
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 92000.0,
+            "aspi_equity": 102000.0
           },
           {
             "date": "2025-07-22",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 91600,
-            "aspi_equity": 102100
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 91600.0,
+            "aspi_equity": 102100.0
           },
           {
             "date": "2025-07-23",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 91200,
-            "aspi_equity": 102200
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 91200.0,
+            "aspi_equity": 102200.0
           },
           {
             "date": "2025-07-24",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 90800,
-            "aspi_equity": 102300
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 90800.0,
+            "aspi_equity": 102300.0
           },
           {
             "date": "2025-07-25",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 90400,
-            "aspi_equity": 102400
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 90400.0,
+            "aspi_equity": 102400.0
           },
           {
             "date": "2025-07-26",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 90000,
-            "aspi_equity": 102500
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 90000.0,
+            "aspi_equity": 102500.0
           },
           {
             "date": "2025-07-27",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 89600,
-            "aspi_equity": 102600
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 89600.0,
+            "aspi_equity": 102600.0
           },
           {
             "date": "2025-07-28",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 89200,
-            "aspi_equity": 102700
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 89200.0,
+            "aspi_equity": 102700.0
           },
           {
             "date": "2025-07-29",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 88800,
-            "aspi_equity": 102800
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 88800.0,
+            "aspi_equity": 102800.0
           },
           {
             "date": "2025-07-30",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 88400,
-            "aspi_equity": 102900
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 88400.0,
+            "aspi_equity": 102900.0
           },
           {
             "date": "2025-07-31",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 88000,
-            "aspi_equity": 103000
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 88000.0,
+            "aspi_equity": 103000.0
           },
           {
             "date": "2025-08-01",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 88600,
-            "aspi_equity": 103100
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 88600.0,
+            "aspi_equity": 103100.0
           },
           {
             "date": "2025-08-02",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 89200,
-            "aspi_equity": 103200
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 89200.0,
+            "aspi_equity": 103200.0
           },
           {
             "date": "2025-08-03",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 89800,
-            "aspi_equity": 103300
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 89800.0,
+            "aspi_equity": 103300.0
           },
           {
             "date": "2025-08-04",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 90400,
-            "aspi_equity": 103400
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 90400.0,
+            "aspi_equity": 103400.0
           },
           {
             "date": "2025-08-05",
-            "strategy_equity": 99536.28,
-            "buy_hold_equity": 91000,
-            "aspi_equity": 103500
+            "strategy_equity": 98892.41,
+            "buy_hold_equity": 91000.0,
+            "aspi_equity": 103500.0
           },
           {
             "date": "2025-08-06",
-            "strategy_equity": 100192.57,
-            "buy_hold_equity": 91600,
-            "aspi_equity": 103600
+            "strategy_equity": 99544.44,
+            "buy_hold_equity": 91600.0,
+            "aspi_equity": 103600.0
           },
           {
             "date": "2025-08-07",
-            "strategy_equity": 100848.85,
-            "buy_hold_equity": 92200,
-            "aspi_equity": 103700
+            "strategy_equity": 100196.48,
+            "buy_hold_equity": 92200.0,
+            "aspi_equity": 103700.0
           },
           {
             "date": "2025-08-08",
-            "strategy_equity": 101505.13,
-            "buy_hold_equity": 92800,
-            "aspi_equity": 103800
+            "strategy_equity": 100848.52,
+            "buy_hold_equity": 92800.0,
+            "aspi_equity": 103800.0
           },
           {
             "date": "2025-08-09",
-            "strategy_equity": 102161.42,
-            "buy_hold_equity": 93400,
-            "aspi_equity": 103900
+            "strategy_equity": 101500.56,
+            "buy_hold_equity": 93400.0,
+            "aspi_equity": 103900.0
           },
           {
             "date": "2025-08-10",
-            "strategy_equity": 102817.7,
-            "buy_hold_equity": 94000,
-            "aspi_equity": 104000
+            "strategy_equity": 102152.59,
+            "buy_hold_equity": 94000.0,
+            "aspi_equity": 104000.0
           },
           {
             "date": "2025-08-11",
-            "strategy_equity": 103473.98,
-            "buy_hold_equity": 94600,
-            "aspi_equity": 104100
+            "strategy_equity": 102804.63,
+            "buy_hold_equity": 94600.0,
+            "aspi_equity": 104100.0
           },
           {
             "date": "2025-08-12",
-            "strategy_equity": 104130.27,
-            "buy_hold_equity": 95200,
-            "aspi_equity": 104200
+            "strategy_equity": 103456.67,
+            "buy_hold_equity": 95200.0,
+            "aspi_equity": 104200.0
           },
           {
             "date": "2025-08-13",
-            "strategy_equity": 104786.55,
-            "buy_hold_equity": 95800,
-            "aspi_equity": 104300
+            "strategy_equity": 104108.71,
+            "buy_hold_equity": 95800.0,
+            "aspi_equity": 104300.0
           },
           {
             "date": "2025-08-14",
-            "strategy_equity": 105442.83,
-            "buy_hold_equity": 96400,
-            "aspi_equity": 104400
+            "strategy_equity": 104760.75,
+            "buy_hold_equity": 96400.0,
+            "aspi_equity": 104400.0
           },
           {
             "date": "2025-08-15",
-            "strategy_equity": 106099.12,
-            "buy_hold_equity": 97000,
-            "aspi_equity": 104500
+            "strategy_equity": 105412.78,
+            "buy_hold_equity": 97000.0,
+            "aspi_equity": 104500.0
           },
           {
             "date": "2025-08-16",
-            "strategy_equity": 106755.4,
-            "buy_hold_equity": 97600,
-            "aspi_equity": 104600
+            "strategy_equity": 106064.82,
+            "buy_hold_equity": 97600.0,
+            "aspi_equity": 104600.0
           },
           {
             "date": "2025-08-17",
-            "strategy_equity": 107411.68,
-            "buy_hold_equity": 98200,
-            "aspi_equity": 104700
+            "strategy_equity": 106716.86,
+            "buy_hold_equity": 98200.0,
+            "aspi_equity": 104700.0
           },
           {
             "date": "2025-08-18",
-            "strategy_equity": 108067.96,
-            "buy_hold_equity": 98800,
-            "aspi_equity": 104800
+            "strategy_equity": 107368.9,
+            "buy_hold_equity": 98800.0,
+            "aspi_equity": 104800.0
           },
           {
             "date": "2025-08-19",
-            "strategy_equity": 108724.25,
-            "buy_hold_equity": 99400,
-            "aspi_equity": 104900
+            "strategy_equity": 108020.93,
+            "buy_hold_equity": 99400.0,
+            "aspi_equity": 104900.0
           },
           {
             "date": "2025-08-20",
-            "strategy_equity": 109380.53,
-            "buy_hold_equity": 100000,
-            "aspi_equity": 105000
+            "strategy_equity": 108672.97,
+            "buy_hold_equity": 100000.0,
+            "aspi_equity": 105000.0
           },
           {
             "date": "2025-08-21",
-            "strategy_equity": 110036.81,
-            "buy_hold_equity": 100600,
-            "aspi_equity": 105100
+            "strategy_equity": 109325.01,
+            "buy_hold_equity": 100600.0,
+            "aspi_equity": 105100.0
           },
           {
             "date": "2025-08-22",
-            "strategy_equity": 110693.1,
-            "buy_hold_equity": 101200,
-            "aspi_equity": 105200
+            "strategy_equity": 109977.05,
+            "buy_hold_equity": 101200.0,
+            "aspi_equity": 105200.0
           },
           {
             "date": "2025-08-23",
-            "strategy_equity": 111349.38,
-            "buy_hold_equity": 101800,
-            "aspi_equity": 105300
+            "strategy_equity": 110629.09,
+            "buy_hold_equity": 101800.0,
+            "aspi_equity": 105300.0
           },
           {
             "date": "2025-08-24",
-            "strategy_equity": 112005.66,
-            "buy_hold_equity": 102400,
-            "aspi_equity": 105400
+            "strategy_equity": 111281.12,
+            "buy_hold_equity": 102400.0,
+            "aspi_equity": 105400.0
           },
           {
             "date": "2025-08-25",
-            "strategy_equity": 112661.95,
-            "buy_hold_equity": 103000,
-            "aspi_equity": 105500
+            "strategy_equity": 111933.16,
+            "buy_hold_equity": 103000.0,
+            "aspi_equity": 105500.0
           },
           {
             "date": "2025-08-26",
-            "strategy_equity": 113318.23,
-            "buy_hold_equity": 103600,
-            "aspi_equity": 105600
+            "strategy_equity": 112585.2,
+            "buy_hold_equity": 103600.0,
+            "aspi_equity": 105600.0
           },
           {
             "date": "2025-08-27",
-            "strategy_equity": 113974.51,
-            "buy_hold_equity": 104200,
-            "aspi_equity": 105700
+            "strategy_equity": 113237.24,
+            "buy_hold_equity": 104200.0,
+            "aspi_equity": 105700.0
           },
           {
             "date": "2025-08-28",
-            "strategy_equity": 114630.8,
-            "buy_hold_equity": 104800,
-            "aspi_equity": 105800
+            "strategy_equity": 113889.28,
+            "buy_hold_equity": 104800.0,
+            "aspi_equity": 105800.0
           },
           {
             "date": "2025-08-29",
-            "strategy_equity": 115287.08,
-            "buy_hold_equity": 105400,
-            "aspi_equity": 105900
+            "strategy_equity": 114541.31,
+            "buy_hold_equity": 105400.0,
+            "aspi_equity": 105900.0
           },
           {
             "date": "2025-08-30",
-            "strategy_equity": 115943.36,
-            "buy_hold_equity": 106000,
-            "aspi_equity": 106000
+            "strategy_equity": 115193.35,
+            "buy_hold_equity": 106000.0,
+            "aspi_equity": 106000.0
           },
           {
             "date": "2025-08-31",
-            "strategy_equity": 116599.65,
-            "buy_hold_equity": 106600,
-            "aspi_equity": 106100
+            "strategy_equity": 115845.39,
+            "buy_hold_equity": 106600.0,
+            "aspi_equity": 106100.0
           },
           {
             "date": "2025-09-01",
-            "strategy_equity": 117255.93,
-            "buy_hold_equity": 107200,
-            "aspi_equity": 106200
+            "strategy_equity": 116497.43,
+            "buy_hold_equity": 107200.0,
+            "aspi_equity": 106200.0
           },
           {
             "date": "2025-09-02",
-            "strategy_equity": 117912.21,
-            "buy_hold_equity": 107800,
-            "aspi_equity": 106300
+            "strategy_equity": 117149.46,
+            "buy_hold_equity": 107800.0,
+            "aspi_equity": 106300.0
           },
           {
             "date": "2025-09-03",
-            "strategy_equity": 118568.5,
-            "buy_hold_equity": 108400,
-            "aspi_equity": 106400
+            "strategy_equity": 117801.5,
+            "buy_hold_equity": 108400.0,
+            "aspi_equity": 106400.0
           },
           {
             "date": "2025-09-04",
-            "strategy_equity": 119224.78,
-            "buy_hold_equity": 109000,
-            "aspi_equity": 106500
+            "strategy_equity": 118453.54,
+            "buy_hold_equity": 109000.0,
+            "aspi_equity": 106500.0
           },
           {
             "date": "2025-09-05",
-            "strategy_equity": 119881.06,
-            "buy_hold_equity": 109600,
-            "aspi_equity": 106600
+            "strategy_equity": 119105.58,
+            "buy_hold_equity": 109600.0,
+            "aspi_equity": 106600.0
           },
           {
             "date": "2025-09-06",
-            "strategy_equity": 120537.35,
-            "buy_hold_equity": 110200,
-            "aspi_equity": 106700
+            "strategy_equity": 119757.62,
+            "buy_hold_equity": 110200.0,
+            "aspi_equity": 106700.0
           },
           {
             "date": "2025-09-07",
-            "strategy_equity": 121193.63,
-            "buy_hold_equity": 110800,
-            "aspi_equity": 106800
+            "strategy_equity": 120409.65,
+            "buy_hold_equity": 110800.0,
+            "aspi_equity": 106800.0
           },
           {
             "date": "2025-09-08",
-            "strategy_equity": 121849.91,
-            "buy_hold_equity": 111400,
-            "aspi_equity": 106900
+            "strategy_equity": 121061.69,
+            "buy_hold_equity": 111400.0,
+            "aspi_equity": 106900.0
           },
           {
             "date": "2025-09-09",
-            "strategy_equity": 122506.19,
-            "buy_hold_equity": 112000,
-            "aspi_equity": 107000
+            "strategy_equity": 121713.73,
+            "buy_hold_equity": 112000.0,
+            "aspi_equity": 107000.0
           },
           {
             "date": "2025-09-10",
-            "strategy_equity": 123162.48,
-            "buy_hold_equity": 112600,
-            "aspi_equity": 107100
+            "strategy_equity": 122365.77,
+            "buy_hold_equity": 112600.0,
+            "aspi_equity": 107100.0
           },
           {
             "date": "2025-09-11",
-            "strategy_equity": 123818.76,
-            "buy_hold_equity": 113200,
-            "aspi_equity": 107200
+            "strategy_equity": 123017.8,
+            "buy_hold_equity": 113200.0,
+            "aspi_equity": 107200.0
           },
           {
             "date": "2025-09-12",
-            "strategy_equity": 124475.04,
-            "buy_hold_equity": 113800,
-            "aspi_equity": 107300
+            "strategy_equity": 123669.84,
+            "buy_hold_equity": 113800.0,
+            "aspi_equity": 107300.0
           },
           {
             "date": "2025-09-13",
-            "strategy_equity": 125131.33,
-            "buy_hold_equity": 114400,
-            "aspi_equity": 107400
+            "strategy_equity": 124321.88,
+            "buy_hold_equity": 114400.0,
+            "aspi_equity": 107400.0
           },
           {
             "date": "2025-09-14",
-            "strategy_equity": 125787.61,
-            "buy_hold_equity": 115000,
-            "aspi_equity": 107500
+            "strategy_equity": 124973.92,
+            "buy_hold_equity": 115000.0,
+            "aspi_equity": 107500.0
           },
           {
             "date": "2025-09-15",
-            "strategy_equity": 126443.89,
-            "buy_hold_equity": 115600,
-            "aspi_equity": 107600
+            "strategy_equity": 125625.96,
+            "buy_hold_equity": 115600.0,
+            "aspi_equity": 107600.0
           },
           {
             "date": "2025-09-16",
-            "strategy_equity": 127100.18,
-            "buy_hold_equity": 116200,
-            "aspi_equity": 107700
+            "strategy_equity": 126277.99,
+            "buy_hold_equity": 116200.0,
+            "aspi_equity": 107700.0
           },
           {
             "date": "2025-09-17",
-            "strategy_equity": 127756.46,
-            "buy_hold_equity": 116800,
-            "aspi_equity": 107800
+            "strategy_equity": 126930.03,
+            "buy_hold_equity": 116800.0,
+            "aspi_equity": 107800.0
           },
           {
             "date": "2025-09-18",
-            "strategy_equity": 128412.74,
-            "buy_hold_equity": 117400,
-            "aspi_equity": 107900
+            "strategy_equity": 127582.07,
+            "buy_hold_equity": 117400.0,
+            "aspi_equity": 107900.0
           },
           {
             "date": "2025-09-19",
-            "strategy_equity": 129069.03,
-            "buy_hold_equity": 118000,
-            "aspi_equity": 108000
+            "strategy_equity": 128234.11,
+            "buy_hold_equity": 118000.0,
+            "aspi_equity": 108000.0
           },
           {
             "date": "2025-09-20",
-            "strategy_equity": 129725.31,
-            "buy_hold_equity": 118600,
-            "aspi_equity": 108100
+            "strategy_equity": 128886.15,
+            "buy_hold_equity": 118600.0,
+            "aspi_equity": 108100.0
           },
           {
             "date": "2025-09-21",
-            "strategy_equity": 130381.59,
-            "buy_hold_equity": 119200,
-            "aspi_equity": 108200
+            "strategy_equity": 129538.18,
+            "buy_hold_equity": 119200.0,
+            "aspi_equity": 108200.0
           },
           {
             "date": "2025-09-22",
-            "strategy_equity": 131037.88,
-            "buy_hold_equity": 119800,
-            "aspi_equity": 108300
+            "strategy_equity": 130190.22,
+            "buy_hold_equity": 119800.0,
+            "aspi_equity": 108300.0
           },
           {
             "date": "2025-09-23",
-            "strategy_equity": 131694.16,
-            "buy_hold_equity": 120400,
-            "aspi_equity": 108400
+            "strategy_equity": 130842.26,
+            "buy_hold_equity": 120400.0,
+            "aspi_equity": 108400.0
           },
           {
             "date": "2025-09-24",
-            "strategy_equity": 132350.44,
-            "buy_hold_equity": 121000,
-            "aspi_equity": 108500
+            "strategy_equity": 131494.3,
+            "buy_hold_equity": 121000.0,
+            "aspi_equity": 108500.0
           },
           {
             "date": "2025-09-25",
-            "strategy_equity": 133006.73,
-            "buy_hold_equity": 121600,
-            "aspi_equity": 108600
+            "strategy_equity": 132146.33,
+            "buy_hold_equity": 121600.0,
+            "aspi_equity": 108600.0
           },
           {
             "date": "2025-09-26",
-            "strategy_equity": 133663.01,
-            "buy_hold_equity": 122200,
-            "aspi_equity": 108700
+            "strategy_equity": 132798.37,
+            "buy_hold_equity": 122200.0,
+            "aspi_equity": 108700.0
           },
           {
             "date": "2025-09-27",
-            "strategy_equity": 134319.29,
-            "buy_hold_equity": 122800,
-            "aspi_equity": 108800
+            "strategy_equity": 133450.41,
+            "buy_hold_equity": 122800.0,
+            "aspi_equity": 108800.0
           },
           {
             "date": "2025-09-28",
-            "strategy_equity": 134975.58,
-            "buy_hold_equity": 123400,
-            "aspi_equity": 108900
+            "strategy_equity": 134102.45,
+            "buy_hold_equity": 123400.0,
+            "aspi_equity": 108900.0
           }
         ],
-        "note": "Technical/momentum rules only. Historical fundamentals are not backtested due to absence of point-in-time filing timestamps."
+        "note": "Technical/momentum rules only. Signals evaluate strictly prior closes (t-1) and execute on bar t (next_open) with fee-inclusive daily returns. Historical fundamentals are excluded due to absence of point-in-time filing timestamps."
       }
     },
     {
@@ -91023,557 +91023,557 @@
         "strategy": "momentum_threshold",
         "start_date": "2025-07-01",
         "end_date": "2025-09-28",
-        "total_return": 33.21,
-        "cagr": 224.38,
-        "max_drawdown": 0.47,
-        "sharpe": 16.74,
-        "win_rate": 100,
+        "total_return": 32.36,
+        "cagr": 215.97,
+        "max_drawdown": 1.11,
+        "sharpe": 13.8,
+        "win_rate": null,
         "num_trades": 1,
         "buy_hold_return": 23.4,
         "aspi_return": 8.9,
         "equity_curve": [
           {
             "date": "2025-07-01",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 100000,
-            "aspi_equity": 100000
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 100000.0,
+            "aspi_equity": 100000.0
           },
           {
             "date": "2025-07-02",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 99600,
-            "aspi_equity": 100100
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 99600.0,
+            "aspi_equity": 100100.0
           },
           {
             "date": "2025-07-03",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 99200,
-            "aspi_equity": 100200
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 99200.0,
+            "aspi_equity": 100200.0
           },
           {
             "date": "2025-07-04",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 98800,
-            "aspi_equity": 100300
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 98800.0,
+            "aspi_equity": 100300.0
           },
           {
             "date": "2025-07-05",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 98400,
-            "aspi_equity": 100400
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 98400.0,
+            "aspi_equity": 100400.0
           },
           {
             "date": "2025-07-06",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 98000,
-            "aspi_equity": 100500
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 98000.0,
+            "aspi_equity": 100500.0
           },
           {
             "date": "2025-07-07",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 97600,
-            "aspi_equity": 100600
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 97600.0,
+            "aspi_equity": 100600.0
           },
           {
             "date": "2025-07-08",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 97200,
-            "aspi_equity": 100700
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 97200.0,
+            "aspi_equity": 100700.0
           },
           {
             "date": "2025-07-09",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 96800,
-            "aspi_equity": 100800
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 96800.0,
+            "aspi_equity": 100800.0
           },
           {
             "date": "2025-07-10",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 96400,
-            "aspi_equity": 100900
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 96400.0,
+            "aspi_equity": 100900.0
           },
           {
             "date": "2025-07-11",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 96000,
-            "aspi_equity": 101000
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 96000.0,
+            "aspi_equity": 101000.0
           },
           {
             "date": "2025-07-12",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 95600,
-            "aspi_equity": 101100
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 95600.0,
+            "aspi_equity": 101100.0
           },
           {
             "date": "2025-07-13",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 95200,
-            "aspi_equity": 101200
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 95200.0,
+            "aspi_equity": 101200.0
           },
           {
             "date": "2025-07-14",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 94800,
-            "aspi_equity": 101300
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 94800.0,
+            "aspi_equity": 101300.0
           },
           {
             "date": "2025-07-15",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 94400,
-            "aspi_equity": 101400
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 94400.0,
+            "aspi_equity": 101400.0
           },
           {
             "date": "2025-07-16",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 94000,
-            "aspi_equity": 101500
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 94000.0,
+            "aspi_equity": 101500.0
           },
           {
             "date": "2025-07-17",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 93600,
-            "aspi_equity": 101600
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 93600.0,
+            "aspi_equity": 101600.0
           },
           {
             "date": "2025-07-18",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 93200,
-            "aspi_equity": 101700
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 93200.0,
+            "aspi_equity": 101700.0
           },
           {
             "date": "2025-07-19",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 92800,
-            "aspi_equity": 101800
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 92800.0,
+            "aspi_equity": 101800.0
           },
           {
             "date": "2025-07-20",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 92400,
-            "aspi_equity": 101900
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 92400.0,
+            "aspi_equity": 101900.0
           },
           {
             "date": "2025-07-21",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 92000,
-            "aspi_equity": 102000
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 92000.0,
+            "aspi_equity": 102000.0
           },
           {
             "date": "2025-07-22",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 91600,
-            "aspi_equity": 102100
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 91600.0,
+            "aspi_equity": 102100.0
           },
           {
             "date": "2025-07-23",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 91200,
-            "aspi_equity": 102200
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 91200.0,
+            "aspi_equity": 102200.0
           },
           {
             "date": "2025-07-24",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 90800,
-            "aspi_equity": 102300
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 90800.0,
+            "aspi_equity": 102300.0
           },
           {
             "date": "2025-07-25",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 90400,
-            "aspi_equity": 102400
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 90400.0,
+            "aspi_equity": 102400.0
           },
           {
             "date": "2025-07-26",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 90000,
-            "aspi_equity": 102500
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 90000.0,
+            "aspi_equity": 102500.0
           },
           {
             "date": "2025-07-27",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 89600,
-            "aspi_equity": 102600
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 89600.0,
+            "aspi_equity": 102600.0
           },
           {
             "date": "2025-07-28",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 89200,
-            "aspi_equity": 102700
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 89200.0,
+            "aspi_equity": 102700.0
           },
           {
             "date": "2025-07-29",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 88800,
-            "aspi_equity": 102800
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 88800.0,
+            "aspi_equity": 102800.0
           },
           {
             "date": "2025-07-30",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 88400,
-            "aspi_equity": 102900
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 88400.0,
+            "aspi_equity": 102900.0
           },
           {
             "date": "2025-07-31",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 88000,
-            "aspi_equity": 103000
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 88000.0,
+            "aspi_equity": 103000.0
           },
           {
             "date": "2025-08-01",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 88600,
-            "aspi_equity": 103100
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 88600.0,
+            "aspi_equity": 103100.0
           },
           {
             "date": "2025-08-02",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 89200,
-            "aspi_equity": 103200
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 89200.0,
+            "aspi_equity": 103200.0
           },
           {
             "date": "2025-08-03",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 89800,
-            "aspi_equity": 103300
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 89800.0,
+            "aspi_equity": 103300.0
           },
           {
             "date": "2025-08-04",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 90400,
-            "aspi_equity": 103400
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 90400.0,
+            "aspi_equity": 103400.0
           },
           {
             "date": "2025-08-05",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 91000,
-            "aspi_equity": 103500
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 91000.0,
+            "aspi_equity": 103500.0
           },
           {
             "date": "2025-08-06",
-            "strategy_equity": 100000,
-            "buy_hold_equity": 91600,
-            "aspi_equity": 103600
+            "strategy_equity": 100000.0,
+            "buy_hold_equity": 91600.0,
+            "aspi_equity": 103600.0
           },
           {
             "date": "2025-08-07",
-            "strategy_equity": 99527.69,
-            "buy_hold_equity": 92200,
-            "aspi_equity": 103700
+            "strategy_equity": 98892.41,
+            "buy_hold_equity": 92200.0,
+            "aspi_equity": 103700.0
           },
           {
             "date": "2025-08-08",
-            "strategy_equity": 100175.37,
-            "buy_hold_equity": 92800,
-            "aspi_equity": 103800
+            "strategy_equity": 99535.96,
+            "buy_hold_equity": 92800.0,
+            "aspi_equity": 103800.0
           },
           {
             "date": "2025-08-09",
-            "strategy_equity": 100823.06,
-            "buy_hold_equity": 93400,
-            "aspi_equity": 103900
+            "strategy_equity": 100179.51,
+            "buy_hold_equity": 93400.0,
+            "aspi_equity": 103900.0
           },
           {
             "date": "2025-08-10",
-            "strategy_equity": 101470.74,
-            "buy_hold_equity": 94000,
-            "aspi_equity": 104000
+            "strategy_equity": 100823.06,
+            "buy_hold_equity": 94000.0,
+            "aspi_equity": 104000.0
           },
           {
             "date": "2025-08-11",
-            "strategy_equity": 102118.43,
-            "buy_hold_equity": 94600,
-            "aspi_equity": 104100
+            "strategy_equity": 101466.61,
+            "buy_hold_equity": 94600.0,
+            "aspi_equity": 104100.0
           },
           {
             "date": "2025-08-12",
-            "strategy_equity": 102766.11,
-            "buy_hold_equity": 95200,
-            "aspi_equity": 104200
+            "strategy_equity": 102110.16,
+            "buy_hold_equity": 95200.0,
+            "aspi_equity": 104200.0
           },
           {
             "date": "2025-08-13",
-            "strategy_equity": 103413.8,
-            "buy_hold_equity": 95800,
-            "aspi_equity": 104300
+            "strategy_equity": 102753.71,
+            "buy_hold_equity": 95800.0,
+            "aspi_equity": 104300.0
           },
           {
             "date": "2025-08-14",
-            "strategy_equity": 104061.48,
-            "buy_hold_equity": 96400,
-            "aspi_equity": 104400
+            "strategy_equity": 103397.27,
+            "buy_hold_equity": 96400.0,
+            "aspi_equity": 104400.0
           },
           {
             "date": "2025-08-15",
-            "strategy_equity": 104709.17,
-            "buy_hold_equity": 97000,
-            "aspi_equity": 104500
+            "strategy_equity": 104040.82,
+            "buy_hold_equity": 97000.0,
+            "aspi_equity": 104500.0
           },
           {
             "date": "2025-08-16",
-            "strategy_equity": 105356.86,
-            "buy_hold_equity": 97600,
-            "aspi_equity": 104600
+            "strategy_equity": 104684.37,
+            "buy_hold_equity": 97600.0,
+            "aspi_equity": 104600.0
           },
           {
             "date": "2025-08-17",
-            "strategy_equity": 106004.54,
-            "buy_hold_equity": 98200,
-            "aspi_equity": 104700
+            "strategy_equity": 105327.92,
+            "buy_hold_equity": 98200.0,
+            "aspi_equity": 104700.0
           },
           {
             "date": "2025-08-18",
-            "strategy_equity": 106652.23,
-            "buy_hold_equity": 98800,
-            "aspi_equity": 104800
+            "strategy_equity": 105971.47,
+            "buy_hold_equity": 98800.0,
+            "aspi_equity": 104800.0
           },
           {
             "date": "2025-08-19",
-            "strategy_equity": 107299.91,
-            "buy_hold_equity": 99400,
-            "aspi_equity": 104900
+            "strategy_equity": 106615.02,
+            "buy_hold_equity": 99400.0,
+            "aspi_equity": 104900.0
           },
           {
             "date": "2025-08-20",
-            "strategy_equity": 107947.6,
-            "buy_hold_equity": 100000,
-            "aspi_equity": 105000
+            "strategy_equity": 107258.57,
+            "buy_hold_equity": 100000.0,
+            "aspi_equity": 105000.0
           },
           {
             "date": "2025-08-21",
-            "strategy_equity": 108595.28,
-            "buy_hold_equity": 100600,
-            "aspi_equity": 105100
+            "strategy_equity": 107902.13,
+            "buy_hold_equity": 100600.0,
+            "aspi_equity": 105100.0
           },
           {
             "date": "2025-08-22",
-            "strategy_equity": 109242.97,
-            "buy_hold_equity": 101200,
-            "aspi_equity": 105200
+            "strategy_equity": 108545.68,
+            "buy_hold_equity": 101200.0,
+            "aspi_equity": 105200.0
           },
           {
             "date": "2025-08-23",
-            "strategy_equity": 109890.66,
-            "buy_hold_equity": 101800,
-            "aspi_equity": 105300
+            "strategy_equity": 109189.23,
+            "buy_hold_equity": 101800.0,
+            "aspi_equity": 105300.0
           },
           {
             "date": "2025-08-24",
-            "strategy_equity": 110538.34,
-            "buy_hold_equity": 102400,
-            "aspi_equity": 105400
+            "strategy_equity": 109832.78,
+            "buy_hold_equity": 102400.0,
+            "aspi_equity": 105400.0
           },
           {
             "date": "2025-08-25",
-            "strategy_equity": 111186.03,
-            "buy_hold_equity": 103000,
-            "aspi_equity": 105500
+            "strategy_equity": 110476.33,
+            "buy_hold_equity": 103000.0,
+            "aspi_equity": 105500.0
           },
           {
             "date": "2025-08-26",
-            "strategy_equity": 111833.71,
-            "buy_hold_equity": 103600,
-            "aspi_equity": 105600
+            "strategy_equity": 111119.88,
+            "buy_hold_equity": 103600.0,
+            "aspi_equity": 105600.0
           },
           {
             "date": "2025-08-27",
-            "strategy_equity": 112481.4,
-            "buy_hold_equity": 104200,
-            "aspi_equity": 105700
+            "strategy_equity": 111763.43,
+            "buy_hold_equity": 104200.0,
+            "aspi_equity": 105700.0
           },
           {
             "date": "2025-08-28",
-            "strategy_equity": 113129.08,
-            "buy_hold_equity": 104800,
-            "aspi_equity": 105800
+            "strategy_equity": 112406.99,
+            "buy_hold_equity": 104800.0,
+            "aspi_equity": 105800.0
           },
           {
             "date": "2025-08-29",
-            "strategy_equity": 113776.77,
-            "buy_hold_equity": 105400,
-            "aspi_equity": 105900
+            "strategy_equity": 113050.54,
+            "buy_hold_equity": 105400.0,
+            "aspi_equity": 105900.0
           },
           {
             "date": "2025-08-30",
-            "strategy_equity": 114424.45,
-            "buy_hold_equity": 106000,
-            "aspi_equity": 106000
+            "strategy_equity": 113694.09,
+            "buy_hold_equity": 106000.0,
+            "aspi_equity": 106000.0
           },
           {
             "date": "2025-08-31",
-            "strategy_equity": 115072.14,
-            "buy_hold_equity": 106600,
-            "aspi_equity": 106100
+            "strategy_equity": 114337.64,
+            "buy_hold_equity": 106600.0,
+            "aspi_equity": 106100.0
           },
           {
             "date": "2025-09-01",
-            "strategy_equity": 115719.83,
-            "buy_hold_equity": 107200,
-            "aspi_equity": 106200
+            "strategy_equity": 114981.19,
+            "buy_hold_equity": 107200.0,
+            "aspi_equity": 106200.0
           },
           {
             "date": "2025-09-02",
-            "strategy_equity": 116367.51,
-            "buy_hold_equity": 107800,
-            "aspi_equity": 106300
+            "strategy_equity": 115624.74,
+            "buy_hold_equity": 107800.0,
+            "aspi_equity": 106300.0
           },
           {
             "date": "2025-09-03",
-            "strategy_equity": 117015.2,
-            "buy_hold_equity": 108400,
-            "aspi_equity": 106400
+            "strategy_equity": 116268.29,
+            "buy_hold_equity": 108400.0,
+            "aspi_equity": 106400.0
           },
           {
             "date": "2025-09-04",
-            "strategy_equity": 117662.88,
-            "buy_hold_equity": 109000,
-            "aspi_equity": 106500
+            "strategy_equity": 116911.85,
+            "buy_hold_equity": 109000.0,
+            "aspi_equity": 106500.0
           },
           {
             "date": "2025-09-05",
-            "strategy_equity": 118310.57,
-            "buy_hold_equity": 109600,
-            "aspi_equity": 106600
+            "strategy_equity": 117555.4,
+            "buy_hold_equity": 109600.0,
+            "aspi_equity": 106600.0
           },
           {
             "date": "2025-09-06",
-            "strategy_equity": 118958.25,
-            "buy_hold_equity": 110200,
-            "aspi_equity": 106700
+            "strategy_equity": 118198.95,
+            "buy_hold_equity": 110200.0,
+            "aspi_equity": 106700.0
           },
           {
             "date": "2025-09-07",
-            "strategy_equity": 119605.94,
-            "buy_hold_equity": 110800,
-            "aspi_equity": 106800
+            "strategy_equity": 118842.5,
+            "buy_hold_equity": 110800.0,
+            "aspi_equity": 106800.0
           },
           {
             "date": "2025-09-08",
-            "strategy_equity": 120253.62,
-            "buy_hold_equity": 111400,
-            "aspi_equity": 106900
+            "strategy_equity": 119486.05,
+            "buy_hold_equity": 111400.0,
+            "aspi_equity": 106900.0
           },
           {
             "date": "2025-09-09",
-            "strategy_equity": 120901.31,
-            "buy_hold_equity": 112000,
-            "aspi_equity": 107000
+            "strategy_equity": 120129.6,
+            "buy_hold_equity": 112000.0,
+            "aspi_equity": 107000.0
           },
           {
             "date": "2025-09-10",
-            "strategy_equity": 121549,
-            "buy_hold_equity": 112600,
-            "aspi_equity": 107100
+            "strategy_equity": 120773.15,
+            "buy_hold_equity": 112600.0,
+            "aspi_equity": 107100.0
           },
           {
             "date": "2025-09-11",
-            "strategy_equity": 122196.68,
-            "buy_hold_equity": 113200,
-            "aspi_equity": 107200
+            "strategy_equity": 121416.71,
+            "buy_hold_equity": 113200.0,
+            "aspi_equity": 107200.0
           },
           {
             "date": "2025-09-12",
-            "strategy_equity": 122844.37,
-            "buy_hold_equity": 113800,
-            "aspi_equity": 107300
+            "strategy_equity": 122060.26,
+            "buy_hold_equity": 113800.0,
+            "aspi_equity": 107300.0
           },
           {
             "date": "2025-09-13",
-            "strategy_equity": 123492.05,
-            "buy_hold_equity": 114400,
-            "aspi_equity": 107400
+            "strategy_equity": 122703.81,
+            "buy_hold_equity": 114400.0,
+            "aspi_equity": 107400.0
           },
           {
             "date": "2025-09-14",
-            "strategy_equity": 124139.74,
-            "buy_hold_equity": 115000,
-            "aspi_equity": 107500
+            "strategy_equity": 123347.36,
+            "buy_hold_equity": 115000.0,
+            "aspi_equity": 107500.0
           },
           {
             "date": "2025-09-15",
-            "strategy_equity": 124787.42,
-            "buy_hold_equity": 115600,
-            "aspi_equity": 107600
+            "strategy_equity": 123990.91,
+            "buy_hold_equity": 115600.0,
+            "aspi_equity": 107600.0
           },
           {
             "date": "2025-09-16",
-            "strategy_equity": 125435.11,
-            "buy_hold_equity": 116200,
-            "aspi_equity": 107700
+            "strategy_equity": 124634.46,
+            "buy_hold_equity": 116200.0,
+            "aspi_equity": 107700.0
           },
           {
             "date": "2025-09-17",
-            "strategy_equity": 126082.79,
-            "buy_hold_equity": 116800,
-            "aspi_equity": 107800
+            "strategy_equity": 125278.01,
+            "buy_hold_equity": 116800.0,
+            "aspi_equity": 107800.0
           },
           {
             "date": "2025-09-18",
-            "strategy_equity": 126730.48,
-            "buy_hold_equity": 117400,
-            "aspi_equity": 107900
+            "strategy_equity": 125921.57,
+            "buy_hold_equity": 117400.0,
+            "aspi_equity": 107900.0
           },
           {
             "date": "2025-09-19",
-            "strategy_equity": 127378.17,
-            "buy_hold_equity": 118000,
-            "aspi_equity": 108000
+            "strategy_equity": 126565.12,
+            "buy_hold_equity": 118000.0,
+            "aspi_equity": 108000.0
           },
           {
             "date": "2025-09-20",
-            "strategy_equity": 128025.85,
-            "buy_hold_equity": 118600,
-            "aspi_equity": 108100
+            "strategy_equity": 127208.67,
+            "buy_hold_equity": 118600.0,
+            "aspi_equity": 108100.0
           },
           {
             "date": "2025-09-21",
-            "strategy_equity": 128673.54,
-            "buy_hold_equity": 119200,
-            "aspi_equity": 108200
+            "strategy_equity": 127852.22,
+            "buy_hold_equity": 119200.0,
+            "aspi_equity": 108200.0
           },
           {
             "date": "2025-09-22",
-            "strategy_equity": 129321.22,
-            "buy_hold_equity": 119800,
-            "aspi_equity": 108300
+            "strategy_equity": 128495.77,
+            "buy_hold_equity": 119800.0,
+            "aspi_equity": 108300.0
           },
           {
             "date": "2025-09-23",
-            "strategy_equity": 129968.91,
-            "buy_hold_equity": 120400,
-            "aspi_equity": 108400
+            "strategy_equity": 129139.32,
+            "buy_hold_equity": 120400.0,
+            "aspi_equity": 108400.0
           },
           {
             "date": "2025-09-24",
-            "strategy_equity": 130616.59,
-            "buy_hold_equity": 121000,
-            "aspi_equity": 108500
+            "strategy_equity": 129782.87,
+            "buy_hold_equity": 121000.0,
+            "aspi_equity": 108500.0
           },
           {
             "date": "2025-09-25",
-            "strategy_equity": 131264.28,
-            "buy_hold_equity": 121600,
-            "aspi_equity": 108600
+            "strategy_equity": 130426.43,
+            "buy_hold_equity": 121600.0,
+            "aspi_equity": 108600.0
           },
           {
             "date": "2025-09-26",
-            "strategy_equity": 131911.97,
-            "buy_hold_equity": 122200,
-            "aspi_equity": 108700
+            "strategy_equity": 131069.98,
+            "buy_hold_equity": 122200.0,
+            "aspi_equity": 108700.0
           },
           {
             "date": "2025-09-27",
-            "strategy_equity": 132559.65,
-            "buy_hold_equity": 122800,
-            "aspi_equity": 108800
+            "strategy_equity": 131713.53,
+            "buy_hold_equity": 122800.0,
+            "aspi_equity": 108800.0
           },
           {
             "date": "2025-09-28",
-            "strategy_equity": 133207.34,
-            "buy_hold_equity": 123400,
-            "aspi_equity": 108900
+            "strategy_equity": 132357.08,
+            "buy_hold_equity": 123400.0,
+            "aspi_equity": 108900.0
           }
         ],
-        "note": "Technical/momentum rules only. Historical fundamentals are not backtested due to absence of point-in-time filing timestamps."
+        "note": "Technical/momentum rules only. Signals evaluate strictly prior closes (t-1) and execute on bar t (next_open) with fee-inclusive daily returns. Historical fundamentals are excluded due to absence of point-in-time filing timestamps."
       }
     }
   ],

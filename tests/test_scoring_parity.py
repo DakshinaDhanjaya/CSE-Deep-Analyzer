@@ -77,6 +77,8 @@ def test_calibration_parity_with_typescript(case: dict) -> None:
 
 @pytest.mark.parametrize('case', FIXTURES['backtest'], ids=lambda c: c['name'])
 def test_backtest_parity_with_typescript(case: dict) -> None:
+    # Backtest expectations updated in PR 1 to reflect fee-inclusive daily returns (Sharpe),
+    # next-bar execution fills, and strictly closed-trade win_rate (excluding open positions).
     params = BacktestParams(**case['params'])
     stock_bars = [PriceBar(**b) for b in case['stockBars']]
     aspi_bars = [PriceBar(**b) for b in case['aspiBars']]

@@ -973,24 +973,70 @@ export interface PortfolioAlert {
   current_rating: Rating;
 }
 
+export type BacktestExecutionMode = 'next_open' | 'next_close';
+
+export interface BacktestTradeRecord {
+  trade_no: number;
+  entry_date: string;
+  entry_price: number;
+  exit_date: string | null;
+  exit_price: number | null;
+  shares: number;
+  gross_return_pct: number | null;
+  net_return_pct: number | null;
+  fees_lkr: number;
+  pnl_lkr: number | null;
+  holding_days: number;
+  status: 'closed' | 'open';
+}
+
 export interface BacktestResult {
   symbol: string;
   strategy: string;
   start_date: string;
   end_date: string;
+  aligned_start_date: string;
+  aligned_end_date: string;
+  trading_days: number;
+  aspi_forward_filled_days: number;
+  initial_capital: number;
+  final_strategy_equity: number;
+  final_buy_hold_equity: number;
+  final_aspi_equity: number | null;
+  transaction_cost_pct: number;
+  round_trip_cost_pct: number;
+  execution_mode_requested: BacktestExecutionMode;
+  execution_mode_used: string;
+  open_fallback_count: number;
   total_return: number;
   cagr: number;
   max_drawdown: number;
   sharpe: number;
-  win_rate: number;
+  win_rate: number | null;
   num_trades: number;
+  closed_trades: number;
+  winning_trades: number;
+  open_position: boolean;
+  total_fees_lkr: number;
   buy_hold_return: number;
+  buy_hold_total_return_pct: number;
+  buy_hold_cagr_pct: number;
+  buy_hold_max_drawdown_pct: number;
+  buy_hold_sharpe_ratio: number;
   aspi_return: number | null;
-    equity_curve: Array<{
+  aspi_total_return_pct: number | null;
+  aspi_cagr_pct: number | null;
+  aspi_max_drawdown_pct: number | null;
+  aspi_sharpe_ratio: number | null;
+  alpha_pct: number | null;
+  cagr_alpha_pct: number | null;
+  trade_log: BacktestTradeRecord[];
+  equity_curve: Array<{
     date: string;
     strategy_equity: number;
     buy_hold_equity: number;
     aspi_equity: number | null;
+    signal_event?: 'entry' | 'exit' | null;
   }>;
   note: string;
 }
