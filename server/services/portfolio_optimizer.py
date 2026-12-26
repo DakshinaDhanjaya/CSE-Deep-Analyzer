@@ -25,6 +25,7 @@ from .macro_regime import (
 )
 from .symbols import base_symbol, canonicalize_symbol, is_equity_symbol
 from .tech_confluence import compute_tech_confluence
+from .trader_radar import compute_net_rr_block_reason
 
 RiskProfile = Literal['conservative', 'balanced', 'growth']
 OptimizerMode = Literal['new_portfolio', 'fresh_capital', 'full_rebalance']
@@ -60,6 +61,8 @@ CONFIDENCE_RANK = {'Low': 1, 'Medium': 2, 'High': 3}
 SAFETY_BASE_SCORE = {'Safe': 85.0, 'Moderate': 68.0, 'Caution': 45.0, 'High Risk': 20.0}
 SEVERE_TRAP_FLAGS = {'Negative Equity', 'Going Concern / Audit Flag', 'Altman Distress Zone', 'Paper-Profit Trap'}
 
+# DEPRECATED (legacy 6-category fallback only — do NOT use in active optimization).
+# Active optimizer macro overlays strictly use Top-10 macro_regime.py scores & betas.
 DEFAULT_SECTOR_MACRO_BETAS: Dict[str, float] = {
     'interest_rates_cbsl': 0.45,
     'fx_lkr_stability': 0.25,
@@ -69,6 +72,7 @@ DEFAULT_SECTOR_MACRO_BETAS: Dict[str, float] = {
     'external_tourism_commodities': 0.30,
 }
 
+# DEPRECATED (legacy 6-category fallback only; see macro_regime.SECTOR_TOP10_BETAS).
 SECTOR_MACRO_BETAS: Dict[str, Dict[str, float]] = {
     'Banks': {
         'interest_rates_cbsl': 0.70,
@@ -236,6 +240,8 @@ class _CandidateStock:
     safety_tier: str = 'Moderate'
     market_stage: str = ''
     fair_value: Optional[float] = None
+    net_rr_ratio: Optional[float] = None
+    net_rr_block_reason: Optional[str] = None
     persisted_macro_version: Optional[str] = None
     persisted_macro_impact_score: Optional[float] = None
     persisted_macro_stance: Optional[str] = None
@@ -457,6 +463,8 @@ def _build_candidate_universe(
             safety_tier=str(sc.safety_tier or sc.drivers.safety_grade or 'Moderate'),
             market_stage=str(sc.market_stage or ''),
             fair_value=eff_fv,
+            net_rr_ratio=sc.net_rr_ratio if sc else None,
+            net_rr_block_reason=compute_net_rr_block_reason(sc, px) if sc else None,
             persisted_macro_version=sc.macro_regime_version if sc else None,
             persisted_macro_impact_score=sc.macro_impact_score if sc else None,
             persisted_macro_stance=sc.macro_stance if sc else None,
@@ -1895,6 +1903,11 @@ def optimize_portfolio(
                 'confidence': c.confidence,
                 'safety_grade': c.safety_grade,
                 'safety_score': c.stock_safety_score,
+                'safety_tier': c.safety_tier,
+                'market_stage': c.market_stage,
+                'fair_value': round(c.fair_value, 2) if c.fair_value is not None else None,
+                'net_rr_ratio': round(c.net_rr_ratio, 2) if c.net_rr_ratio is not None else None,
+                'net_rr_block_reason': c.net_rr_block_reason,
                 'investability_score': c.investability_score,
                 'mos_pct': c.mos_pct,
                 'div_yield_pct': c.div_yield_pct,

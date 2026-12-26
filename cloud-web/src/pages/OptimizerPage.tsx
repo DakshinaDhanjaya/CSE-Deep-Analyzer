@@ -11,8 +11,10 @@ import {
   runInstitutionalOptimizer,
   type InstitutionalOptimizerConfig,
   type OptMacroPreset,
+  type OptRebalanceMode,
   type OptRiskProfile,
 } from '../lib/portfolioOptimizer.ts';
+import { MetricLabel } from '../components/ui/MetricHelp.tsx';
 import { supabase } from '../lib/supabase.ts';
 
 const GUEST_SCENARIOS_KEY = 'cse_cloud_optimizer_scenarios_v2';
@@ -63,8 +65,28 @@ export default function OptimizerPage() {
     excludeBanks: false,
     safeModerateOnly: false,
     enableMacroOverlay: true,
-    macroPreset: 'neutral',
+    macroPreset: 'live',
+    rebalanceMode: 'new_portfolio',
+    heldSymbols: [],
   });
+
+  const [heldSymbols, setHeldSymbols] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!supabase || !user) {
+      setHeldSymbols([]);
+      return;
+    }
+    void supabase
+      .from('user_holdings')
+      .select('symbol')
+      .eq('user_id', user.id)
+      .then(({ data }) => {
+        if (Array.isArray(data)) {
+          setHeldSymbols(Array.from(new Set(data.map((r: { symbol: string }) => String(r.symbol).toUpperCase()))));
+        }
+      });
+  }, [user?.id]);
 
   useEffect(() => {
     void fetchScreenerData()
@@ -106,7 +128,10 @@ export default function OptimizerPage() {
     }));
   };
 
-  const result = useMemo(() => runInstitutionalOptimizer(items, cfg), [items, cfg]);
+  const result = useMemo(
+    () => runInstitutionalOptimizer(items, { ...cfg, heldSymbols }),
+    [items, cfg, heldSymbols],
+  );
 
   const handleSaveScenario = async () => {
     const name = scenarioName.trim() || `${RISK_PROFILE_PRESETS[cfg.riskProfile].label} (${fmtCompactLkr(cfg.capitalLkr)})`;
@@ -219,6 +244,7 @@ export default function OptimizerPage() {
     ex.crashMdd ? `${ex.crashMdd} MDD≥75%` : null,
     ex.highRisk ? `${ex.highRisk} High Risk` : null,
     ex.sellRating ? `${ex.sellRating} Sell` : null,
+    ex.stage34 ? `${ex.stage34} Stage 3/4` : null,
   ].filter(Boolean);
 
   return (
@@ -392,17 +418,38 @@ export default function OptimizerPage() {
           </div>
 
           <label className="block space-y-1">
-            <span className="text-[var(--text-secondary)]">Macro Regime Assumption</span>
+            <span className="text-[var(--text-secondary)]">Macro Mode</span>
             <select
               value={cfg.macroPreset}
               onChange={(e) => setCfg({ ...cfg, macroPreset: e.target.value as OptMacroPreset })}
               className="w-full glass-input px-2.5 py-1.5"
             >
-              <option value="easing">Easing Rates (Tailwind)</option>
-              <option value="neutral">Neutral (Balanced)</option>
-              <option value="tightening">Tightening (Defensive)</option>
+              <option value="live">Live SL Macro (Synced)</option>
+              <option value="easing">What-If: Easing Rates Override</option>
+              <option value="neutral">What-If: Neutral (0 Tilt)</option>
+              <option value="tightening">What-If: Tightening Stress Override</option>
             </select>
+            {cfg.macroPreset !== 'live' && (
+              <div className="text-[10px] text-amber-700 dark:text-amber-300 font-mono">
+                What-If Stress Override active — overriding synced live SL macro scores.
+              </div>
+            )}
           </label>
+
+          {heldSymbols.length > 0 && (
+            <label className="block space-y-1">
+              <span className="text-[var(--text-secondary)]">Allocation Mode ({heldSymbols.length} held)</span>
+              <select
+                value={cfg.rebalanceMode || 'new_portfolio'}
+                onChange={(e) => setCfg({ ...cfg, rebalanceMode: e.target.value as OptRebalanceMode })}
+                className="w-full glass-input px-2.5 py-1.5"
+              >
+                <option value="new_portfolio">New Portfolio</option>
+                <option value="fresh_capital">Fresh Capital (Exclude Held)</option>
+                <option value="full_rebalance">Full Rebalance</option>
+              </select>
+            </label>
+          )}
 
           <div className="space-y-1.5 pt-2 border-t border-[var(--border-subtle)] text-[var(--text-primary)]">
             <label className="flex items-center gap-2 cursor-pointer">
@@ -610,6 +657,29 @@ export default function OptimizerPage() {
                                 Aristocrat
                               </span>
                             )}
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-[var(--border-subtle)] text-[9px] font-mono tabular-nums text-[var(--text-secondary)]">
+                            <div>
+                              <MetricLabel label="Net R:R" term="net r:r" />
+                              <div className="font-semibold text-[var(--text-primary)] truncate" title={st.netRrBlockReason || ''}>
+                                {st.netRrRatio != null ? `${st.netRrRatio.toFixed(2)}×` : (st.netRrBlockReason || '—')}
+                              </div>
+                            </div>
+                            <div>
+                              <MetricLabel label="Macro 1Y R:R" term="macro 1y r:r" />
+                              <div className="font-semibold text-[var(--text-primary)]">
+                                {st.macroRiskRewardRatio != null ? `${st.macroRiskRewardRatio.toFixed(2)}×` : '—'}
+                              </div>
+                            </div>
+                            <div>
+                              <MetricLabel label="1Y Macro Range" term="1y macro range" />
+                              <div className="font-semibold text-[var(--text-primary)] truncate">
+                                {st.macroPriceBear != null && st.macroPriceBase != null && st.macroPriceBull != null
+                                  ? `${st.macroPriceBear.toFixed(0)}/${st.macroPriceBase.toFixed(0)}/${st.macroPriceBull.toFixed(0)}`
+                                  : '—'}
+                              </div>
+                            </div>
                           </div>
 
                           <div className="text-[10px] text-[var(--text-secondary)] leading-snug">

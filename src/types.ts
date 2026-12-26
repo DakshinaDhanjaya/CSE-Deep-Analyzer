@@ -941,16 +941,41 @@ export interface HoldingItem {
   buy_date: string;
   current_price: number;
   cost_basis: number;
+  gross_cost?: number;
   market_value: number;
   pnl: number;
   pnl_pct: number;
+  gross_pnl?: number;
+  gross_pnl_pct?: number;
+  net_cost?: number;
+  net_exit_value?: number;
+  est_round_trip_fees?: number;
+  net_pnl?: number;
+  net_pnl_pct?: number;
+  breakeven_price?: number;
   last_seen_rating: string | null;
   current_rating: Rating;
+  base_rating?: string | null;
   composite: number | null;
+  composite_score?: number | null;
   rating_changed: boolean;
+  fair_value?: number | null;
+  mos_pct?: number | null;
+  net_rr_ratio?: number | null;
+  net_rr_block_reason?: string | null;
+  safety_tier?: string | null;
+  market_stage?: string | null;
+  target_price?: number | null;
+  stop_loss?: number | null;
+  pe_ratio?: number | null;
+  dividend_yield_pct?: number | null;
   macro_impact_score?: number | null;
   macro_stance?: string | null;
   macro_drivers?: string | null;
+  macro_downside_risk_pct?: number | null;
+  macro_price_bear?: number | null;
+  macro_price_base?: number | null;
+  macro_price_bull?: number | null;
 }
 
 export interface WatchlistItem {
@@ -960,10 +985,60 @@ export interface WatchlistItem {
   added_at: string;
   current_price: number | null;
   current_rating: Rating;
+  base_rating?: string | null;
   composite: number | null;
+  composite_score?: number | null;
+  fair_value?: number | null;
+  mos_pct?: number | null;
+  net_rr_ratio?: number | null;
+  net_rr_block_reason?: string | null;
+  safety_tier?: string | null;
+  market_stage?: string | null;
+  target_price?: number | null;
+  stop_loss?: number | null;
+  pe_ratio?: number | null;
+  dividend_yield_pct?: number | null;
   macro_impact_score?: number | null;
   macro_stance?: string | null;
   macro_drivers?: string | null;
+  macro_downside_risk_pct?: number | null;
+  macro_price_bear?: number | null;
+  macro_price_base?: number | null;
+  macro_price_bull?: number | null;
+}
+
+export interface PortfolioTransactionItem {
+  id: string;
+  symbol: string;
+  tx_type: 'BUY' | 'SELL' | 'DIVIDEND' | 'SPLIT';
+  tx_date: string;
+  quantity: number | null;
+  price: number | null;
+  fee_lkr: number;
+  notes?: string;
+  created_at?: string;
+}
+
+export interface PortfolioSummary {
+  total_gross_cost_lkr: number;
+  total_market_value_lkr: number;
+  total_net_cost_lkr: number;
+  total_net_exit_value_lkr: number;
+  gross_unrealized_pnl_lkr: number;
+  gross_unrealized_pnl_pct: number;
+  net_unrealized_pnl_lkr: number;
+  net_unrealized_pnl_pct: number;
+  est_round_trip_fees_lkr: number;
+  realized_pnl_lkr: number;
+  total_dividends_lkr: number;
+  total_fees_paid_lkr: number;
+  total_net_return_lkr: number;
+  weighted_composite_score: number | null;
+  weighted_pe: number | null;
+  weighted_div_yield_pct: number | null;
+  weighted_mos_pct: number | null;
+  weighted_macro_impact: number | null;
+  fee_rate_per_side_pct: number;
 }
 
 export interface PortfolioAlert {
@@ -971,6 +1046,7 @@ export interface PortfolioAlert {
   symbol: string;
   previous_rating: string | null;
   current_rating: Rating;
+  source?: string;
 }
 
 export type BacktestExecutionMode = 'next_open' | 'next_close';

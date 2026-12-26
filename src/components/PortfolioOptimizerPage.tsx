@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
+import { MetricLabel } from './ui/MetricHelp.js';
 import {
   AlertTriangle,
   ArrowRight,
@@ -78,6 +79,16 @@ interface AllocationRow {
   safety_score: number;
   investability_score: number;
   mos_pct: number;
+  fair_value?: number | null;
+  safety_tier?: string | null;
+  market_stage?: string | null;
+  net_rr_ratio?: number | null;
+  net_rr_block_reason?: string | null;
+  macro_risk_reward_ratio?: number | null;
+  macro_price_bear?: number | null;
+  macro_price_base?: number | null;
+  macro_price_bull?: number | null;
+  macro_downside_risk_pct?: number | null;
   div_yield_pct: number;
   pe: number | null;
   expected_annual_return_pct: number;
@@ -1636,6 +1647,15 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                       <th className="px-3 py-2 text-left">Macro Impact</th>
                       <th className="px-3 py-2 text-left">Safety</th>
                       <th className="px-3 py-2 text-right">MOS%</th>
+                      <th className="px-3 py-2 text-right">
+                        <MetricLabel label="Net R:R" term="net r:r" />
+                      </th>
+                      <th className="px-3 py-2 text-right">
+                        <MetricLabel label="Macro 1Y R:R" term="macro 1y r:r" />
+                      </th>
+                      <th className="px-3 py-2 text-right">
+                        <MetricLabel label="1Y Macro Range" term="1y macro range" />
+                      </th>
                       <th className="px-3 py-2 text-right">Div%</th>
                     </tr>
                   </thead>
@@ -1643,7 +1663,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                     {result.execution_plan.sectors.map((sec) => (
                       <Fragment key={sec.sector}>
                         <tr className={isDark ? 'bg-slate-800/80' : 'bg-slate-100/80'}>
-                          <td colSpan={10} className="px-3 py-2">
+                          <td colSpan={13} className="px-3 py-2">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex items-center gap-2">
                                 <span className="font-sans font-bold text-xs">{sec.sector}</span>
@@ -1718,6 +1738,27 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                               </td>
                               <td className="px-3 py-2 text-right">
                                 {alloc ? `${alloc.mos_pct > 0 ? '+' : ''}${alloc.mos_pct}%` : '-'}
+                              </td>
+                              <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                                {alloc?.net_rr_ratio != null ? (
+                                  <span className="font-semibold">{alloc.net_rr_ratio.toFixed(2)}×</span>
+                                ) : (
+                                  <span className={`text-[10px] ${mutedCls}`} title={alloc?.net_rr_block_reason || 'No active R:R'}>
+                                    {alloc?.net_rr_block_reason || '—'}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                                {alloc?.macro_risk_reward_ratio != null ? (
+                                  <span>{alloc.macro_risk_reward_ratio.toFixed(2)}×</span>
+                                ) : (
+                                  <span className={mutedCls}>—</span>
+                                )}
+                              </td>
+                              <td className={`px-3 py-2 text-right tabular-nums whitespace-nowrap text-[10px] ${mutedCls}`}>
+                                {alloc?.macro_price_bear != null && alloc?.macro_price_base != null && alloc?.macro_price_bull != null
+                                  ? `${alloc.macro_price_bear.toFixed(1)} / ${alloc.macro_price_base.toFixed(1)} / ${alloc.macro_price_bull.toFixed(1)}`
+                                  : '—'}
                               </td>
                               <td className="px-3 py-2 text-right">
                                 {alloc ? `${alloc.div_yield_pct.toFixed(2)}%` : '-'}

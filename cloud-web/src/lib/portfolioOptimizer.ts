@@ -12,7 +12,8 @@ import type { ScreenerItem } from '../types.ts';
 import { extractQuantInsights } from './quantInsights.ts';
 
 export type OptRiskProfile = 'conservative' | 'balanced' | 'growth' | 'dividend';
-export type OptMacroPreset = 'easing' | 'neutral' | 'tightening';
+export type OptMacroPreset = 'live' | 'easing' | 'neutral' | 'tightening';
+export type OptRebalanceMode = 'new_portfolio' | 'fresh_capital' | 'full_rebalance';
 
 export interface InstitutionalOptimizerConfig {
   capitalLkr: number;
@@ -33,6 +34,8 @@ export interface InstitutionalOptimizerConfig {
   safeModerateOnly: boolean;
   enableMacroOverlay: boolean;
   macroPreset: OptMacroPreset;
+  rebalanceMode?: OptRebalanceMode;
+  heldSymbols?: string[];
 }
 
 export const RISK_PROFILE_PRESETS: Record<
@@ -118,6 +121,12 @@ export interface EnrichedCandidate {
   fairValue: number | null;
   targetPrice: number | null;
   netRrRatio: number | null;
+  netRrBlockReason: string | null;
+  macroRiskRewardRatio: number | null;
+  macroPriceBear: number | null;
+  macroPriceBase: number | null;
+  macroPriceBull: number | null;
+  macroDownsideRiskPct: number | null;
   actionStatus: string | null;
   marketStage: string | null;
   pe: number | null;
@@ -165,6 +174,7 @@ export interface ExclusionBreakdown {
   crashMdd: number;
   highRisk: number;
   sellRating: number;
+  stage34: number;
   safeFilter: number;
   banksExcluded: number;
 }
@@ -233,14 +243,17 @@ function computeMacroTilt(
   liveMacroImpactScore?: number | null,
 ): number {
   if (!enabled) return 0;
-  // Prefer synced per-stock macro_impact_score (-100..+100 -> bounded [-5.0, +5.0] investability tilt)
-  if (typeof liveMacroImpactScore === 'number' && Number.isFinite(liveMacroImpactScore) && preset === 'neutral') {
-    return clamp(liveMacroImpactScore * 0.05, -5.0, 5.0);
+  // Default ('live'): strictly honor synced per-stock macro_impact_score (-100..+100 -> [-5, +5])
+  if (preset === 'live') {
+    if (typeof liveMacroImpactScore === 'number' && Number.isFinite(liveMacroImpactScore)) {
+      return clamp(liveMacroImpactScore * 0.05, -5.0, 5.0);
+    }
+    return 0;
   }
   if (preset === 'neutral') return 0;
+  // Explicit opt-in what-if stress override presets only
   const isBank = BANK_SECTORS.has(sector);
   if (preset === 'easing') return isBank ? 4.5 : 2.0;
-  // tightening
   return isBank ? -3.0 : -1.5;
 }
 
@@ -257,9 +270,13 @@ export function runInstitutionalOptimizer(
     crashMdd: 0,
     highRisk: 0,
     sellRating: 0,
+    stage34: 0,
     safeFilter: 0,
     banksExcluded: 0,
   };
+
+  const heldSet = new Set((cfg.heldSymbols || []).map((s) => s.toUpperCase()));
+  const rebMode: OptRebalanceMode = cfg.rebalanceMode || 'new_portfolio';
 
   const eligible: EnrichedCandidate[] = [];
 
@@ -278,7 +295,9 @@ export function runInstitutionalOptimizer(
     const isCrash = q.maxDrawdown252d !== null && q.maxDrawdown252d >= 75;
     const isHighRisk = it.safety_tier === 'High Risk';
     const isSell = it.rating === 'Sell' || it.rating === 'Strong Sell';
-    const isStage4 = (it.market_stage || '').startsWith('Stage 4');
+    const stageStr = it.market_stage || '';
+    const isStage3 = stageStr.startsWith('Stage 3');
+    const isStage4 = stageStr.startsWith('Stage 4');
     const isSevereFlag = flags.some((f) => SEVERE_TRAP_FLAGS.has(f)) || redFlags.some((f) => SEVERE_TRAP_FLAGS.has(f));
 
     const trapReasons: string[] = [];
@@ -289,7 +308,8 @@ export function runInstitutionalOptimizer(
     if (isCrash) trapReasons.push('MDD ≥75%');
     if (isHighRisk || isSevereFlag) trapReasons.push('High Risk');
     if (isSell) trapReasons.push(it.rating);
-    if (isStage4) trapReasons.push('Stage 4');
+    if (isStage3) trapReasons.push('Stage 3 (Distribution)');
+    if (isStage4) trapReasons.push('Stage 4 (Downtrend)');
 
     const isTrap = trapReasons.length > 0;
 
@@ -307,8 +327,12 @@ export function runInstitutionalOptimizer(
       else if (isCrash) exclusions.crashMdd += 1;
       else if (isHighRisk || isSevereFlag) exclusions.highRisk += 1;
       else if (isSell) exclusions.sellRating += 1;
-      else if (isStage4) exclusions.highRisk += 1;
+      else if (isStage3 || isStage4) exclusions.stage34 += 1;
       exclusions.totalExcluded += 1;
+      continue;
+    }
+
+    if (rebMode === 'fresh_capital' && heldSet.has(it.symbol.toUpperCase())) {
       continue;
     }
 
@@ -389,6 +413,24 @@ export function runInstitutionalOptimizer(
       fairValue: it.fair_value ?? null,
       targetPrice: it.target_price ?? null,
       netRrRatio: it.net_rr_ratio ?? null,
+      netRrBlockReason:
+        typeof raw.net_rr_block_reason === 'string' && raw.net_rr_block_reason
+          ? raw.net_rr_block_reason
+          : it.net_rr_ratio == null
+            ? it.rating === 'Sell' || it.rating === 'Strong Sell' || it.safety_tier === 'High Risk'
+              ? 'Blocked: Sell/Risk'
+              : it.fair_value != null && it.price != null && it.fair_value <= it.price * 1.023
+                ? 'FV ≤ 1.023× Px'
+                : 'No active R:R'
+            : null,
+      macroRiskRewardRatio:
+        typeof raw.macro_risk_reward_ratio === 'number' && Number.isFinite(raw.macro_risk_reward_ratio)
+          ? raw.macro_risk_reward_ratio
+          : null,
+      macroPriceBear: it.macro_price_bear ?? null,
+      macroPriceBase: it.macro_price_base ?? null,
+      macroPriceBull: it.macro_price_bull ?? null,
+      macroDownsideRiskPct: it.macro_downside_risk_pct ?? null,
       actionStatus: it.action_status ?? null,
       marketStage: it.market_stage ?? null,
       pe: it.pe ?? null,
