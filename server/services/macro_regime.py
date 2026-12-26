@@ -363,6 +363,35 @@ DEFAULT_SECTOR_TOP10_BETAS: Dict[str, float] = {
     'political_regulatory': 0.45,
 }
 
+CANONICAL_20_CSE_SECTORS: Tuple[str, ...] = (
+    'Automobiles & Components',
+    'Banks',
+    'Capital Goods',
+    'Commercial & Professional Services',
+    'Consumer Durables & Apparel',
+    'Consumer Services',
+    'Diversified Financials',
+    'Energy',
+    'Food, Beverage & Tobacco',
+    'Health Care Equipment & Services',
+    'Household & Personal Products',
+    'Insurance',
+    'Listed Equity',
+    'Materials',
+    'Real Estate Management & Development',
+    'Retailing',
+    'Software & Services',
+    'Telecommunication Services',
+    'Transportation',
+    'Utilities',
+)
+
+_REAL_ESTATE_TOP10_BETAS: Dict[str, float] = {
+    'rates_curve': 0.75, 'inflation': 0.30, 'fx_usd_lkr': 0.20, 'reserves_cover': 0.25,
+    'fiscal_tax': 0.45, 'imf_debt': 0.40, 'gdp_credit': 0.60, 'remittances_tourism': 0.35,
+    'commodities_freight': 0.20, 'political_regulatory': 0.65,
+}
+
 SECTOR_TOP10_BETAS: Dict[str, Dict[str, float]] = {
     'Banks': {
         'rates_curve': 0.65, 'inflation': 0.20, 'fx_usd_lkr': 0.25, 'reserves_cover': 0.35,
@@ -424,11 +453,29 @@ SECTOR_TOP10_BETAS: Dict[str, Dict[str, float]] = {
         'fiscal_tax': 0.25, 'imf_debt': 0.20, 'gdp_credit': 0.30, 'remittances_tourism': 0.20,
         'commodities_freight': 0.20, 'political_regulatory': 0.30,
     },
-    'Real Estate': {
-        'rates_curve': 0.75, 'inflation': 0.30, 'fx_usd_lkr': 0.20, 'reserves_cover': 0.25,
-        'fiscal_tax': 0.45, 'imf_debt': 0.40, 'gdp_credit': 0.60, 'remittances_tourism': 0.35,
-        'commodities_freight': 0.20, 'political_regulatory': 0.65,
+    'Real Estate': dict(_REAL_ESTATE_TOP10_BETAS),
+    'Real Estate Management & Development': dict(_REAL_ESTATE_TOP10_BETAS),
+    'Consumer Durables & Apparel': {
+        'rates_curve': 0.30, 'inflation': 0.20, 'fx_usd_lkr': -0.40, 'reserves_cover': 0.15,
+        'fiscal_tax': 0.30, 'imf_debt': 0.20, 'gdp_credit': 0.25, 'remittances_tourism': 0.20,
+        'commodities_freight': 0.55, 'political_regulatory': 0.35,
     },
+    'Commercial & Professional Services': {
+        'rates_curve': 0.45, 'inflation': 0.35, 'fx_usd_lkr': 0.15, 'reserves_cover': 0.25,
+        'fiscal_tax': 0.50, 'imf_debt': 0.35, 'gdp_credit': 0.60, 'remittances_tourism': 0.25,
+        'commodities_freight': 0.20, 'political_regulatory': 0.45,
+    },
+    'Household & Personal Products': {
+        'rates_curve': 0.30, 'inflation': 0.60, 'fx_usd_lkr': 0.45, 'reserves_cover': 0.35,
+        'fiscal_tax': 0.35, 'imf_debt': 0.20, 'gdp_credit': 0.35, 'remittances_tourism': 0.25,
+        'commodities_freight': 0.45, 'political_regulatory': 0.30,
+    },
+    'Software & Services': {
+        'rates_curve': 0.15, 'inflation': 0.15, 'fx_usd_lkr': -0.55, 'reserves_cover': 0.15,
+        'fiscal_tax': 0.45, 'imf_debt': 0.20, 'gdp_credit': 0.25, 'remittances_tourism': 0.15,
+        'commodities_freight': 0.05, 'political_regulatory': 0.45,
+    },
+    'Listed Equity': dict(DEFAULT_SECTOR_TOP10_BETAS),
     'Transportation': {
         'rates_curve': 0.30, 'inflation': 0.25, 'fx_usd_lkr': -0.35, 'reserves_cover': 0.20,
         'fiscal_tax': 0.35, 'imf_debt': 0.25, 'gdp_credit': 0.40, 'remittances_tourism': 0.75,
@@ -479,7 +526,12 @@ def compute_stock_macro_overlay(
     weight_norm = 0.0
 
     if use_top10 and t10_cats is not None:
-        betas_10 = dict(SECTOR_TOP10_BETAS.get(canon_sec, DEFAULT_SECTOR_TOP10_BETAS))
+        raw_sec_key = str(sector or '').strip()
+        betas_10 = dict(
+            SECTOR_TOP10_BETAS.get(canon_sec)
+            or SECTOR_TOP10_BETAS.get(raw_sec_key)
+            or DEFAULT_SECTOR_TOP10_BETAS
+        )
         if high_leverage:
             # Bounded <= 1.25x / 1.15x to avoid double-counting against the Quality pillar
             betas_10['rates_curve'] = betas_10.get('rates_curve', 0.45) * 1.25
@@ -553,7 +605,7 @@ def compute_stock_macro_overlay(
                         sector_tilts[c_key] = clamp(float(sv['tilt']), -0.25, 0.25)
                     except (TypeError, ValueError):
                         pass
-    ai_tilt = sector_tilts.get(canon_sec, 0.0)
+    ai_tilt = 0.0 if macro_snap.get('_derived_sector_tilts') else sector_tilts.get(canon_sec, 0.0)
 
     active_events = event_overlays if event_overlays is not None else macro_snap.get('active_event_overlays')
     event_delta = compute_active_event_delta(
@@ -1295,11 +1347,11 @@ def compute_sector_macro_impacts(
     macro_snap: Dict[str, Any],
     event_overlays: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
-    """Compute differentiated macro impact across all CSE/GICS sectors."""
+    """Compute differentiated macro impact across all 20 canonical CSE sectors."""
     overlays = event_overlays if event_overlays is not None else macro_snap.get('active_event_overlays')
     if not isinstance(overlays, list):
         overlays = []
-    sectors = list(SECTOR_MACRO_BETAS.keys())
+    sectors = list(CANONICAL_20_CSE_SECTORS)
     if 'Plantations' not in sectors:
         sectors.append('Plantations')
     results: List[Dict[str, Any]] = []
@@ -1332,6 +1384,22 @@ def compute_sector_macro_impacts(
         )
     results.sort(key=lambda x: x['macro_impact_score'], reverse=True)
     return results
+
+
+def derive_sector_tilts_from_impacts(
+    macro_snap: Dict[str, Any],
+    event_overlays: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, float]:
+    """Derive bounded [-0.25, +0.25] tilts across all 20 canonical CSE sectors without double-counting."""
+    clean_snap = {**macro_snap, 'sector_tilts': {}, '_derived_sector_tilts': True}
+    impacts = compute_sector_macro_impacts(clean_snap, event_overlays=event_overlays)
+    out: Dict[str, float] = {}
+    for item in impacts:
+        sec = str(item.get('sector') or '')
+        if sec not in CANONICAL_20_CSE_SECTORS:
+            continue
+        out[sec] = round(clamp(float(item.get('macro_impact_score') or 0.0) / 100.0, -0.25, 0.25), 3)
+    return out
 
 
 def _spearman_rank_ic(xs: List[float], ys: List[float]) -> Optional[float]:
@@ -1501,6 +1569,11 @@ def get_current_macro_regime() -> Dict[str, Any]:
     snap['interactions'] = compute_macro_interactions(snap)
     snap['macro_regime_version'] = 'top10_v2_calibrated'
     snap['macro_coverage'] = top10.get('coverage')
+    existing_tilts = snap.get('sector_tilts') or {}
+    has_explicit_tilts = any(abs(float(v)) > 1e-6 for v in existing_tilts.values() if isinstance(v, (int, float)))
+    if not has_explicit_tilts:
+        snap['_derived_sector_tilts'] = True
+        snap['sector_tilts'] = derive_sector_tilts_from_impacts(snap, event_overlays=active_events)
     snap['sector_macro_impacts'] = compute_sector_macro_impacts(snap, event_overlays=active_events)
     snap['calibration_meta'] = {
         'calibration_version': 'top10_v2_calibrated',
@@ -1920,7 +1993,7 @@ def _build_call_sectors_external_prompt(
         '  "regime_label": null,\n'
         '  "summary": "2-3 sentence synthesis grounded ONLY in the evidence",\n'
         '  "forward_risks": [],\n'
-        '  "sector_tilts": {"Banks": 0.0, "Diversified Financials": 0.0, "Consumer Services": 0.0, "Materials": 0.0, "Capital Goods": 0.0, "Food, Beverage & Tobacco": 0.0, "Energy": 0.0, "Utilities": 0.0, "Telecommunication Services": 0.0, "Retailing": 0.0, "Real Estate": 0.0, "Insurance": 0.0, "Health Care Equipment & Services": 0.0, "Transportation": 0.0},\n'
+        '  "sector_tilts": {"Automobiles & Components": 0.0, "Banks": 0.0, "Capital Goods": 0.0, "Commercial & Professional Services": 0.0, "Consumer Durables & Apparel": 0.0, "Consumer Services": 0.0, "Diversified Financials": 0.0, "Energy": 0.0, "Food, Beverage & Tobacco": 0.0, "Health Care Equipment & Services": 0.0, "Household & Personal Products": 0.0, "Insurance": 0.0, "Listed Equity": 0.0, "Materials": 0.0, "Real Estate Management & Development": 0.0, "Retailing": 0.0, "Software & Services": 0.0, "Telecommunication Services": 0.0, "Transportation": 0.0, "Utilities": 0.0},\n'
         '  "sector_catalysts": {},\n'
         '  "quotes": {"tourism_revenue_yoy_pct": "exact verbatim quote if non-null", "private_credit_growth_pct": "exact verbatim quote if non-null"},\n'
         '  "sources": [{"organization": "SLTDA", "title": "Tourism Report", "url": "https://www.sltda.gov.lk/...", "date": "YYYY-MM-DD"}]\n'
@@ -2388,7 +2461,18 @@ def refresh_macro_regime_with_ai(force: bool = False) -> Dict[str, Any]:
         'sector_catalysts': sector_catalysts,
         'created_at': now.isoformat(),
     }
+    has_explicit_tilts = any(abs(float(v)) > 1e-6 for v in sector_tilts.values())
+    if not has_explicit_tilts:
+        snap['_derived_sector_tilts'] = True
+        snap['top10_macro'] = compute_top10_macro_score(indicators, event_overlays=list_active_event_overlays(conn))
+        snap['sector_tilts'] = derive_sector_tilts_from_impacts(snap)
+    else:
+        for c_sec_name in CANONICAL_20_CSE_SECTORS:
+            snap['sector_tilts'].setdefault(c_sec_name, 0.0)
     saved = _save_snapshot(conn, snap)
+    if not has_explicit_tilts:
+        saved['_derived_sector_tilts'] = True
+        saved['top10_macro'] = snap['top10_macro']
     sync_scores_macro_impact(saved)
 
     extracted_counts = [mon_count, fx_count, fis_count + (2 if c_fis else 0), sec_count + len(sector_tilts)]

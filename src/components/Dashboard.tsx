@@ -5,6 +5,7 @@ import { getChartTheme, useTheme } from '../lib/theme.js';
 import { getBadgeClass, getThemeTokens } from '../theme.js';
 import type { ScreenerRow } from '../types.js';
 import { KpiCard, PageHeader, PageShell, StatusBadge } from './ui/PagePrimitives.js';
+import { MetricLabel } from './ui/MetricHelp.js';
 
 export default function Dashboard({
   onExplore,
@@ -27,6 +28,7 @@ export default function Dashboard({
   const [syncing, setSyncing] = useState(false);
 
   const [showApiPreview, setShowApiPreview] = useState(false);
+  const [showSectorMacroGrid, setShowSectorMacroGrid] = useState(false);
 
   const syncCompanies = async (sectorsData: any[]): Promise<boolean> => {
     try {
@@ -317,17 +319,83 @@ export default function Dashboard({
               </span>
             )}
           </div>
-          {onOpenOptimizer && (
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={onOpenOptimizer}
+              onClick={() => setShowSectorMacroGrid((v) => !v)}
               className={`px-3 py-1 text-[11px] uppercase ${t.secondaryBtn}`}
             >
-              Open Macro &amp; Optimizer →
+              {showSectorMacroGrid ? 'Hide 20 Sectors ▴' : 'All 20 Sectors ▾'}
             </button>
-          )}
+            {onOpenOptimizer && (
+              <button
+                type="button"
+                onClick={onOpenOptimizer}
+                className={`px-3 py-1 text-[11px] uppercase ${t.secondaryBtn}`}
+              >
+                Open Macro &amp; Optimizer →
+              </button>
+            )}
+          </div>
         </div>
       )}
+
+      {macroSnap && showSectorMacroGrid && (() => {
+        const bySec = new Map<string, number[]>();
+        for (const row of screenerRows) {
+          if (row.sector && typeof row.macro_impact_score === 'number' && Number.isFinite(row.macro_impact_score)) {
+            const arr = bySec.get(row.sector) || [];
+            arr.push(row.macro_impact_score);
+            bySec.set(row.sector, arr);
+          }
+        }
+        const fallbackMap = new Map<string, number>();
+        for (const sm of macroSnap.sector_macro_impacts || []) {
+          if (sm?.sector && sm.sector !== 'Plantations' && typeof sm.macro_impact_score === 'number') {
+            fallbackMap.set(sm.sector, sm.macro_impact_score);
+          }
+        }
+        const secSet = new Set<string>([...Array.from(bySec.keys()), ...Array.from(fallbackMap.keys())]);
+        const list = Array.from(secSet)
+          .map((sec) => {
+            const vals = bySec.get(sec) || [];
+            const avg = vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : fallbackMap.get(sec) ?? 0;
+            const stance = avg >= 12 ? 'Tailwind' : avg <= -12 ? 'Headwind' : 'Neutral';
+            return { sector: sec, score: avg, stance, count: vals.length };
+          })
+          .sort((a, b) => b.score - a.score);
+        return (
+          <div className={`${t.card} p-3.5 space-y-2.5`}>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+              <span className={`font-bold uppercase tracking-wider ${t.heading}`}>
+                <MetricLabel label={`All ${list.length} CSE Sectors — Live SL Macro Impact`} term="1y macro range" />
+              </span>
+              <span className={`font-mono ${t.muted}`}>
+                ≥ +12 Tailwind · −12 to +12 Neutral · ≤ −12 Headwind
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-2 text-[11px]">
+              {list.map((s) => (
+                <div
+                  key={s.sector}
+                  className={`${t.subCard} px-2.5 py-2 flex items-center justify-between gap-2`}
+                >
+                  <div className="min-w-0">
+                    <div className={`font-semibold truncate ${t.heading}`} title={s.sector}>{s.sector}</div>
+                    <div className={`text-[10px] font-mono ${t.muted}`}>{s.count} stocks</div>
+                  </div>
+                  <StatusBadge
+                    variant={s.stance === 'Tailwind' ? 'emerald' : s.stance === 'Headwind' ? 'rose' : 'amber'}
+                    className="shrink-0 font-mono tabular-nums"
+                  >
+                    {s.score >= 0 ? '+' : ''}{s.score.toFixed(1)} · {s.stance}
+                  </StatusBadge>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 shrink-0">
         {aspi && (

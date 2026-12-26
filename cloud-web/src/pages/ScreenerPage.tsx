@@ -203,6 +203,7 @@ export default function ScreenerPage() {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [expandedSym, setExpandedSym] = useState<string | null>(null);
   const [applySlMacro, setApplySlMacro] = useState<boolean>(true);
+  const [showAllSectors, setShowAllSectors] = useState<boolean>(false);
 
   const [q, setQ] = useState('');
   const [rating, setRating] = useState(searchParams.get('rating') || 'All');
@@ -362,20 +363,61 @@ export default function ScreenerPage() {
   const viewItems = useMemo(() => items.map(effItem), [items, applySlMacro]);
 
   const sectorMacroSummary = useMemo(() => {
-    const bySec = new Map<string, number[]>();
+    const bySec = new Map<string, ScreenerItem[]>();
     for (const it of items) {
-      if (it.macro_impact_score == null || !Number.isFinite(it.macro_impact_score)) continue;
+      if (!it.sector) continue;
       const arr = bySec.get(it.sector) || [];
-      arr.push(it.macro_impact_score);
+      arr.push(it);
       bySec.set(it.sector, arr);
     }
-    const ranked = Array.from(bySec.entries()).map(([sec, vals]) => ({
-      sector: sec,
-      avg: vals.reduce((a, b) => a + b, 0) / vals.length,
-    }));
-    const resilient = [...ranked].filter((x) => x.avg >= 2).sort((a, b) => b.avg - a.avg).slice(0, 4);
-    const headwind = [...ranked].filter((x) => x.avg <= -2).sort((a, b) => a.avg - b.avg).slice(0, 4);
-    return { resilient, headwind };
+    const allSectors = Array.from(bySec.entries())
+      .map(([sec, list]) => {
+        const macroVals = list
+          .map((x) => x.macro_impact_score)
+          .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+        const macroScore =
+          macroVals.length > 0
+            ? macroVals.reduce((a, b) => a + b, 0) / macroVals.length
+            : null;
+        const stance: 'Tailwind' | 'Neutral' | 'Headwind' =
+          macroScore == null
+            ? 'Neutral'
+            : macroScore >= 12
+              ? 'Tailwind'
+              : macroScore <= -12
+                ? 'Headwind'
+                : 'Neutral';
+        const comps = list
+          .map((x) => x.composite)
+          .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+        const avgComp = comps.length > 0 ? comps.reduce((a, b) => a + b, 0) / comps.length : null;
+        const mosList = list
+          .map((x) => x.mos_pct)
+          .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+          .sort((a, b) => a - b);
+        const medMos =
+          mosList.length > 0
+            ? mosList.length % 2 === 1
+              ? mosList[(mosList.length - 1) / 2]
+              : (mosList[mosList.length / 2 - 1] + mosList[mosList.length / 2]) / 2
+            : null;
+        const buyCnt = list.filter((x) => x.rating === 'Strong Buy' || x.rating === 'Buy').length;
+        return {
+          sector: sec,
+          count: list.length,
+          buyCnt,
+          avgComp,
+          medMos,
+          macroScore,
+          stance,
+        };
+      })
+      .sort((a, b) => (b.macroScore ?? -999) - (a.macroScore ?? -999));
+
+    const scoredSectors = allSectors.filter((s) => s.macroScore != null);
+    const topRes = scoredSectors.slice(0, 3);
+    const botHead = scoredSectors.slice(-3).reverse();
+    return { allSectors, topRes, botHead };
   }, [items]);
 
   const filtered = useMemo(() => {
@@ -616,48 +658,118 @@ export default function ScreenerPage() {
         </div>
       </div>
 
-      {/* Sector Macro Alignment Strip (Investor-Friendly) */}
-      {(sectorMacroSummary.resilient.length > 0 || sectorMacroSummary.headwind.length > 0) && (
-        <div className="glass-card px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-              <MetricLabel label="Sector Macro Alignment" term="1y macro range" />
-            </span>
-            {sectorMacroSummary.resilient.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1">
-                <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">Tailwinds:</span>
-                {sectorMacroSummary.resilient.map((s) => (
-                  <button
-                    key={s.sector}
-                    type="button"
-                    onClick={() => setSector(sector === s.sector ? 'All' : s.sector)}
-                    className="px-1.5 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium hover:opacity-85"
-                  >
-                    {s.sector} ({fmtSigned(s.avg, 1)})
-                  </button>
-                ))}
-              </div>
-            )}
-            {sectorMacroSummary.headwind.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1">
-                <span className="text-[10px] text-rose-600 dark:text-rose-400 font-semibold ml-1">Headwinds:</span>
-                {sectorMacroSummary.headwind.map((s) => (
-                  <button
-                    key={s.sector}
-                    type="button"
-                    onClick={() => setSector(sector === s.sector ? 'All' : s.sector)}
-                    className="px-1.5 py-0.5 rounded border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[10px] font-medium hover:opacity-85"
-                  >
-                    {s.sector} ({fmtSigned(s.avg, 1)})
-                  </button>
-                ))}
-              </div>
-            )}
+      {/* Sector Macro Alignment Strip (Investor-Friendly, 20-Sector Parity) */}
+      {sectorMacroSummary.allSectors.length > 0 && (
+        <div className="space-y-2">
+          <div className="glass-card px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                <MetricLabel label="Sector Macro Alignment:" term="1y macro range" />
+              </span>
+              {sectorMacroSummary.topRes.map((s) => (
+                <button
+                  key={`res-${s.sector}`}
+                  type="button"
+                  onClick={() => setSector(sector === s.sector ? 'All' : s.sector)}
+                  className={`px-1.5 py-0.5 rounded border text-[10px] font-medium hover:opacity-85 ${
+                    s.stance === 'Tailwind'
+                      ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : s.stance === 'Headwind'
+                        ? 'border-rose-500/35 bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                        : 'border-amber-500/35 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                  }`}
+                  title={`${s.sector}: ${s.stance} (click to filter)`}
+                >
+                  {s.sector} {s.macroScore != null ? fmtSigned(s.macroScore, 1) : '—'}
+                </button>
+              ))}
+              {sectorMacroSummary.botHead.map((s) => (
+                <button
+                  key={`hd-${s.sector}`}
+                  type="button"
+                  onClick={() => setSector(sector === s.sector ? 'All' : s.sector)}
+                  className={`px-1.5 py-0.5 rounded border text-[10px] font-medium hover:opacity-85 ${
+                    s.stance === 'Headwind'
+                      ? 'border-rose-500/35 bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                      : s.stance === 'Tailwind'
+                        ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                        : 'border-amber-500/35 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                  }`}
+                  title={`${s.sector}: ${s.stance} (click to filter)`}
+                >
+                  {s.sector} {s.macroScore != null ? fmtSigned(s.macroScore, 1) : '—'}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {!applySlMacro && (
+                <span className="text-[10px] font-mono text-amber-700 dark:text-amber-300">
+                  Showing pure base fundamentals (SL Macro OFF)
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowAllSectors((v) => !v)}
+                className="px-2 py-0.5 rounded-[var(--radius-chip)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-[10px] font-sans font-semibold transition-colors whitespace-nowrap"
+              >
+                {showAllSectors
+                  ? `Hide ${sectorMacroSummary.allSectors.length} Sectors ▴`
+                  : `All ${sectorMacroSummary.allSectors.length} Sectors ▾`}
+              </button>
+            </div>
           </div>
-          {!applySlMacro && (
-            <span className="text-[10px] font-mono text-amber-600 dark:text-amber-300">
-              Showing pure base fundamentals (SL Macro OFF)
-            </span>
+
+          {showAllSectors && (
+            <div className="glass-card p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                <span className="font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                  <MetricLabel
+                    label={`All ${sectorMacroSummary.allSectors.length} CSE Sectors — Macro & Valuation Breakdown`}
+                    term="1y macro range"
+                  />
+                </span>
+                <span className="font-mono text-[var(--text-muted)]">
+                  ≥ +12 Tailwind · −12 to +12 Neutral · ≤ −12 Headwind · Click any sector to filter
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-2 text-[11px]">
+                {sectorMacroSummary.allSectors.map((s) => (
+                  <button
+                    key={s.sector}
+                    type="button"
+                    onClick={() => setSector(sector === s.sector ? 'All' : s.sector)}
+                    className={`text-left glass-sub p-2.5 space-y-1.5 border transition-colors ${
+                      sector === s.sector
+                        ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]/40'
+                        : 'border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-1.5">
+                      <span className="font-semibold leading-tight truncate text-[var(--text-primary)]" title={s.sector}>
+                        {s.sector}
+                      </span>
+                      <span
+                        className={`shrink-0 px-1.5 py-0.5 rounded border font-mono tabular-nums text-[9px] font-semibold ${
+                          s.stance === 'Tailwind'
+                            ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                            : s.stance === 'Headwind'
+                              ? 'bg-rose-500/15 border-rose-500/35 text-rose-700 dark:text-rose-300'
+                              : 'bg-amber-500/15 border-amber-500/35 text-amber-800 dark:text-amber-300'
+                        }`}
+                      >
+                        {s.macroScore != null ? fmtSigned(s.macroScore, 1) : '—'} · {s.stance}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[10px] font-mono tabular-nums text-[var(--text-muted)]">
+                      <span>Stocks: <strong className="text-[var(--text-primary)]">{s.count}</strong></span>
+                      <span>Buy/SB: <strong className="text-[var(--text-primary)]">{s.buyCnt}</strong></span>
+                      <span>Avg Sc: <strong className="text-[var(--text-primary)]">{fmtNum(s.avgComp, 1)}</strong></span>
+                      <span>Med MoS: <strong className="text-[var(--text-primary)]">{s.medMos != null ? fmtSigned(s.medMos, 1, '%') : '—'}</strong></span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
         </div>
       )}

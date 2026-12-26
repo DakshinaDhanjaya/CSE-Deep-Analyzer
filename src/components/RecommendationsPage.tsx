@@ -107,6 +107,7 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
   const [compareTray, setCompareTray] = useState<string[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
   const [drawerMetricFilter, setDrawerMetricFilter] = useState('');
+  const [showAllSectors, setShowAllSectors] = useState(false);
 
   const toggleCompare = (sym: string) => {
     setCompareTray((prev) => {
@@ -1123,71 +1124,176 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
         })}
       </div>
 
-      {(macroContext?.sector_macro_impacts?.length || macroContext?.interactions) ? (() => {
-        const secs = [...(macroContext.sector_macro_impacts || [])].sort(
-          (a, b) => b.macro_impact_score - a.macro_impact_score
-        );
-        const topRes = secs.slice(0, 3);
-        const botHead = secs.slice(-3).reverse();
-        const activeInters = macroContext.interactions
+      {(macroContext?.sector_macro_impacts?.length || macroContext?.interactions || items.length > 0) ? (() => {
+        const bySec = new Map<string, ScreenerRow[]>();
+        for (const it of items) {
+          if (!it.sector) continue;
+          const arr = bySec.get(it.sector) || [];
+          arr.push(it);
+          bySec.set(it.sector, arr);
+        }
+        const fallbackMap = new Map<string, { score: number; stance: string }>();
+        for (const sm of macroContext?.sector_macro_impacts || []) {
+          if (sm?.sector && sm.sector !== 'Plantations') {
+            fallbackMap.set(sm.sector, {
+              score: Number(sm.macro_impact_score ?? 0),
+              stance: String(sm.macro_stance || 'Neutral'),
+            });
+          }
+        }
+        const allSecNames = Array.from(new Set([...Array.from(bySec.keys()), ...Array.from(fallbackMap.keys())]));
+        const allSectors = allSecNames
+          .map((sec) => {
+            const list = bySec.get(sec) || [];
+            const macroVals = list
+              .map((x) => x.macro_impact_score)
+              .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+            const avgMacro =
+              macroVals.length > 0
+                ? macroVals.reduce((a, b) => a + b, 0) / macroVals.length
+                : (fallbackMap.get(sec)?.score ?? 0);
+            const stance = avgMacro >= 12 ? 'Tailwind' : avgMacro <= -12 ? 'Headwind' : 'Neutral';
+            const comps = list
+              .map((x) => x.composite)
+              .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+            const avgComp = comps.length > 0 ? comps.reduce((a, b) => a + b, 0) / comps.length : null;
+            const mosList = list
+              .map((x) => x.margin_of_safety_pct)
+              .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+              .sort((a, b) => a - b);
+            const medMos =
+              mosList.length > 0
+                ? mosList.length % 2 === 1
+                  ? mosList[(mosList.length - 1) / 2]
+                  : (mosList[mosList.length / 2 - 1] + mosList[mosList.length / 2]) / 2
+                : null;
+            const buyCnt = list.filter((x) => x.rating === 'Strong Buy' || x.rating === 'Buy').length;
+            return { sector: sec, count: list.length, buyCnt, avgComp, medMos, macroScore: avgMacro, stance };
+          })
+          .sort((a, b) => b.macroScore - a.macroScore);
+
+        const topRes = allSectors.slice(0, 3);
+        const botHead = [...allSectors].slice(-3).reverse();
+        const activeInters = macroContext?.interactions
           ? (Object.entries(macroContext.interactions) as Array<
               [string, { active: boolean; label: string; intensity: number; sectors: string[] }]
             >).filter(([, v]) => v?.active)
           : [];
-        if (topRes.length === 0 && activeInters.length === 0) return null;
+        if (allSectors.length === 0 && activeInters.length === 0) return null;
         return (
-          <div className={`${t.card} px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono`}>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className={`font-bold uppercase tracking-wider ${t.muted}`}>
-                Sector Macro Alignment:
-              </span>
-              {topRes.map((s) => (
-                <StatusBadge
-                  key={`res-${s.sector}`}
-                  variant={s.macro_impact_score >= 0 ? 'emerald' : 'slate'}
-                  title={`Macro stance: ${s.macro_stance}`}
+          <div className="space-y-2">
+            <div className={`${t.card} px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono`}>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className={`font-bold uppercase tracking-wider ${t.muted}`}>
+                  <MetricLabel label="Sector Macro Alignment:" term="1y macro range" />
+                </span>
+                {topRes.map((s) => (
+                  <button
+                    key={`res-${s.sector}`}
+                    type="button"
+                    onClick={() => setSector(sector === s.sector ? 'ALL' : s.sector)}
+                    className="hover:opacity-85"
+                    title={`${s.sector}: ${s.stance} (click to filter)`}
+                  >
+                    <StatusBadge variant={s.stance === 'Tailwind' ? 'emerald' : s.stance === 'Headwind' ? 'rose' : 'amber'}>
+                      {s.sector} {s.macroScore >= 0 ? '+' : ''}{s.macroScore.toFixed(1)}
+                    </StatusBadge>
+                  </button>
+                ))}
+                {botHead.map((s) => (
+                  <button
+                    key={`hd-${s.sector}`}
+                    type="button"
+                    onClick={() => setSector(sector === s.sector ? 'ALL' : s.sector)}
+                    className="hover:opacity-85"
+                    title={`${s.sector}: ${s.stance} (click to filter)`}
+                  >
+                    <StatusBadge variant={s.stance === 'Headwind' ? 'rose' : s.stance === 'Tailwind' ? 'emerald' : 'amber'}>
+                      {s.sector} {s.macroScore >= 0 ? '+' : ''}{s.macroScore.toFixed(1)}
+                    </StatusBadge>
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowAllSectors((v) => !v)}
+                  className={`px-2 py-0.5 text-[10px] font-sans font-semibold ${t.secondaryBtn}`}
                 >
-                  {s.sector} {s.macro_impact_score >= 0 ? '+' : ''}{s.macro_impact_score.toFixed(0)}
-                </StatusBadge>
-              ))}
-              {botHead.map((s) => (
-                <StatusBadge
-                  key={`hd-${s.sector}`}
-                  variant={s.macro_impact_score <= -15 ? 'rose' : 'amber'}
-                  title={`Macro stance: ${s.macro_stance}`}
-                >
-                  {s.sector} {s.macro_impact_score >= 0 ? '+' : ''}{s.macro_impact_score.toFixed(0)}
-                </StatusBadge>
-              ))}
+                  {showAllSectors ? `Hide ${allSectors.length} Sectors ▴` : `All ${allSectors.length} Sectors ▾`}
+                </button>
+                {activeInters.map(([k, inter]) => (
+                  <StatusBadge
+                    key={k}
+                    variant={k === 'credit_easing_tailwind' ? 'emerald' : 'rose'}
+                    title={`Active Interaction: ${inter.label} (${Math.round(inter.intensity * 100)}%)`}
+                  >
+                    {inter.label}
+                  </StatusBadge>
+                ))}
+                {macroContext?.calibration_meta && (
+                  <StatusBadge
+                    variant={macroContext.calibration_meta.status === 'calibrated' ? 'emerald' : 'slate'}
+                    title={`Macro Calibration: ${macroContext.calibration_meta.mode || 'prior_anchored'} | Alpha: ${macroContext.calibration_meta.shrinkage_alpha ?? '-'}`}
+                  >
+                    {macroContext.calibration_meta.status === 'calibrated'
+                      ? `Calibrated (n=${macroContext.calibration_meta.n_periods ?? '?'})`
+                      : macroContext.calibration_meta.n_periods != null
+                        ? `Prior-Only (n=${macroContext.calibration_meta.n_periods})`
+                        : 'Prior-Only'}
+                  </StatusBadge>
+                )}
+                {macroContext?.top10_macro?.low_confidence && (
+                  <StatusBadge variant="amber" title="Fewer than 60% of Top-10 macro weights populated">
+                    Low Macro Coverage
+                  </StatusBadge>
+                )}
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {activeInters.map(([k, inter]) => (
-                <StatusBadge
-                  key={k}
-                  variant={k === 'credit_easing_tailwind' ? 'emerald' : 'rose'}
-                  title={`Active Interaction: ${inter.label} (${Math.round(inter.intensity * 100)}%)`}
-                >
-                  {inter.label}
-                </StatusBadge>
-              ))}
-              {macroContext.calibration_meta && (
-                <StatusBadge
-                  variant={macroContext.calibration_meta.status === 'calibrated' ? 'emerald' : 'slate'}
-                  title={`Macro Calibration: ${macroContext.calibration_meta.mode || 'prior_anchored'} | Alpha: ${macroContext.calibration_meta.shrinkage_alpha ?? '-'}`}
-                >
-                  {macroContext.calibration_meta.status === 'calibrated'
-                    ? `Calibrated (n=${macroContext.calibration_meta.n_periods ?? '?'})`
-                    : macroContext.calibration_meta.n_periods != null
-                      ? `Prior-Only (n=${macroContext.calibration_meta.n_periods})`
-                      : 'Prior-Only'}
-                </StatusBadge>
-              )}
-              {macroContext.top10_macro?.low_confidence && (
-                <StatusBadge variant="amber" title="Fewer than 60% of Top-10 macro weights populated">
-                  Low Macro Coverage
-                </StatusBadge>
-              )}
-            </div>
+            {showAllSectors && (
+              <div className={`${t.card} p-3.5 space-y-2.5`}>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                  <span className={`font-bold uppercase tracking-wider ${t.heading}`}>
+                    <MetricLabel label={`All ${allSectors.length} CSE Sectors — Macro & Valuation Breakdown`} term="1y macro range" />
+                  </span>
+                  <span className={`font-mono ${t.muted}`}>
+                    ≥ +12 Tailwind · −12 to +12 Neutral · ≤ −12 Headwind · Click any sector to filter
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-2 text-[11px]">
+                  {allSectors.map((s) => (
+                    <button
+                      key={s.sector}
+                      type="button"
+                      onClick={() => setSector(sector === s.sector ? 'ALL' : s.sector)}
+                      className={`text-left ${t.subCard} p-2.5 space-y-1.5 border transition-colors ${
+                        sector === s.sector
+                          ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]/40'
+                          : 'hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-1.5">
+                        <span className={`font-semibold leading-tight truncate ${t.heading}`} title={s.sector}>
+                          {s.sector}
+                        </span>
+                        <StatusBadge
+                          variant={s.stance === 'Tailwind' ? 'emerald' : s.stance === 'Headwind' ? 'rose' : 'amber'}
+                          className="shrink-0 font-mono tabular-nums text-[9px]"
+                        >
+                          {s.macroScore >= 0 ? '+' : ''}{s.macroScore.toFixed(1)} · {s.stance}
+                        </StatusBadge>
+                      </div>
+                      <div className={`grid grid-cols-2 gap-x-2 gap-y-0.5 text-[10px] font-mono tabular-nums ${t.muted}`}>
+                        <span>Stocks: <strong className={t.heading}>{s.count}</strong></span>
+                        <span>Buy/SB: <strong className={t.heading}>{s.buyCnt}</strong></span>
+                        <span>Avg Sc: <strong className={t.heading}>{s.avgComp != null ? s.avgComp.toFixed(1) : '—'}</strong></span>
+                        <span>Med MoS: <strong className={t.heading}>{s.medMos != null ? `${s.medMos > 0 ? '+' : ''}${s.medMos.toFixed(1)}%` : '—'}</strong></span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         );
       })() : null}

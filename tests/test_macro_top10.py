@@ -119,6 +119,47 @@ def test_evidence_gate_rejects_ungrounded_and_extracts_verified():
     assert impacts['Consumer Services'] > impacts['Retailing']
 
 
+def test_all_20_canonical_cse_sectors_in_top10_betas_and_tilts():
+    from server.services.macro_regime import (
+        CANONICAL_20_CSE_SECTORS,
+        SECTOR_TOP10_BETAS,
+        compute_sector_macro_impacts,
+        derive_sector_tilts_from_impacts,
+    )
+
+    assert len(CANONICAL_20_CSE_SECTORS) == 20
+    for sec in CANONICAL_20_CSE_SECTORS:
+        assert sec in SECTOR_TOP10_BETAS, f'Missing SECTOR_TOP10_BETAS key: {sec}'
+    assert SECTOR_TOP10_BETAS['Consumer Durables & Apparel']['fx_usd_lkr'] < 0
+    assert SECTOR_TOP10_BETAS['Software & Services']['fx_usd_lkr'] < 0
+    assert SECTOR_TOP10_BETAS['Real Estate Management & Development'] == SECTOR_TOP10_BETAS['Real Estate']
+
+    snap = {
+        'top10_macro': {
+            'categories': [
+                {'key': 'rates_curve', 'label': 'Rates', 'score': -0.40, 'weight': 0.15, 'confidence': 0.9, 'freshness_mult': 1.0, 'status': 'ok'},
+                {'key': 'inflation', 'label': 'Inflation', 'score': -0.35, 'weight': 0.12, 'confidence': 0.9, 'freshness_mult': 1.0, 'status': 'ok'},
+                {'key': 'fx_usd_lkr', 'label': 'USD/LKR', 'score': -0.50, 'weight': 0.12, 'confidence': 0.9, 'freshness_mult': 1.0, 'status': 'ok'},
+                {'key': 'fiscal_tax', 'label': 'Fiscal', 'score': -0.20, 'weight': 0.10, 'confidence': 0.9, 'freshness_mult': 1.0, 'status': 'ok'},
+                {'key': 'gdp_credit', 'label': 'GDP/Credit', 'score': 0.15, 'weight': 0.10, 'confidence': 0.9, 'freshness_mult': 1.0, 'status': 'ok'},
+            ]
+        },
+        'sector_tilts': {},
+        'active_event_overlays': [],
+    }
+    impacts = compute_sector_macro_impacts(snap)
+    impact_secs = {x['sector'] for x in impacts}
+    for sec in CANONICAL_20_CSE_SECTORS:
+        assert sec in impact_secs, f'compute_sector_macro_impacts missing {sec}'
+
+    tilts = derive_sector_tilts_from_impacts(snap)
+    assert len(tilts) == 20
+    assert any(abs(v) > 0.01 for v in tilts.values())
+    for sec, val in tilts.items():
+        assert -0.25 <= val <= 0.25
+
+
+
 def test_shrinkage_calibration_walk_forward_and_api_meta():
     from fastapi.testclient import TestClient
     from server.app import create_app
