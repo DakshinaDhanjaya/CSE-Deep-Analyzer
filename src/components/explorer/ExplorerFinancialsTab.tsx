@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Pencil } from 'lucide-react';
+import { Pencil } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -13,6 +13,7 @@ import { getChartTheme } from '../../lib/theme.js';
 import { useThemeTokens } from '../../theme.js';
 import type { FinancialData } from '../../types.js';
 import { countMissingCoreFields } from '../ReportCompletenessModal.js';
+import { AuditDrawer } from '../ui/MetricHelp.js';
 
 interface ExplorerFinancialsTabProps {
   selectedSymbol: string;
@@ -36,14 +37,15 @@ interface RowDef {
   key: keyof FinancialData;
   label: string;
   kind: 'unit' | 'num' | 'int' | 'pct';
+  highlight?: boolean;
 }
 
 const IS_ROWS: RowDef[] = [
-  { key: 'total_revenue', label: 'Total Revenue', kind: 'unit' },
-  { key: 'net_interest_income', label: 'Net Interest Income', kind: 'unit' },
+  { key: 'total_revenue', label: 'Total Revenue', kind: 'unit', highlight: true },
+  { key: 'net_interest_income', label: 'Net Interest Income', kind: 'unit', highlight: true },
   { key: 'cost_of_sales', label: 'Cost of Sales', kind: 'unit' },
   { key: 'gross_profit', label: 'Gross Profit', kind: 'unit' },
-  { key: 'results_from_operating_activities', label: 'Operating Profit (EBIT)', kind: 'unit' },
+  { key: 'results_from_operating_activities', label: 'Operating Profit (EBIT)', kind: 'unit', highlight: true },
   { key: 'ebit', label: 'EBIT (Reported)', kind: 'unit' },
   { key: 'finance_income', label: 'Finance Income', kind: 'unit' },
   { key: 'interest_expense', label: 'Interest Expense', kind: 'unit' },
@@ -52,44 +54,44 @@ const IS_ROWS: RowDef[] = [
   { key: 'depreciation_amortization', label: 'Depreciation & Amort.', kind: 'unit' },
   { key: 'profit_before_tax', label: 'Profit Before Tax', kind: 'unit' },
   { key: 'income_tax_expense', label: 'Income Tax Expense', kind: 'unit' },
-  { key: 'net_profit', label: 'Net Profit', kind: 'unit' },
+  { key: 'net_profit', label: 'Net Profit', kind: 'unit', highlight: true },
   { key: 'profit_attributable_to_parent', label: 'Profit Attr. to Parent', kind: 'unit' },
 ];
 
 const BS_ROWS: RowDef[] = [
-  { key: 'total_assets', label: 'Total Assets', kind: 'unit' },
+  { key: 'total_assets', label: 'Total Assets', kind: 'unit', highlight: true },
   { key: 'total_current_assets', label: 'Current Assets', kind: 'unit' },
   { key: 'inventories', label: 'Inventories', kind: 'unit' },
   { key: 'trade_receivables', label: 'Trade Receivables', kind: 'unit' },
   { key: 'cash_at_end', label: 'Cash & Equivalents (End)', kind: 'unit' },
-  { key: 'total_equity', label: 'Total Equity', kind: 'unit' },
+  { key: 'total_equity', label: 'Total Equity', kind: 'unit', highlight: true },
   { key: 'equity_attributable_to_parent', label: 'Equity Attr. to Parent', kind: 'unit' },
   { key: 'non_controlling_interest', label: 'Non-Controlling Interest', kind: 'unit' },
   { key: 'stated_capital', label: 'Stated Capital', kind: 'unit' },
   { key: 'retained_earnings', label: 'Retained Earnings', kind: 'unit' },
-  { key: 'total_liabilities', label: 'Total Liabilities', kind: 'unit' },
+  { key: 'total_liabilities', label: 'Total Liabilities', kind: 'unit', highlight: true },
   { key: 'total_current_liabilities', label: 'Current Liabilities', kind: 'unit' },
   { key: 'total_non_current_liabilities', label: 'Non-Current Liabilities', kind: 'unit' },
   { key: 'short_term_debt', label: 'Short-Term Debt', kind: 'unit' },
   { key: 'long_term_debt', label: 'Long-Term Debt', kind: 'unit' },
   { key: 'lease_liabilities', label: 'Lease Liabilities', kind: 'unit' },
-  { key: 'total_debt', label: 'Total Debt', kind: 'unit' },
+  { key: 'total_debt', label: 'Total Debt', kind: 'unit', highlight: true },
 ];
 
 const CF_ROWS: RowDef[] = [
-  { key: 'operating_cash_flow', label: 'Operating Cash Flow', kind: 'unit' },
+  { key: 'operating_cash_flow', label: 'Operating Cash Flow', kind: 'unit', highlight: true },
   { key: 'investing_cash_flow', label: 'Investing Cash Flow', kind: 'unit' },
   { key: 'financing_cash_flow', label: 'Financing Cash Flow', kind: 'unit' },
   { key: 'capex', label: 'CapEx', kind: 'unit' },
-  { key: 'free_cash_flow', label: 'Free Cash Flow', kind: 'unit' },
+  { key: 'free_cash_flow', label: 'Free Cash Flow', kind: 'unit', highlight: true },
   { key: 'dividends_paid', label: 'Dividends Paid', kind: 'unit' },
 ];
 
 const PER_SHARE_BANK_ROWS: RowDef[] = [
-  { key: 'eps_basic', label: 'EPS (Basic)', kind: 'num' },
+  { key: 'eps_basic', label: 'EPS (Basic)', kind: 'num', highlight: true },
   { key: 'eps_diluted', label: 'EPS (Diluted)', kind: 'num' },
   { key: 'dps', label: 'DPS (Dividends / Sh)', kind: 'num' },
-  { key: 'net_asset_value_per_share', label: 'NAVPS', kind: 'num' },
+  { key: 'net_asset_value_per_share', label: 'NAVPS', kind: 'num', highlight: true },
   { key: 'shares_outstanding', label: 'Shares Outstanding', kind: 'int' },
   { key: 'npl_ratio', label: 'NPL Ratio %', kind: 'pct' },
   { key: 'capital_adequacy_ratio', label: 'CAR %', kind: 'pct' },
@@ -119,8 +121,8 @@ export default function ExplorerFinancialsTab({
   const t = useThemeTokens();
   const chart = getChartTheme(t.isDark ? 'dark' : 'light');
   const [viewMode, setViewMode] = useState<'statements' | 'compact'>('statements');
-  const [rawOpen, setRawOpen] = useState(false);
   const [rawPeriodId, setRawPeriodId] = useState<string>('');
+  const [rawSearch, setRawSearch] = useState('');
 
   const sortedHistory = useMemo(() => {
     return [...historicalData].sort((a, b) => {
@@ -178,19 +180,13 @@ export default function ExplorerFinancialsTab({
   const trustBadgeClass = (method?: string) => {
     switch (method) {
       case 'manual':
-        return t.isDark
-          ? 'bg-purple-500/15 border-purple-500/35 text-purple-300'
-          : 'bg-purple-50 border-purple-300 text-purple-800';
+        return t.isDark ? 'bg-purple-500/15 border-purple-500/35 text-purple-300' : 'bg-purple-50 border-purple-300 text-purple-800';
       case 'ai_verified':
-        return t.isDark
-          ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-          : 'bg-emerald-50 border-emerald-300 text-emerald-800';
+        return t.isDark ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300' : 'bg-emerald-50 border-emerald-300 text-emerald-800';
       case 'pdfplumber':
         return 'bg-[var(--accent-soft)] border-[var(--accent)]/35 text-[var(--accent-text)]';
       default:
-        return t.isDark
-          ? 'bg-slate-500/15 border-slate-500/35 text-slate-300'
-          : 'bg-slate-100 border-slate-300 text-slate-700';
+        return t.isDark ? 'bg-slate-500/15 border-slate-500/35 text-slate-300' : 'bg-slate-100 border-slate-300 text-slate-700';
     }
   };
 
@@ -214,23 +210,35 @@ export default function ExplorerFinancialsTab({
     sortedHistory[0] ||
     null;
 
-  const renderSection = (title: string, rows: RowDef[]) => {
+  const rawEntries = useMemo(() => {
+    if (!rawReport) return [];
+    const q = rawSearch.trim().toLowerCase();
+    return Object.entries(rawReport)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .filter(([k]) => !q || k.toLowerCase().includes(q) || k.replace(/_/g, ' ').toLowerCase().includes(q));
+  }, [rawReport, rawSearch]);
+
+  const scrollToSection = (id: string) => {
+    const el = document.getElementById(id);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const renderSection = (id: string, title: string, rows: RowDef[]) => {
     const visibleRows = rows.filter(
-      (def) =>
-        isFinSector ||
-        (def.key !== 'npl_ratio' && def.key !== 'capital_adequacy_ratio')
+      (def) => isFinSector || (def.key !== 'npl_ratio' && def.key !== 'capital_adequacy_ratio')
     );
     return (
-      <div className={`border ${t.divider} rounded-xl overflow-hidden`}>
-        <div className={`px-3 py-2 ${t.cardHeader} text-[10px] font-bold uppercase tracking-wider ${t.textHeading}`}>
-          {title}
+      <div id={id} className={`border ${t.divider} rounded-[var(--r-card)] overflow-hidden scroll-mt-4`}>
+        <div className={`px-3.5 py-2.5 ${t.cardHeader} text-[10px] font-bold uppercase tracking-wider ${t.textHeading} flex items-center justify-between`}>
+          <span>{title}</span>
+          <span className={`font-mono font-normal ${t.textMuted}`}>{visibleRows.length} rows</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-[11px] font-mono border-collapse">
             <thead>
               <tr className={`border-b ${t.divider} ${t.textMuted}`}>
                 <th
-                  className={`sticky left-0 z-10 py-2 px-3 text-left font-sans font-semibold min-w-[190px] ${
+                  className={`sticky left-0 z-10 py-2 px-3.5 text-left font-sans font-semibold min-w-[205px] ${
                     t.isDark ? 'bg-[#14171d]' : 'bg-white'
                   }`}
                 >
@@ -238,20 +246,25 @@ export default function ExplorerFinancialsTab({
                 </th>
                 {filteredReports.map((r) => {
                   const missingCore = countMissingCoreFields(r, rawSector);
+                  const isVerified = !r.needs_review && r.status === 'valid';
                   return (
                     <th key={r._id || `${r.fiscal_year}-${r.period_type}`} className="py-2 px-2.5 text-right whitespace-nowrap align-top">
-                      <div className={`font-bold ${t.textHeading}`}>
-                        {r.fiscal_year} {r.period_type}
+                      <div className={`font-bold inline-flex items-center justify-end gap-1.5 ${t.textHeading}`}>
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${isVerified ? 'bg-emerald-500' : 'bg-amber-400'}`}
+                          title={isVerified ? 'Verified valid filing' : 'Needs review'}
+                        />
+                        <span>{r.fiscal_year} {r.period_type}</span>
                       </div>
                       <div className="mt-0.5 flex items-center justify-end gap-1">
                         <span
                           title={`units_source=${r.units_source || 'legacy_unverified'} | profile=${r.profile_used || '—'} | end=${r.period_end_date || '—'}`}
-                          className={`px-1 py-0.2 rounded border text-[8px] font-sans ${trustBadgeClass(r.verification_method)}`}
+                          className={`px-1 py-0.2 rounded-[var(--r-badge)] border text-[8px] font-sans ${trustBadgeClass(r.verification_method)}`}
                         >
                           {r.verification_method || 'rule'}
                         </span>
                         {missingCore > 0 && (
-                          <span className="px-1 py-0.2 rounded border border-amber-500/35 bg-amber-500/15 text-amber-400 text-[8px] font-sans">
+                          <span className="px-1 py-0.2 rounded-[var(--r-badge)] border border-amber-500/35 bg-amber-500/15 text-amber-400 text-[8px] font-sans">
                             {missingCore}m
                           </span>
                         )}
@@ -271,18 +284,27 @@ export default function ExplorerFinancialsTab({
             </thead>
             <tbody>
               {visibleRows.map((def) => (
-                <tr key={String(def.key)} className={`border-b ${t.divider} last:border-b-0 ${t.tableRowHover}`}>
+                <tr
+                  key={String(def.key)}
+                  className={`border-b ${t.divider} last:border-b-0 ${t.tableRowHover} ${
+                    def.highlight
+                      ? t.isDark ? 'bg-white/[0.03]' : 'bg-slate-50/80'
+                      : ''
+                  }`}
+                >
                   <td
-                    className={`sticky left-0 z-10 py-1.5 px-3 text-left font-sans ${t.textSecondary} ${
-                      t.isDark ? 'bg-[#111318]' : 'bg-white'
-                    }`}
+                    className={`sticky left-0 z-10 py-1.5 px-3.5 text-left font-sans ${
+                      def.highlight ? `font-bold ${t.textHeading}` : t.textSecondary
+                    } ${t.isDark ? 'bg-[#111318]' : 'bg-white'}`}
                   >
                     {def.label}
                   </td>
                   {filteredReports.map((r) => (
                     <td
                       key={`${r._id || r.fiscal_year}-${String(def.key)}`}
-                      className={`py-1.5 px-2.5 text-right tabular-nums whitespace-nowrap ${t.textPrimary}`}
+                      className={`py-1.5 px-2.5 text-right tabular-nums whitespace-nowrap ${
+                        def.highlight ? `font-bold ${t.textHeading}` : t.textPrimary
+                      }`}
                     >
                       {fmtCell(r, def)}
                     </td>
@@ -298,7 +320,7 @@ export default function ExplorerFinancialsTab({
 
   return (
     <div className={`${t.card} p-4 space-y-4`}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
         <div className="flex flex-wrap items-center gap-1.5">
           {(['Annual', 'Quarterly', 'All'] as const).map((pf) => (
             <button
@@ -306,58 +328,48 @@ export default function ExplorerFinancialsTab({
               type="button"
               onClick={() => setFinPeriodFilter(pf)}
               className={`px-3 py-1 rounded-[var(--r-btn)] text-xs font-semibold border transition-colors ${
-                finPeriodFilter === pf
-                  ? 'accent-soft-btn'
-                  : t.isDark
-                    ? 'bg-white/5 text-slate-300 border-transparent hover:bg-white/10'
-                    : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+                finPeriodFilter === pf ? 'accent-soft-btn' : t.secondaryBtn
               }`}
             >
               {pf}
             </button>
           ))}
-
-          {selectedSymbol && (() => {
-            const failed = tickerSyncStatus?.failed ?? 0;
-            const pending = tickerSyncStatus?.pending ?? 0;
-            if (failed > 0) {
-              return (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold border border-rose-500/40 bg-rose-500/15 text-rose-400">
-                  Sync Failed ({failed})
-                </span>
-              );
-            }
-            if (pending > 0) {
-              return (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold border border-amber-500/40 bg-amber-500/15 text-amber-400">
-                  Pending ({pending})
-                </span>
-              );
-            }
-            return (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold border border-emerald-500/35 bg-emerald-500/10 text-emerald-400">
-                Synced
-              </span>
-            );
-          })()}
-
+          <span className={`mx-1 h-4 w-px ${t.isDark ? 'bg-white/10' : 'bg-slate-300'}`} />
           {(['Group', 'Company'] as const).map((b) => (
             <button
               key={b}
               type="button"
               onClick={() => setFinLevelFilter(b)}
               className={`px-3 py-1 rounded-[var(--r-btn)] text-xs font-semibold border transition-colors ${
-                finLevelFilter === b
-                  ? 'accent-soft-btn'
-                  : t.isDark
-                    ? 'bg-white/5 text-slate-300 border-transparent hover:bg-white/10'
-                    : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+                finLevelFilter === b ? 'accent-soft-btn' : t.secondaryBtn
               }`}
             >
               {b}
             </button>
           ))}
-
+          {selectedSymbol && (() => {
+            const failed = tickerSyncStatus?.failed ?? 0;
+            const pending = tickerSyncStatus?.pending ?? 0;
+            if (failed > 0) {
+              return (
+                <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border border-rose-500/40 bg-rose-500/15 text-rose-400">
+                  Sync Failed ({failed})
+                </span>
+              );
+            }
+            if (pending > 0) {
+              return (
+                <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border border-amber-500/40 bg-amber-500/15 text-amber-400">
+                  Pending ({pending})
+                </span>
+              );
+            }
+            return (
+              <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border border-emerald-500/35 bg-emerald-500/10 text-emerald-400">
+                Synced
+              </span>
+            );
+          })()}
           {unconfirmedCount > 0 && (
             <label className={`ml-2 flex items-center gap-1.5 text-[10px] font-mono uppercase font-bold ${t.textSecondary} cursor-pointer`}>
               <input
@@ -390,13 +402,14 @@ export default function ExplorerFinancialsTab({
           >
             Audit Table
           </button>
+          <span className={`mx-1 h-4 w-px ${t.isDark ? 'bg-white/10' : 'bg-slate-300'}`} />
           <button
             type="button"
             onClick={() => setFinUnit('Mn')}
-            className={`px-2.5 py-1 rounded-[var(--r-btn)] font-semibold ${
+            className={`px-2.5 py-1 rounded-[var(--r-btn)] font-semibold border ${
               finUnit === 'Mn'
-                ? t.isDark ? 'bg-white/20 text-white' : 'bg-slate-800 text-white'
-                : t.isDark ? 'bg-white/5 text-slate-400' : 'bg-slate-100 text-slate-600'
+                ? t.isDark ? 'bg-white/20 text-white border-white/25' : 'bg-slate-800 text-white border-slate-800'
+                : t.secondaryBtn
             }`}
           >
             Rs Mn
@@ -404,16 +417,38 @@ export default function ExplorerFinancialsTab({
           <button
             type="button"
             onClick={() => setFinUnit('K')}
-            className={`px-2.5 py-1 rounded-[var(--r-btn)] font-semibold ${
+            className={`px-2.5 py-1 rounded-[var(--r-btn)] font-semibold border ${
               finUnit === 'K'
-                ? t.isDark ? 'bg-white/20 text-white' : 'bg-slate-800 text-white'
-                : t.isDark ? 'bg-white/5 text-slate-400' : 'bg-slate-100 text-slate-600'
+                ? t.isDark ? 'bg-white/20 text-white border-white/25' : 'bg-slate-800 text-white border-slate-800'
+                : t.secondaryBtn
             }`}
           >
             Rs &apos;000
           </button>
         </div>
       </div>
+
+      {filteredReports.length > 0 && viewMode === 'statements' && (
+        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+          <span className={`font-bold uppercase tracking-wider mr-1 ${t.textMuted}`}>Jump to:</span>
+          {[
+            ['fin-is', 'Income Statement'],
+            ['fin-bs', 'Balance Sheet'],
+            ['fin-cf', 'Cash Flow'],
+            ['fin-ps', 'Per-Share & Sector'],
+            ['fin-audit', 'Extraction Audit'],
+          ].map(([id, lbl]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => scrollToSection(id)}
+              className={`${t.secondaryBtn} px-2 py-0.5 text-[10px] font-semibold`}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+      )}
 
       {filteredReports.length === 0 ? (
         <div className={`text-sm ${t.textMuted} py-10 text-center space-y-2`}>
@@ -457,18 +492,18 @@ export default function ExplorerFinancialsTab({
           </div>
 
           {viewMode === 'statements' ? (
-            <div className="space-y-3">
-              {renderSection('Income Statement', IS_ROWS)}
-              {renderSection('Balance Sheet', BS_ROWS)}
-              {renderSection('Cash Flow Statement', CF_ROWS)}
-              {renderSection('Per-Share, Shares & Financial Sector Metrics', PER_SHARE_BANK_ROWS)}
+            <div className="space-y-3.5">
+              {renderSection('fin-is', 'Income Statement', IS_ROWS)}
+              {renderSection('fin-bs', 'Balance Sheet', BS_ROWS)}
+              {renderSection('fin-cf', 'Cash Flow Statement', CF_ROWS)}
+              {renderSection('fin-ps', 'Per-Share, Shares & Financial Sector Metrics', PER_SHARE_BANK_ROWS)}
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-[11px] font-mono">
+              <table className="w-full text-[11px] font-mono tabular-nums">
                 <thead>
                   <tr className={`${t.textMuted} border-b ${t.divider} text-right`}>
-                    <th className="py-2 pr-3 text-left">Period</th>
+                    <th className="py-2 pr-3 text-left font-sans">Period</th>
                     <th className="py-2 pr-3">{isFinSector ? 'NII / Rev' : 'Revenue'}</th>
                     {isFinSector && (
                       <>
@@ -499,7 +534,7 @@ export default function ExplorerFinancialsTab({
                             {r.fiscal_year} {r.period_type}
                           </div>
                           {missingCore > 0 && (
-                            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[9px] font-sans font-semibold">
+                            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded-[var(--r-badge)] bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[9px] font-sans font-semibold">
                               {missingCore} missing
                             </span>
                           )}
@@ -525,7 +560,7 @@ export default function ExplorerFinancialsTab({
                         <td className="py-2 pr-3 text-left whitespace-nowrap">
                           <span
                             title={`units_source=${r.units_source || 'legacy_unverified'} | profile=${r.profile_used || '—'}`}
-                            className={`px-1.5 py-0.5 rounded border text-[9px] ${trustBadgeClass(r.verification_method)}`}
+                            className={`px-1.5 py-0.5 rounded-[var(--r-badge)] border text-[9px] ${trustBadgeClass(r.verification_method)}`}
                           >
                             {r.verification_method || 'rule'}
                           </span>
@@ -554,28 +589,24 @@ export default function ExplorerFinancialsTab({
             </div>
           )}
 
-          <div className={`border ${t.divider} rounded-xl overflow-hidden`}>
-            <button
-              type="button"
-              onClick={() => setRawOpen((v) => !v)}
-              className={`w-full px-3 py-2 ${t.cardHeader} flex items-center justify-between text-[11px] font-bold uppercase tracking-wider ${t.textHeading}`}
-            >
-              <span className="flex items-center gap-1.5">
-                {rawOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                Extraction Audit, Provenance &amp; All Raw Extracted Columns
-              </span>
-              <span className={`text-[10px] font-mono font-normal ${t.textMuted}`}>
-                {rawReport ? `${rawReport.fiscal_year} ${rawReport.period_type} (${rawReport.reporting_level})` : ''}
-              </span>
-            </button>
-            {rawOpen && rawReport && (
-              <div className="p-3 space-y-3 text-[11px] font-mono">
+          <AuditDrawer
+            id="fin-audit"
+            title="Extraction Audit, Provenance & All Raw Extracted Columns"
+            countLabel={rawReport ? `${Object.keys(rawReport).length} columns` : undefined}
+            searchable
+            searchValue={rawSearch}
+            onSearchChange={setRawSearch}
+            searchPlaceholder="Filter raw column names..."
+            rightMeta={rawReport ? `${rawReport.fiscal_year} ${rawReport.period_type} (${rawReport.reporting_level})` : ''}
+          >
+            {rawReport && (
+              <div className="space-y-3 text-[11px] font-mono">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <select
                     aria-label="Select period to inspect"
                     value={rawReport._id || ''}
                     onChange={(e) => setRawPeriodId(e.target.value)}
-                    className={`${t.subCard} px-2.5 py-1 text-[11px] ${t.textPrimary}`}
+                    className={`${t.subCard} px-2.5 py-1 text-[11px] border ${t.divider} ${t.textPrimary}`}
                   >
                     {filteredReports.map((r) => (
                       <option key={r._id} value={r._id}>
@@ -595,7 +626,7 @@ export default function ExplorerFinancialsTab({
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 text-[10px]">
                   {[
-                    ['Source Filename', rawReport.source_filename || '—'],
+                    ['Source Filename', rawReport.source_filename || 'Not linked'],
                     ['Period End Date', rawReport.period_end_date || '—'],
                     ['Months Covered', rawReport.months_covered ?? '—'],
                     ['FYE Month', rawReport.fiscal_year_end_month ?? '—'],
@@ -616,34 +647,31 @@ export default function ExplorerFinancialsTab({
                 </div>
 
                 {Array.isArray(rawReport.validation_issues) && rawReport.validation_issues.length > 0 && (
-                  <div className="p-2.5 rounded-lg border border-amber-500/35 bg-amber-500/10 text-amber-300 text-[10px]">
+                  <div className="p-2.5 rounded-[var(--r-badge)] border border-amber-500/35 bg-amber-500/10 text-amber-300 text-[10px]">
                     <strong>Validation Issues:</strong> {rawReport.validation_issues.join(' | ')}
                   </div>
                 )}
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-1.5 max-h-[360px] overflow-auto pr-1">
-                  {Object.entries(rawReport)
-                    .sort(([a], [b]) => a.localeCompare(b))
-                    .map(([k, v]) => {
-                      const display =
-                        v == null
-                          ? 'null'
-                          : typeof v === 'object'
-                            ? JSON.stringify(v)
-                            : String(v);
-                      return (
-                        <div key={k} className={`${t.subCard} px-2 py-1.5 text-[10px] break-all`}>
-                          <div className={t.textMuted}>{k}</div>
-                          <div className={v == null ? `${t.textMuted} italic` : t.textPrimary}>
-                            {display}
-                          </div>
+                  {rawEntries.map(([k, v]) => {
+                    const display =
+                      v == null ? 'null' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+                    return (
+                      <div key={k} className={`${t.subCard} px-2.5 py-1.5 text-[10px] break-all`}>
+                        <div className={t.textMuted}>{k}</div>
+                        <div className={v == null ? `${t.textMuted} italic` : t.textPrimary}>
+                          {display}
                         </div>
-                      );
-                    })}
+                      </div>
+                    );
+                  })}
+                  {rawEntries.length === 0 && (
+                    <div className={`${t.textMuted} text-[10px]`}>No columns match &ldquo;{rawSearch}&rdquo;.</div>
+                  )}
                 </div>
               </div>
             )}
-          </div>
+          </AuditDrawer>
         </>
       )}
     </div>

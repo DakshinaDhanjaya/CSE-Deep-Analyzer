@@ -243,7 +243,8 @@ def get_merged_fundamentals_map() -> Dict[str, Dict[str, Any]]:
             return_on_assets AS tv_roa,
             earnings_per_share_basic_ttm AS tv_eps_ttm,
             debt_to_equity AS tv_debt_to_equity,
-            dividends_yield AS tv_div_yield
+            dividends_yield AS tv_div_yield,
+            beta
         FROM merged_fundamentals
         """
     ).fetchall()

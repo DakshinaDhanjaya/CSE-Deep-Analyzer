@@ -6,6 +6,8 @@ import CompanySearchInput from './CompanySearchInput.js';
 import DataSyncHubModal from './DataSyncHubModal.js';
 import { DualConvictionBadges, QuantInsightsStrip } from './QuantInsights.js';
 import { extractScoreDrivers } from '../lib/quantInsights.js';
+import { formatExactLkr } from '../lib/metricGlossary.js';
+import { AuditDrawer, MetricLabel } from './ui/MetricHelp.js';
 import { getBadgeClass, useThemeTokens } from '../theme.js';
 import { actionTagClass, stageTagClass } from '../lib/utils.js';
 import {
@@ -104,6 +106,7 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
   const [syncHubOpen, setSyncHubOpen] = useState(false);
   const [compareTray, setCompareTray] = useState<string[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
+  const [drawerMetricFilter, setDrawerMetricFilter] = useState('');
 
   const toggleCompare = (sym: string) => {
     setCompareTray((prev) => {
@@ -1963,20 +1966,24 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                         </div>
                       </div>
 
-                      {/* 2. Base 3-Column Grid (Matches cloud-web ScreenerPage) */}
-                      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
-                        <div className={`${t.subCard} p-3 space-y-2 min-w-0`}>
-                          <div className={`font-bold uppercase text-[10px] tracking-wider ${t.heading}`}>
+                      {/* 2. Base 3-Column Grid (Balanced Rhythm & Left-Accent Readability) */}
+                      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 text-xs items-stretch">
+                        <div className={`${t.subCard} p-3.5 space-y-2.5 min-w-0 flex flex-col`}>
+                          <div className={`font-bold uppercase text-[10px] tracking-wider pb-1.5 border-b border-[var(--border-subtle)] ${t.heading}`}>
                             Score Drivers, Flags &amp; Playbooks
                           </div>
                           {note && (
-                            <div className="text-[11px] text-amber-800 dark:text-amber-200 bg-amber-500/10 rounded-[var(--radius-chip)] p-2">
+                            <div className="text-[11px] leading-relaxed text-amber-800 dark:text-amber-200 bg-amber-500/10 border-l-2 border-amber-500 rounded-[var(--radius-chip)] px-2.5 py-2">
                               {note}
                             </div>
                           )}
                           {r.optimizer_eligible === false && (r.rating === 'Strong Buy' || r.rating === 'Buy') && (
-                            <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9px] font-semibold tag-mod">
-                              Optimizer Excluded: {r.optimizer_exclusion_reason || 'Trap/Risk Shield'}
+                            <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--r-badge)] border text-[9px] font-semibold tag-mod w-fit">
+                              <MetricLabel
+                                label={`Optimizer Excluded: ${r.optimizer_exclusion_reason || 'Trap/Risk Shield'}`}
+                                term="optimizer gate"
+                                customHelp={r.optimizer_exclusion_reason || undefined}
+                              />
                             </div>
                           )}
                           {(r.playbooks ?? []).length > 0 && (
@@ -1997,7 +2004,7 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                               ))}
                             </div>
                           )}
-                          <div className="space-y-1 text-[11px]">
+                          <div className="space-y-2 text-[11px] leading-relaxed flex-1">
                             {(() => {
                               const drv = extractScoreDrivers(r as any);
                               if (drv.positive.length === 0 && drv.negative.length === 0) {
@@ -2006,7 +2013,7 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                               return (
                                 <>
                                   {drv.positive.length > 0 && (
-                                    <div className="space-y-0.5">
+                                    <div className="space-y-1 pl-2.5 border-l-2 border-emerald-500/70">
                                       <div className={`text-[9px] font-bold uppercase tracking-wider ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
                                         Positive ({drv.positive.length})
                                       </div>
@@ -2019,13 +2026,13 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                                     </div>
                                   )}
                                   {drv.negative.length > 0 && (
-                                    <div className="space-y-0.5 pt-1">
+                                    <div className="space-y-1 pl-2.5 border-l-2 border-rose-500/70">
                                       <div className={`text-[9px] font-bold uppercase tracking-wider ${isDark ? 'text-rose-400' : 'text-rose-700'}`}>
                                         Negative ({drv.negative.length})
                                       </div>
                                       {drv.negative.map((d, i) => (
                                         <div key={`n-${i}`} className={isDark ? 'text-rose-300' : 'text-rose-700'}>
-                                          - {d.label}
+                                          − {d.label}
                                           {d.detail ? <>: <span className={t.textSecondary}>{d.detail}</span></> : null}
                                         </div>
                                       ))}
@@ -2037,20 +2044,20 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                           </div>
                         </div>
 
-                        <div className={`${t.subCard} p-3 space-y-2 font-mono text-[11px] min-w-0`}>
-                          <div className={`font-sans font-bold uppercase text-[10px] tracking-wider ${t.heading}`}>
+                        <div className={`${t.subCard} p-3.5 space-y-2.5 font-mono text-[11px] tabular-nums min-w-0 flex flex-col`}>
+                          <div className={`font-sans font-bold uppercase text-[10px] tracking-wider pb-1.5 border-b border-[var(--border-subtle)] ${t.heading}`}>
                             Technical &amp; Trade Snapshot
                           </div>
                           {r.action_reason && (
-                            <div className={`font-sans ${t.textSecondary}`}>{r.action_reason}</div>
+                            <div className={`font-sans text-[11px] leading-relaxed ${t.textSecondary}`}>{r.action_reason}</div>
                           )}
-                          <div className={`grid grid-cols-2 gap-x-3 gap-y-1 ${t.heading}`}>
+                          <div className={`grid grid-cols-2 gap-x-3 gap-y-1.5 ${t.heading}`}>
                             <div><span className={t.muted}>EMA 9/21:</span> {r.tech?.ema_9 != null ? r.tech.ema_9.toFixed(1) : '—'} / {r.tech?.ema_21 != null ? r.tech.ema_21.toFixed(1) : '—'}</div>
                             <div><span className={t.muted}>EMA 50/200:</span> {r.tech?.ema_50 != null ? r.tech.ema_50.toFixed(1) : '—'} / {r.tech?.ema_200 != null ? r.tech.ema_200.toFixed(1) : '—'}</div>
                             <div><span className={t.muted}>RSI / ATR:</span> {r.tech?.rsi_14 != null ? r.tech.rsi_14.toFixed(1) : '—'} / {r.tech?.atr_14 != null ? r.tech.atr_14.toFixed(2) : (r.atr_14 != null ? r.atr_14.toFixed(2) : '—')}</div>
                             <div><span className={t.muted}>MACD Hist:</span> {r.tech?.macd_hist != null ? r.tech.macd_hist.toFixed(2) : '—'}</div>
                             <div><span className={t.muted}>BB L/U:</span> {r.tech?.bb_lower != null ? r.tech.bb_lower.toFixed(1) : '—'} / {r.tech?.bb_upper != null ? r.tech.bb_upper.toFixed(1) : '—'}</div>
-                            <div><span className={t.muted}>52W Dist / VCP:</span> {r.pct_from_52w_high != null ? `${r.pct_from_52w_high.toFixed(1)}%` : '—'} / {r.vcp_tightness != null ? r.vcp_tightness.toFixed(2) : '—'}</div>
+                            <div><MetricLabel label="52W / VCP:" term="vcp" className={t.muted} /> {r.pct_from_52w_high != null ? `${r.pct_from_52w_high.toFixed(1)}%` : '—'} / {r.vcp_tightness != null ? r.vcp_tightness.toFixed(2) : '—'}</div>
                             <div>
                               <span className={t.muted}>Upside / Risk:</span>{' '}
                               <span className={isDark ? 'text-emerald-400' : 'text-emerald-700'}>
@@ -2061,21 +2068,21 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                                 {r.net_risk_pct != null ? `${r.net_risk_pct.toFixed(1)}%` : '—'}
                               </span>
                             </div>
-                            <div><span className={t.muted}>Avg TOV:</span> {fmtCompactLkr(r.avg_daily_turnover)}</div>
-                            <div><span className={t.muted}>Cash Conv:</span> {r.cash_conversion != null ? `${r.cash_conversion.toFixed(2)}x` : '—'}</div>
+                            <div title={formatExactLkr(r.avg_daily_turnover)}><MetricLabel label="Avg TOV:" term="avg tov" className={t.muted} /> {fmtCompactLkr(r.avg_daily_turnover)}</div>
+                            <div><MetricLabel label="Cash Conv:" term="ccr" className={t.muted} /> {r.cash_conversion != null ? `${r.cash_conversion.toFixed(2)}x` : '—'}</div>
                             {!isFin && (
                               <>
                                 <div><span className={t.muted}>ROIC / ROCE:</span> {r.roic != null ? `${r.roic.toFixed(1)}%` : '—'} / {r.roce != null ? `${r.roce.toFixed(1)}%` : '—'}</div>
                                 <div><span className={t.muted}>EV/EBIT(DA):</span> {r.ev_ebit != null ? `${r.ev_ebit.toFixed(1)}x` : '—'} / {r.ev_ebitda != null ? `${r.ev_ebitda.toFixed(1)}x` : '—'}</div>
                                 <div><span className={t.muted}>FCF / IntCov:</span> {r.fcf_yield != null ? `${r.fcf_yield.toFixed(1)}%` : '—'} / {r.interest_coverage != null ? `${r.interest_coverage.toFixed(1)}x` : '—'}</div>
-                                <div><span className={t.muted}>Z&apos;&apos; / F-Score:</span> {r.altman_z2 != null ? r.altman_z2.toFixed(2) : '—'} / {r.piotroski_f != null ? `${r.piotroski_f}/9` : '—'}</div>
+                                <div><MetricLabel label="Z'' / F:" term="altman z''" className={t.muted} /> {r.altman_z2 != null ? r.altman_z2.toFixed(2) : '—'} / {r.piotroski_f != null ? `${r.piotroski_f}/9` : '—'}</div>
                               </>
                             )}
                           </div>
                         </div>
 
-                        <div className={`${t.subCard} p-3 space-y-2 min-w-0`}>
-                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className={`${t.subCard} p-3.5 space-y-2.5 min-w-0 flex flex-col`}>
+                          <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 border-b border-[var(--border-subtle)]">
                             <span className={`font-bold uppercase text-[10px] tracking-wider ${t.heading}`}>
                               Qualitative Scan &amp; Summary
                             </span>
@@ -2095,7 +2102,10 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                                   <StatusBadge variant="rose">{r.red_flag_count} Red Flags</StatusBadge>
                                 )}
                                 {r.has_material_one_off && (
-                                  <StatusBadge variant="amber">
+                                  <StatusBadge
+                                    variant="amber"
+                                    title={formatExactLkr(r.qual_total_one_off_net_lkr)}
+                                  >
                                     One-Offs {r.qual_total_one_off_net_lkr != null ? fmtCompactLkr(r.qual_total_one_off_net_lkr) : 'Material'}
                                   </StatusBadge>
                                 )}
@@ -2104,7 +2114,7 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                                 {r.qual_summary_short || 'Qualitative scan completed.'}
                               </p>
                               {(r.qual_red_flags?.length ?? 0) > 0 && (
-                                <div className="space-y-0.5 pt-1 border-t border-[var(--border-subtle)] text-[10px]">
+                                <div className="space-y-1 pl-2.5 border-l-2 border-rose-500/70 text-[10px] leading-relaxed">
                                   <div className={`font-bold uppercase ${isDark ? 'text-rose-400' : 'text-rose-700'}`}>Qual Red Flags ({r.qual_red_flags!.length})</div>
                                   {r.qual_red_flags!.map((rf, i) => (
                                     <div key={`qrf-${i}`} className={t.textSecondary}>
@@ -2114,17 +2124,17 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                                 </div>
                               )}
                               {(r.qual_one_off_items?.length ?? 0) > 0 && (
-                                <div className="space-y-0.5 pt-1 border-t border-[var(--border-subtle)] text-[10px]">
+                                <div className="space-y-1 pl-2.5 border-l-2 border-amber-500/70 text-[10px] leading-relaxed">
                                   <div className={`font-bold uppercase ${isDark ? 'text-amber-400' : 'text-amber-700'}`}>One-Off Items ({r.qual_one_off_items!.length})</div>
                                   {r.qual_one_off_items!.map((oi, i) => (
-                                    <div key={`qoo-${i}`} className={t.textSecondary}>
+                                    <div key={`qoo-${i}`} className={t.textSecondary} title={typeof oi === 'object' && oi?.amount_lkr != null ? formatExactLkr(Number(oi.amount_lkr)) : undefined}>
                                       • {typeof oi === 'string' ? oi : `${oi?.label || oi?.summary || oi?.item || 'Item'}${oi?.amount_lkr != null ? ` (${fmtCompactLkr(Number(oi.amount_lkr))})` : ''}`}
                                     </div>
                                   ))}
                                 </div>
                               )}
                               {(r.qual_catalysts?.length ?? 0) > 0 && (
-                                <div className="space-y-0.5 pt-1 border-t border-[var(--border-subtle)] text-[10px]">
+                                <div className="space-y-1 pl-2.5 border-l-2 border-emerald-500/70 text-[10px] leading-relaxed">
                                   <div className={`font-bold uppercase ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>Catalysts ({r.qual_catalysts!.length})</div>
                                   {r.qual_catalysts!.map((cat, i) => (
                                     <div key={`qc-${i}`} className={t.textSecondary}>
@@ -2182,22 +2192,25 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                             </div>
                           </div>
                           <div>
-                            <div className={t.microLabel}>Net R:R</div>
+                            <div className={t.microLabel}><MetricLabel label="Net R:R" term="net r:r" /></div>
                             <div className={`font-bold ${t.heading}`}>
                               {r.net_rr_ratio != null && r.net_rr_ratio > 0 ? (
                                 `${r.net_rr_ratio.toFixed(2)}x`
                               ) : (
                                 <span
-                                  className={`${pillCls} ${getBadgeClass('slate', isDark)} font-normal`}
+                                  className={`${pillCls} ${getBadgeClass('slate', isDark)} font-normal inline-flex items-center gap-1`}
                                   title={`Trade Net R:R unavailable: ${r.net_rr_block_reason || 'No Stop/Target'}`}
                                 >
-                                  {r.net_rr_block_reason || 'No Target'}
+                                  <MetricLabel
+                                    label={r.net_rr_block_reason || 'No Target'}
+                                    term={r.net_rr_block_reason || 'no fv'}
+                                  />
                                 </span>
                               )}
                             </div>
                           </div>
                           <div>
-                            <div className={t.microLabel}>RS vs ASPI</div>
+                            <div className={t.microLabel}><MetricLabel label="RS vs ASPI" term="rs rating" /></div>
                             <div className={`font-bold ${t.heading}`}>
                               {r.rs_rating != null ? `RS ${r.rs_rating}` : '—'}
                               {r.rs_vs_aspi_63d_pct != null
@@ -2206,7 +2219,7 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                             </div>
                           </div>
                           <div>
-                            <div className={t.microLabel}>10D Accum</div>
+                            <div className={t.microLabel}><MetricLabel label="10D Accum" term="10d accum" /></div>
                             <div className={`font-bold ${t.heading}`}>
                               {r.accum_ratio_10d != null ? `${r.accum_ratio_10d.toFixed(2)}x` : '—'}
                             </div>
@@ -2223,7 +2236,7 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                           <div className={`mt-2 pt-2 border-t ${isDark ? 'border-white/10' : 'border-slate-200'} flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums`}>
                             <div className="flex flex-wrap items-center gap-2">
                               <span className={`font-sans font-bold uppercase tracking-wider ${t.muted}`}>
-                                1Y Macro-Conditioned Range{' '}
+                                <MetricLabel label="1Y Macro-Conditioned Range" term="1y macro range" />{' '}
                                 <span className="font-normal normal-case opacity-75">(≠ Intrinsic FV)</span>
                               </span>
                               <span className={isDark ? 'text-rose-400 font-semibold' : 'text-rose-700 font-semibold'}>
@@ -2350,50 +2363,65 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                             })}
                           </div>
                         )}
-                        <details
-                          className={`mt-2 pt-2 border-t ${isDark ? 'border-white/10' : 'border-slate-200'}`}
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <summary className={`cursor-pointer select-none text-[10px] font-sans font-bold uppercase tracking-wider ${t.textSecondary} hover:opacity-100`}>
-                            All Computed Metrics &amp; Pillar Breakdown
-                          </summary>
-                          <div className="mt-2 space-y-2.5 text-[10px] font-mono tabular-nums">
-                            {r.pillars && (
-                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
-                                {Object.entries(r.pillars).map(([pk, pv]: [string, any]) => (
-                                  <div key={pk} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5">
-                                    <div className="flex items-center justify-between font-sans">
-                                      <span className={`font-bold uppercase ${t.heading}`}>{pv?.label || pk}</span>
-                                      <span className={t.heading}>{pv?.score != null ? Number(pv.score).toFixed(1) : '—'}</span>
-                                    </div>
-                                    <div className={`${t.muted} mt-0.5`}>
-                                      Wt {pv?.effective_weight != null ? `${Number(pv.effective_weight).toFixed(0)}%` : '—'} · Cov {pv?.coverage != null ? `${Math.round(Number(pv.coverage) * 100)}%` : '—'} ({pv?.usable_count ?? 0}/{pv?.total_count ?? 0})
-                                    </div>
+                        {(() => {
+                          const metricEntries = r.drivers_json?.metrics
+                            ? Object.entries(r.drivers_json.metrics)
+                                .filter(([, v]) => v !== null && v !== undefined && v !== '')
+                                .sort(([a], [b]) => a.localeCompare(b))
+                            : [];
+                          const q = drawerMetricFilter.trim().toLowerCase();
+                          const filteredEntries = q
+                            ? metricEntries.filter(([mk]) => mk.toLowerCase().includes(q) || mk.replace(/_/g, ' ').toLowerCase().includes(q))
+                            : metricEntries;
+                          const pillarCount = r.pillars ? Object.keys(r.pillars).length : 0;
+                          return (
+                            <AuditDrawer
+                              className="mt-2"
+                              title="All Computed Metrics & Pillar Breakdown"
+                              countLabel={`${pillarCount} pillars · ${metricEntries.length} metrics`}
+                              searchable={metricEntries.length > 0}
+                              searchValue={drawerMetricFilter}
+                              onSearchChange={setDrawerMetricFilter}
+                              searchPlaceholder="Filter computed metrics..."
+                            >
+                              <div className="space-y-2.5 text-[10px] font-mono tabular-nums">
+                                {r.pillars && (
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                                    {Object.entries(r.pillars).map(([pk, pv]: [string, any]) => (
+                                      <div key={pk} className="rounded-[var(--r-badge)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-2">
+                                        <div className="flex items-center justify-between font-sans">
+                                          <span className={`font-bold uppercase ${t.heading}`}>{pv?.label || pk}</span>
+                                          <span className={`font-mono font-bold ${t.heading}`}>{pv?.score != null ? Number(pv.score).toFixed(1) : '—'}</span>
+                                        </div>
+                                        <div className={`${t.muted} mt-0.5`}>
+                                          Wt {pv?.effective_weight != null ? `${Number(pv.effective_weight).toFixed(0)}%` : '—'} · Cov {pv?.coverage != null ? `${Math.round(Number(pv.coverage) * 100)}%` : '—'} ({pv?.usable_count ?? 0}/{pv?.total_count ?? 0})
+                                        </div>
+                                      </div>
+                                    ))}
                                   </div>
-                                ))}
+                                )}
+                                {filteredEntries.length > 0 ? (
+                                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-3 gap-y-1">
+                                    {filteredEntries.map(([mk, mv]) => (
+                                      <div key={mk} className="flex justify-between gap-1 border-b border-[var(--border-subtle)]/50 py-0.5">
+                                        <span className={`${t.muted} truncate`} title={mk}>{mk.replace(/_/g, ' ')}</span>
+                                        <strong className={t.heading} title={typeof mv === 'number' && Math.abs(mv) >= 1_000_000 ? formatExactLkr(mv) : undefined}>
+                                          {typeof mv === 'number'
+                                            ? Math.abs(mv) >= 1_000_000
+                                              ? fmtCompactLkr(mv)
+                                              : mv.toFixed(2)
+                                            : String(mv)}
+                                        </strong>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : metricEntries.length > 0 ? (
+                                  <div className={t.muted}>No metrics match &ldquo;{drawerMetricFilter}&rdquo;.</div>
+                                ) : null}
                               </div>
-                            )}
-                            {r.drivers_json?.metrics && (
-                              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-x-3 gap-y-1">
-                                {Object.entries(r.drivers_json.metrics)
-                                  .filter(([, v]) => v !== null && v !== undefined && v !== '')
-                                  .sort(([a], [b]) => a.localeCompare(b))
-                                  .map(([mk, mv]) => (
-                                    <div key={mk} className="flex justify-between gap-1 border-b border-[var(--border-subtle)]/50 py-0.5">
-                                      <span className={`${t.muted} truncate`} title={mk}>{mk.replace(/_/g, ' ')}</span>
-                                      <strong className={t.heading}>
-                                        {typeof mv === 'number'
-                                          ? Math.abs(mv) >= 1_000_000
-                                            ? fmtCompactLkr(mv)
-                                            : mv.toFixed(2)
-                                          : String(mv)}
-                                      </strong>
-                                    </div>
-                                  ))}
-                              </div>
-                            )}
-                          </div>
-                        </details>
+                            </AuditDrawer>
+                          );
+                        })()}
                       </div>
 
                       {/* 4. Compact Bottom Flags & Key Metrics Bar */}
@@ -2515,9 +2543,9 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
               <table className="w-full text-xs font-mono border-collapse tabular-nums">
                 <thead>
                   <tr className={`border-b ${t.border}`}>
-                    <th className={`text-left py-2 pr-3 ${t.muted}`}>Metric</th>
+                    <th className={`sticky left-0 z-10 text-left py-2 pr-3 font-sans ${t.muted} ${isDark ? 'bg-[#14161b]' : 'bg-white'}`}>Metric</th>
                     {compareTray.map((sym) => (
-                      <th key={sym} className={`text-right py-2 px-3 ${t.heading}`}>{sym}</th>
+                      <th key={sym} className={`text-right py-2 px-3 whitespace-nowrap ${t.heading}`}>{sym}</th>
                     ))}
                   </tr>
                 </thead>
@@ -2525,29 +2553,62 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                   {(() => {
                     const rowMap = new Map(getDisplayedItems().map((x) => [x.symbol, x]));
                     const cols = compareTray.map((s) => rowMap.get(s) || items.find((x) => x.symbol === s));
-                    const metrics: Array<[string, (x: ScreenerRow | undefined) => string]> = [
-                      ['Price (LKR)', (x) => x?.price != null ? x.price.toFixed(2) : '—'],
-                      ['Fair Value', (x) => x?.fair_value != null ? x.fair_value.toFixed(2) : '—'],
-                      ['MoS %', (x) => x?.margin_of_safety_pct != null ? `${x.margin_of_safety_pct > 0 ? '+' : ''}${x.margin_of_safety_pct.toFixed(1)}%` : '—'],
-                      ['Rating', (x) => x?.rating || '—'],
-                      ['Safety', (x) => x?.safety_grade || '—'],
-                      ['Composite', (x) => x?.composite != null ? x.composite.toFixed(1) : '—'],
-                      ['Inv / Trader', (x) => `${x?.investor_conviction_score?.toFixed(1) ?? '—'} / ${x?.trader_setup_score?.toFixed(1) ?? '—'}`],
-                      ['P/E / P/B', (x) => `${x?.pe?.toFixed(1) ?? '—'}x / ${x?.pb?.toFixed(1) ?? '—'}x`],
-                      ['ROE / Div %', (x) => `${x?.roe?.toFixed(1) ?? '—'}% / ${x?.dividend_yield?.toFixed(2) ?? '—'}%`],
-                      ['Net R:R', (x) => x?.net_rr_ratio != null && x.net_rr_ratio > 0 ? `${x.net_rr_ratio.toFixed(2)}x` : (x?.net_rr_block_reason || '—')],
-                      ['Macro (Score)', (x) => `${x?.macro_stance || '—'} (${x?.macro_impact_score?.toFixed(1) ?? '—'})`],
-                      ['1Y Base / Risk', (x) => `${x?.macro_price_base?.toFixed(1) ?? '—'} / ${x?.macro_risk_level || '—'}`],
-                      ['Stage', (x) => x?.market_stage || '—'],
+                    const metrics: Array<{
+                      lbl: string;
+                      fn: (x: ScreenerRow | undefined) => string;
+                      num?: (x: ScreenerRow | undefined) => number | null | undefined;
+                      best?: 'max' | 'min';
+                    }> = [
+                      { lbl: 'Price (LKR)', fn: (x) => x?.price != null ? `Rs. ${x.price.toFixed(2)}` : 'Not reported', num: (x) => x?.price, best: 'min' },
+                      { lbl: 'Fair Value', fn: (x) => x?.fair_value != null ? `Rs. ${x.fair_value.toFixed(2)}` : 'No FV', num: (x) => x?.fair_value, best: 'max' },
+                      { lbl: 'MoS %', fn: (x) => x?.margin_of_safety_pct != null ? `${x.margin_of_safety_pct > 0 ? '+' : ''}${x.margin_of_safety_pct.toFixed(1)}%` : 'No FV', num: (x) => x?.margin_of_safety_pct, best: 'max' },
+                      { lbl: 'Rating', fn: (x) => x?.rating || 'No data' },
+                      { lbl: 'Safety', fn: (x) => x?.safety_grade || '—' },
+                      { lbl: 'Composite', fn: (x) => x?.composite != null ? `${x.composite.toFixed(1)} / 100` : 'No score', num: (x) => x?.composite, best: 'max' },
+                      { lbl: 'Inv Conviction', fn: (x) => x?.investor_conviction_score != null ? x.investor_conviction_score.toFixed(1) : '—', num: (x) => x?.investor_conviction_score, best: 'max' },
+                      { lbl: 'Trader Setup', fn: (x) => x?.trader_setup_score != null ? x.trader_setup_score.toFixed(1) : '—', num: (x) => x?.trader_setup_score, best: 'max' },
+                      { lbl: 'P/E (TTM)', fn: (x) => x?.pe != null ? `${x.pe.toFixed(1)}x` : 'N/A', num: (x) => (x?.pe != null && x.pe > 0 ? x.pe : null), best: 'min' },
+                      { lbl: 'P/B', fn: (x) => x?.pb != null ? `${x.pb.toFixed(2)}x` : 'N/A', num: (x) => (x?.pb != null && x.pb > 0 ? x.pb : null), best: 'min' },
+                      { lbl: 'ROE %', fn: (x) => x?.roe != null ? `${x.roe.toFixed(1)}%` : 'N/A', num: (x) => x?.roe, best: 'max' },
+                      { lbl: 'Dividend Yield %', fn: (x) => x?.dividend_yield != null ? `${x.dividend_yield.toFixed(2)}%` : '0.00%', num: (x) => x?.dividend_yield, best: 'max' },
+                      { lbl: 'Net R:R', fn: (x) => x?.net_rr_ratio != null && x.net_rr_ratio > 0 ? `${x.net_rr_ratio.toFixed(2)}x` : (x?.net_rr_block_reason || 'Blocked'), num: (x) => (x?.net_rr_ratio != null && x.net_rr_ratio > 0 ? x.net_rr_ratio : null), best: 'max' },
+                      { lbl: 'Macro Score', fn: (x) => x?.macro_stance ? `${x.macro_stance} (${x.macro_impact_score?.toFixed(1) ?? '—'})` : '—', num: (x) => x?.macro_impact_score, best: 'max' },
+                      { lbl: '1Y Macro Base', fn: (x) => x?.macro_price_base != null ? `Rs. ${x.macro_price_base.toFixed(2)}` : '—', num: (x) => x?.macro_price_base, best: 'max' },
+                      { lbl: 'Macro Risk', fn: (x) => x?.macro_risk_level || '—' },
+                      { lbl: 'Stage', fn: (x) => x?.market_stage || '—' },
                     ];
-                    return metrics.map(([lbl, fn]) => (
-                      <tr key={lbl}>
-                        <td className={`py-1.5 pr-3 font-sans ${t.muted}`}>{lbl}</td>
-                        {cols.map((c, idx) => (
-                          <td key={`${lbl}-${idx}`} className={`py-1.5 px-3 text-right ${t.heading}`}>{fn(c)}</td>
-                        ))}
-                      </tr>
-                    ));
+                    return metrics.map((m) => {
+                      const vals = m.num ? cols.map((c) => { const n = m.num!(c); return n != null && Number.isFinite(n) ? n : null; }) : [];
+                      const finiteVals = vals.filter((v): v is number => v != null);
+                      const bestVal =
+                        m.best && finiteVals.length >= 2
+                          ? m.best === 'max'
+                            ? Math.max(...finiteVals)
+                            : Math.min(...finiteVals)
+                          : null;
+                      return (
+                        <tr key={m.lbl} className={t.tableRowHover}>
+                          <td className={`sticky left-0 z-10 py-2 pr-3 font-sans whitespace-nowrap ${t.muted} ${isDark ? 'bg-[#14161b]' : 'bg-white'}`}>{m.lbl}</td>
+                          {cols.map((c, idx) => {
+                            const isBest = bestVal != null && vals[idx] != null && vals[idx] === bestVal;
+                            return (
+                              <td
+                                key={`${m.lbl}-${idx}`}
+                                className={`py-2 px-3 text-right whitespace-nowrap ${
+                                  isBest
+                                    ? isDark
+                                      ? 'text-emerald-300 bg-emerald-500/10 font-bold'
+                                      : 'text-emerald-800 bg-emerald-50 font-bold'
+                                    : t.heading
+                                }`}
+                              >
+                                {m.fn(c)}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    });
                   })()}
                 </tbody>
               </table>

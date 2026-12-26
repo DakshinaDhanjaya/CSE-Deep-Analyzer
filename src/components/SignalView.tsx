@@ -39,6 +39,7 @@ import TraderRadarCard from './ui/TraderRadarCard.js';
 import { extractQuantInsights, fmtMult } from '../lib/quantInsights.js';
 import { getChartTheme } from '../lib/theme.js';
 import { getBadgeClass, useThemeTokens } from '../theme.js';
+import { AuditDrawer, MetricLabel } from './ui/MetricHelp.js';
 import {
   StatusBadge,
   getMacroBadgeVariant,
@@ -64,7 +65,8 @@ export default function SignalView({ symbol, onOpenMethodology }: SignalViewProp
   const [macroImpact, setMacroImpact] = useState<MacroImpactSummary | null>(null);
   const [optimizerEligible, setOptimizerEligible] = useState<boolean | null>(null);
   const [optimizerExclusionReason, setOptimizerExclusionReason] = useState<string | null>(null);
-  const [metricsOpen, setMetricsOpen] = useState<boolean>(true);
+  const [metricFilter, setMetricFilter] = useState<string>('');
+  const [activePillarTab, setActivePillarTab] = useState<string>('ALL');
   const [reportsCount, setReportsCount] = useState<number>(0);
   const [hasNeedsReviewReports, setHasNeedsReviewReports] = useState<boolean>(false);
   const [stale, setStale] = useState(false);
@@ -214,55 +216,89 @@ export default function SignalView({ symbol, onOpenMethodology }: SignalViewProp
         const altmanZ = drvM.altman_z_prime ?? drvM.altman_z ?? score.pillars?.quality?.metrics?.altman_z ?? null;
         const piotroskiF = drvM.piotroski_f ?? score.pillars?.quality?.metrics?.piotroski_f ?? null;
         const isIlliquid = (score.flags || []).includes('Illiquid') || (score.drivers?.liquidity_penalty ?? 0) >= 12;
-        const shields = [
+        const shields: Array<{
+          label: string;
+          term: string;
+          val: string;
+          status: 'PASS' | 'WARN' | 'FAIL' | 'N/A';
+        }> = [
           {
             label: 'Beneish M-Score',
+            term: 'beneish m-score',
             val: q.beneishM5 != null ? q.beneishM5.toFixed(2) : q.beneishFlag ? 'Flagged' : 'Clear',
-            bad: q.beneishFlag,
+            status: q.beneishFlag ? 'FAIL' : q.beneishM5 != null ? 'PASS' : 'N/A',
           },
           {
             label: "Altman Z''",
-            val: altmanZ != null && Number.isFinite(Number(altmanZ)) ? Number(altmanZ).toFixed(2) : '—',
-            bad: altmanZ != null && Number.isFinite(Number(altmanZ)) && Number(altmanZ) < 1.81,
+            term: "altman z''",
+            val: altmanZ != null && Number.isFinite(Number(altmanZ)) ? Number(altmanZ).toFixed(2) : 'Bank / N/A',
+            status:
+              altmanZ == null || !Number.isFinite(Number(altmanZ))
+                ? 'N/A'
+                : Number(altmanZ) < 1.1
+                  ? 'FAIL'
+                  : Number(altmanZ) < 2.6
+                    ? 'WARN'
+                    : 'PASS',
           },
           {
             label: 'Piotroski F',
-            val: piotroskiF != null && Number.isFinite(Number(piotroskiF)) ? `${Number(piotroskiF).toFixed(0)} / 9` : '—',
-            bad: piotroskiF != null && Number.isFinite(Number(piotroskiF)) && Number(piotroskiF) <= 3,
+            term: 'piotroski f-score',
+            val: piotroskiF != null && Number.isFinite(Number(piotroskiF)) ? `${Number(piotroskiF).toFixed(0)} / 9` : 'N/A',
+            status:
+              piotroskiF == null || !Number.isFinite(Number(piotroskiF))
+                ? 'N/A'
+                : Number(piotroskiF) <= 3
+                  ? 'FAIL'
+                  : Number(piotroskiF) <= 6
+                    ? 'WARN'
+                    : 'PASS',
           },
           {
             label: 'Value Trap',
+            term: 'value trap',
             val: q.valueTrapFlag ? 'ACTIVE' : 'Clear',
-            bad: q.valueTrapFlag,
+            status: q.valueTrapFlag ? 'FAIL' : 'PASS',
           },
           {
             label: 'Stale >18m',
+            term: 'stale >18m',
             val: q.severelyStale ? 'ACTIVE' : 'Fresh',
-            bad: q.severelyStale,
+            status: q.severelyStale ? 'FAIL' : 'PASS',
           },
           {
             label: 'Q-Drop',
+            term: 'q-drop',
             val: q.quarterlyDeterioration ? 'ACTIVE' : 'Clear',
-            bad: q.quarterlyDeterioration,
+            status: q.quarterlyDeterioration ? 'WARN' : 'PASS',
           },
           {
             label: '5Y Cash Conv',
-            val: q.ccr5yCum != null ? fmtMult(q.ccr5yCum, 2) : '—',
-            bad: q.ccr5yCum != null && q.ccr5yCum < 0.6,
+            term: '5y cash conv',
+            val: q.ccr5yCum != null ? fmtMult(q.ccr5yCum, 2) : 'N/A',
+            status: q.ccr5yCum == null ? 'N/A' : q.ccr5yCum < 0.6 ? 'FAIL' : q.ccr5yCum < 0.85 ? 'WARN' : 'PASS',
           },
           {
             label: 'Liquidity',
+            term: 'avg tov',
             val: isIlliquid ? 'Illiquid' : `Pen -${(score.drivers?.liquidity_penalty ?? 0).toFixed(1)}`,
-            bad: isIlliquid,
+            status: isIlliquid ? 'FAIL' : (score.drivers?.liquidity_penalty ?? 0) >= 4 ? 'WARN' : 'PASS',
           },
         ];
+
+        const statusBadgeCls = (st: 'PASS' | 'WARN' | 'FAIL' | 'N/A') => {
+          if (st === 'PASS') return t.isDark ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35' : 'bg-emerald-50 text-emerald-800 border-emerald-300';
+          if (st === 'WARN') return t.isDark ? 'bg-amber-500/15 text-amber-300 border-amber-500/35' : 'bg-amber-50 text-amber-800 border-amber-300';
+          if (st === 'FAIL') return t.isDark ? 'bg-rose-500/15 text-rose-300 border-rose-500/35' : 'bg-rose-50 text-rose-800 border-rose-300';
+          return t.isDark ? 'bg-slate-500/15 text-slate-400 border-slate-500/25' : 'bg-slate-100 text-slate-500 border-slate-300';
+        };
 
         return (
           <div className={`${t.card} p-4 space-y-3`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className={`text-xs font-bold uppercase tracking-wider ${t.textHeading}`}>
-                  Institutional Verdict &amp; Gate Audit
+                  <MetricLabel label="Institutional Verdict & Gate Audit" term="optimizer gate" />
                 </h3>
                 {score.base_composite != null && score.composite != null && (
                   <StatusBadge variant="slate" className="text-[10px] font-mono">
@@ -285,7 +321,7 @@ export default function SignalView({ symbol, onOpenMethodology }: SignalViewProp
               )}
             </div>
             {score.rating_note && (
-              <div className={`${t.subCard} px-3 py-2 text-[11px] font-mono ${t.textSecondary}`}>
+              <div className={`${t.subCard} px-3 py-2 text-[11px] font-mono leading-relaxed ${t.textSecondary}`}>
                 <strong className="uppercase">Rating / Gate Note:</strong> {score.rating_note}
               </div>
             )}
@@ -293,16 +329,25 @@ export default function SignalView({ symbol, onOpenMethodology }: SignalViewProp
               {shields.map((s) => (
                 <div
                   key={s.label}
-                  className={`rounded-lg border p-2 ${
-                    s.bad
-                      ? t.isDark
-                        ? 'border-rose-500/35 bg-rose-500/10 text-rose-300'
-                        : 'border-rose-300 bg-rose-50 text-rose-800'
-                      : `${t.subCard} ${t.textPrimary}`
+                  className={`rounded-[var(--r-badge)] border p-2.5 flex flex-col justify-between gap-1 ${
+                    s.status === 'FAIL'
+                      ? t.isDark ? 'border-rose-500/35 bg-rose-500/10 text-rose-200' : 'border-rose-300 bg-rose-50 text-rose-900'
+                      : s.status === 'WARN'
+                        ? t.isDark ? 'border-amber-500/35 bg-amber-500/10 text-amber-200' : 'border-amber-300 bg-amber-50 text-amber-900'
+                        : `${t.subCard} ${t.textPrimary}`
                   }`}
                 >
-                  <span className="block text-[9px] font-sans uppercase opacity-75">{s.label}</span>
-                  <strong className="tabular-nums">{s.val}</strong>
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[9px] font-sans uppercase opacity-75 truncate">
+                      <MetricLabel label={s.label} term={s.term} />
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-1">
+                    <strong className="tabular-nums truncate">{s.val}</strong>
+                    <span className={`px-1 py-0.2 rounded-[var(--r-badge)] border text-[8px] font-sans font-bold shrink-0 ${statusBadgeCls(s.status)}`}>
+                      {s.status}
+                    </span>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1005,69 +1050,99 @@ export default function SignalView({ symbol, onOpenMethodology }: SignalViewProp
 
       <QuantLongitudinalCard row={score as any} cardClass={t.card} />
 
-      <div className={`${t.card} overflow-hidden`}>
-        <button
-          type="button"
-          onClick={() => setMetricsOpen((v) => !v)}
-          className={`w-full p-3 ${t.cardHeader} flex items-center justify-between text-xs font-bold uppercase ${t.textHeading}`}
-        >
-          <span className="flex items-center gap-1.5">
-            {metricsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            Complete Pillar Sub-Metric Inspector
-          </span>
-          <span className={`text-[10px] font-mono font-normal ${t.textMuted}`}>
-            {pillarList.reduce((acc, p) => acc + Object.keys(p.metrics || {}).length, 0)} pillar metrics · {Object.keys(score.drivers?.metrics || {}).length} driver metrics
-          </span>
-        </button>
-        {metricsOpen && (
-          <div className="p-4 space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {pillarList.map((p) => {
-                const entries = Object.entries(p.metrics || {});
-                return (
-                  <div key={`pm-${p.key}`} className={`${t.subCard} p-3 space-y-1.5`}>
-                    <div className="flex justify-between items-center text-[10px] font-bold uppercase tracking-wider">
-                      <span className={t.textHeading}>{p.label}</span>
-                      <span className={`font-mono ${t.textMuted}`}>
-                        {p.score != null ? p.score.toFixed(1) : 'N/A'} ({p.usable_count ?? 0}/{p.total_count ?? entries.length})
-                      </span>
-                    </div>
-                    <div className="space-y-1 text-[10px] font-mono">
-                      {entries.length > 0 ? entries.map(([mk, mv]) => (
-                        <div key={mk} className={`flex justify-between gap-2 border-b ${t.divider} pb-0.5 last:border-b-0`}>
-                          <span className={`${t.textMuted} break-all`}>{mk}</span>
-                          <span className={`${t.textPrimary} tabular-nums shrink-0`}>
-                            {mv == null ? '—' : typeof mv === 'number' ? (Number.isInteger(mv) ? mv.toString() : mv.toFixed(3)) : String(mv)}
-                          </span>
-                        </div>
-                      )) : (
-                        <div className={t.textMuted}>No sub-metrics stored.</div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+      {(() => {
+        const totalPillarMetrics = pillarList.reduce((acc, p) => acc + Object.keys(p.metrics || {}).length, 0);
+        const rawDriverEntries = Object.entries(score.drivers?.metrics || {}).sort(([a], [b]) => a.localeCompare(b));
+        const qText = metricFilter.trim().toLowerCase();
+        const matchKey = (k: string) => !qText || k.toLowerCase().includes(qText) || k.replace(/_/g, ' ').toLowerCase().includes(qText);
+        const tabKeys = ['ALL', ...pillarList.map((p) => p.key), 'RAW'];
+        const visiblePillars =
+          activePillarTab === 'RAW'
+            ? []
+            : activePillarTab === 'ALL'
+              ? pillarList
+              : pillarList.filter((p) => p.key === activePillarTab);
+        const showRaw = activePillarTab === 'ALL' || activePillarTab === 'RAW';
+        const filteredRaw = rawDriverEntries.filter(([k]) => matchKey(k));
+
+        return (
+          <AuditDrawer
+            title="Complete Pillar Sub-Metric Inspector"
+            countLabel={`${totalPillarMetrics} pillar · ${rawDriverEntries.length} driver metrics`}
+            defaultOpen
+            searchable
+            searchValue={metricFilter}
+            onSearchChange={setMetricFilter}
+            searchPlaceholder="Filter metrics..."
+          >
+            <div className="flex flex-wrap items-center gap-1.5 pb-1">
+              {tabKeys.map((tk) => (
+                <button
+                  key={tk}
+                  type="button"
+                  onClick={() => setActivePillarTab(tk)}
+                  className={`px-2.5 py-0.5 text-[10px] font-semibold uppercase border transition-colors ${
+                    activePillarTab === tk ? 'accent-soft-btn' : t.secondaryBtn
+                  }`}
+                >
+                  {tk === 'ALL' ? 'All Pillars' : tk === 'RAW' ? `Raw Drivers (${rawDriverEntries.length})` : tk}
+                </button>
+              ))}
             </div>
-            {Object.keys(score.drivers?.metrics || {}).length > 0 && (
+
+            {visiblePillars.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {visiblePillars.map((p) => {
+                  const entries = Object.entries(p.metrics || {}).filter(([mk]) => matchKey(mk));
+                  return (
+                    <div key={`pm-${p.key}`} className={`${t.subCard} p-3 space-y-1.5`}>
+                      <div className="flex justify-between items-center text-[10px] font-bold uppercase tracking-wider">
+                        <span className={t.textHeading}>{p.label}</span>
+                        <span className={`font-mono ${t.textMuted}`}>
+                          {p.score != null ? p.score.toFixed(1) : 'N/A'} ({p.usable_count ?? 0}/{p.total_count ?? Object.keys(p.metrics || {}).length})
+                        </span>
+                      </div>
+                      <div className="space-y-1 text-[10px] font-mono">
+                        {entries.length > 0 ? entries.map(([mk, mv]) => (
+                          <div key={mk} className={`flex justify-between gap-2 border-b ${t.divider} pb-0.5 last:border-b-0`}>
+                            <span className={`${t.textMuted} break-all`}>{mk}</span>
+                            <span className={`${t.textPrimary} tabular-nums shrink-0`}>
+                              {mv == null ? '—' : typeof mv === 'number' ? (Number.isInteger(mv) ? mv.toString() : mv.toFixed(3)) : String(mv)}
+                            </span>
+                          </div>
+                        )) : (
+                          <div className={t.textMuted}>{qText ? 'No matches.' : 'No sub-metrics stored.'}</div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {showRaw && rawDriverEntries.length > 0 && (
               <div className={`${t.subCard} p-3 space-y-2`}>
                 <div className={`text-[10px] font-bold uppercase tracking-wider ${t.textHeading}`}>
-                  All Raw Driver Metrics (drivers.metrics)
+                  All Raw Driver Metrics ({filteredRaw.length}/{rawDriverEntries.length})
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5 text-[10px] font-mono">
-                  {Object.entries(score.drivers.metrics).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => (
-                    <div key={`dm-${k}`} className={`${t.card} px-2 py-1 break-all`}>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5 text-[10px] font-mono tabular-nums">
+                  {filteredRaw.map(([k, v]) => (
+                    <div key={`dm-${k}`} className={`${t.card} px-2.5 py-1.5 break-all`}>
                       <div className={t.textMuted}>{k}</div>
-                      <div className={t.textPrimary}>
+                      <div className={v == null ? `${t.textMuted} italic` : t.textPrimary}>
                         {v == null ? '—' : typeof v === 'number' ? (Number.isInteger(v) ? v.toString() : v.toFixed(3)) : String(v)}
                       </div>
                     </div>
                   ))}
+                  {filteredRaw.length === 0 && (
+                    <div className={t.textMuted}>No raw metrics match &ldquo;{metricFilter}&rdquo;.</div>
+                  )}
                 </div>
               </div>
             )}
-          </div>
-        )}
-      </div>
+          </AuditDrawer>
+        );
+      })()}
 
       {announcements.length > 0 && (
         <div className={`${t.card} overflow-hidden`}>

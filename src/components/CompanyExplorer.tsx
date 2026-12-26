@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Search, Activity, AlertCircle, CheckCircle, Sparkles, X, Pencil } from 'lucide-react';
+import { Search, Activity, AlertCircle, CheckCircle, RefreshCw, Sparkles, X, Pencil } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, Tooltip as RechartsTooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import ReportExtractor from './ReportExtractor.js';
 import ReportCompletenessModal from './ReportCompletenessModal.js';
@@ -557,45 +557,65 @@ export default function CompanyExplorer({
             </div>
           )}
 
-          <div className={`flex flex-wrap items-end justify-between gap-4 ${t.card} p-4`}>
-            <div>
-              <div className={`text-[11px] ${t.textMuted} font-bold uppercase mb-1`}>Active Symbol</div>
-              <h2 className={`text-2xl font-bold tracking-tighter ${t.textPrimary}`}>{selectedSymbol}</h2>
-              <div className={`text-xs ${t.textSecondary} mt-1 uppercase leading-tight`}>
-                {symbolInfo.name || selectedSymbol} <br />{' '}
-                <span className="font-bold">{symbolInfo.sectorName || symbolInfo.sector || 'Stock'}</span>
+          <div className={`flex flex-wrap items-center justify-between gap-4 ${t.card} p-4`}>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 mb-1">
+                <span className={`text-[10px] ${t.textMuted} font-bold uppercase tracking-wider`}>Active Symbol</span>
+                {signalScore?.rating && (
+                  <StatusBadge variant={signalScore.rating === 'Strong Buy' || signalScore.rating === 'Buy' ? 'emerald' : signalScore.rating === 'Hold' ? 'amber' : 'rose'}>
+                    {signalScore.rating}
+                  </StatusBadge>
+                )}
+                {signalScore?.drivers?.safety_grade && (
+                  <StatusBadge variant={signalScore.drivers.safety_grade === 'Safe' ? 'emerald' : signalScore.drivers.safety_grade === 'Moderate' ? 'blue' : signalScore.drivers.safety_grade === 'Caution' ? 'amber' : 'rose'}>
+                    Safety: {signalScore.drivers.safety_grade}
+                  </StatusBadge>
+                )}
+              </div>
+              <h2 className={`text-2xl font-bold tracking-tight ${t.textPrimary}`}>{selectedSymbol}</h2>
+              <div className={`text-xs ${t.textSecondary} mt-0.5 uppercase leading-tight`}>
+                {symbolInfo.name || selectedSymbol} · <span className="font-semibold">{symbolInfo.sectorName || symbolInfo.sector || 'Stock'}</span>
               </div>
             </div>
-            <div className="text-right">
-              <div className={`text-[11px] ${t.textMuted} font-bold uppercase mb-1`}>Last Traded</div>
-              <p className={`text-2xl font-bold font-mono italic ${t.isDark ? 'text-blue-400' : 'text-blue-600'}`}>
-                Rs. {currentPrice !== undefined ? currentPrice.toFixed(2) : 'N/A'}
-              </p>
-              {usingDbCloseFallback && (
-                <div className={`mt-1 inline-flex items-center px-2 py-0.5 rounded border font-mono text-[10px] ${getBadgeClass('slate', t.isDark)}`}>
-                  Last Close (DB · {dbLatestPrice?.date || 'Local'})
-                </div>
-              )}
-              {symbolInfo.percentageChange !== undefined && (
-                <p
-                  className={`text-xs font-mono font-bold ${
-                    symbolInfo.percentageChange >= 0
-                      ? t.isDark
-                        ? 'text-emerald-400'
-                        : 'text-emerald-600'
-                      : t.isDark
-                        ? 'text-rose-400'
-                        : 'text-red-600'
-                  }`}
-                >
-                  {symbolInfo.percentageChange >= 0 ? '+' : ''}
-                  {symbolInfo.percentageChange}%
+            <div className="flex items-center gap-4">
+              <div className="text-right">
+                <div className={`text-[10px] ${t.textMuted} font-bold uppercase tracking-wider mb-0.5`}>Last Traded</div>
+                <p className={`text-2xl font-bold font-mono tabular-nums ${t.isDark ? 'text-blue-400' : 'text-blue-600'}`}>
+                  Rs. {currentPrice !== undefined ? currentPrice.toFixed(2) : 'N/A'}
                 </p>
-              )}
+                <div className="flex items-center justify-end gap-2 mt-0.5">
+                  {symbolInfo.percentageChange !== undefined && (
+                    <span
+                      className={`text-xs font-mono font-bold tabular-nums ${
+                        symbolInfo.percentageChange >= 0
+                          ? t.isDark ? 'text-emerald-400' : 'text-emerald-600'
+                          : t.isDark ? 'text-rose-400' : 'text-red-600'
+                      }`}
+                    >
+                      {symbolInfo.percentageChange >= 0 ? '+' : ''}
+                      {symbolInfo.percentageChange}%
+                    </span>
+                  )}
+                  {usingDbCloseFallback && (
+                    <span className={`inline-flex items-center px-1.5 py-0.5 rounded-[var(--r-badge)] border font-mono text-[9px] ${getBadgeClass('slate', t.isDark)}`}>
+                      DB Close · {dbLatestPrice?.date || 'Local'}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => selectCompany(selectedSymbol, activeTab, false)}
+                title="Refresh company data"
+                className={`${t.secondaryBtn} px-2.5 py-1.5 text-[10px] font-semibold uppercase inline-flex items-center gap-1.5`}
+              >
+                <RefreshCw size={12} />
+                <span>Refresh</span>
+              </button>
             </div>
           </div>
 
-          <div className={`grid grid-cols-2 sm:grid-cols-4 gap-3`}>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <KpiCard
               label="Market Cap"
               value={
@@ -603,7 +623,7 @@ export default function CompanyExplorer({
                   ? `Rs. ${(Number(symbolInfo.marketCap) / 1e9).toFixed(2)}B`
                   : tvFundamentals?.market_cap != null
                     ? `Rs. ${(Number(tvFundamentals.market_cap) / 1e9).toFixed(2)}B`
-                    : 'N/A'
+                    : 'Not reported'
               }
               tone="blue"
             />
@@ -613,7 +633,7 @@ export default function CompanyExplorer({
               subtext={
                 techConfluence?.tech_score != null
                   ? `Score ${techConfluence.tech_score > 0 ? `+${techConfluence.tech_score}` : techConfluence.tech_score}`
-                  : undefined
+                  : 'No technical score'
               }
               tone={
                 techConfluence?.tech_signal?.includes('Bullish')
@@ -624,16 +644,16 @@ export default function CompanyExplorer({
               }
             />
             <KpiCard
-              label="Fair Value"
+              label="Authoritative Fair Value"
               value={
                 (signalScore?.fair_value ?? fairValueSummary?.fair_value) != null
                   ? `Rs. ${(signalScore?.fair_value ?? fairValueSummary?.fair_value)!.toFixed(2)}`
-                  : 'N/A'
+                  : 'No FV'
               }
               subtext={
                 (signalScore?.mos_pct ?? fairValueSummary?.margin_of_safety_pct) != null
-                  ? `MOS ${(signalScore?.mos_pct ?? fairValueSummary?.margin_of_safety_pct)! > 0 ? '+' : ''}${(signalScore?.mos_pct ?? fairValueSummary?.margin_of_safety_pct)!.toFixed(1)}%`
-                  : undefined
+                  ? `MoS ${(signalScore?.mos_pct ?? fairValueSummary?.margin_of_safety_pct)! > 0 ? '+' : ''}${(signalScore?.mos_pct ?? fairValueSummary?.margin_of_safety_pct)!.toFixed(1)}%`
+                  : 'Insufficient inputs'
               }
               tone={((signalScore?.mos_pct ?? fairValueSummary?.margin_of_safety_pct) ?? 0) >= 15 ? 'emerald' : 'default'}
             />
@@ -649,19 +669,40 @@ export default function CompanyExplorer({
             />
           </div>
 
-          <div className={`flex flex-wrap ${t.card} p-1.5 gap-1`}>
-            {(['overview', 'signal', 'technical', 'financials', 'ratios', 'ingest', 'valuation'] as ExplorerTab[]).map((tab) => (
-              <button
-                type="button"
-                key={tab}
-                onClick={() => handleSubTabChange(tab)}
-                className={`px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider rounded-lg transition-colors ${
-                  activeTab === tab ? t.tabActive : t.tabInactive
-                }`}
-              >
-                {tab === 'ingest' ? '+ Add Report' : tab === 'ratios' ? 'Ratios & News' : tab}
-              </button>
-            ))}
+          <div className={`flex items-center overflow-x-auto ${t.card} p-1.5 gap-1`}>
+            {(['overview', 'signal', 'technical', 'financials', 'ratios', 'ingest', 'valuation'] as ExplorerTab[]).map((tab) => {
+              const countBadge =
+                tab === 'financials' && historicalData.length > 0
+                  ? historicalData.length
+                  : tab === 'ratios' && (ratiosNews?.announcements?.length ?? 0) > 0
+                    ? ratiosNews!.announcements.length
+                    : null;
+              return (
+                <button
+                  type="button"
+                  key={tab}
+                  onClick={() => handleSubTabChange(tab)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider whitespace-nowrap shrink-0 transition-colors ${
+                    activeTab === tab ? t.tabActive : t.tabInactive
+                  }`}
+                >
+                  <span>{tab === 'ingest' ? '+ Add Report' : tab === 'ratios' ? 'Ratios & News' : tab}</span>
+                  {countBadge != null && (
+                    <span
+                      className={`px-1.5 py-0.2 rounded-[var(--r-badge)] text-[9px] font-mono tabular-nums ${
+                        activeTab === tab
+                          ? 'bg-white/20 text-white'
+                          : t.isDark
+                            ? 'bg-white/10 text-slate-300'
+                            : 'bg-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {countBadge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           <div className="grid grid-cols-1 gap-4">
@@ -670,6 +711,7 @@ export default function CompanyExplorer({
                 <ExplorerExecutiveStrip
                   score={signalScore}
                   traderRadar={traderRadar}
+                  macroImpact={macroImpact}
                   optimizerEligible={optimizerEligible}
                   optimizerExclusionReason={optimizerExclusionReason}
                 />

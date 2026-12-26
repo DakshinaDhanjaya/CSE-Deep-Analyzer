@@ -1,5 +1,6 @@
 import type { TraderRadarSummary } from '../../types.js';
 import { useThemeTokens } from '../../theme.js';
+import { MetricLabel } from './MetricHelp.js';
 import { StatusBadge } from './PagePrimitives.js';
 
 interface TraderRadarCardProps {
@@ -72,74 +73,68 @@ export default function TraderRadarCard({ radar, price }: TraderRadarCardProps) 
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
         <div className={`${t.subCard} p-2.5`}>
-          <div className={t.microLabel}>RS Rating vs ASPI</div>
-          <div className={`text-sm font-bold font-mono ${t.heading}`}>
-            {radar.rs_rating != null ? `${radar.rs_rating} / 99` : '-'}
+          <div className={t.microLabel}><MetricLabel label="RS Rating vs ASPI" term="rs rating" /></div>
+          <div className={`text-sm font-bold font-mono tabular-nums ${t.heading}`}>
+            {radar.rs_rating != null ? `${radar.rs_rating} / 99` : '—'}
           </div>
-          <div className={`text-[10px] font-mono ${t.muted}`}>
-            63D: {radar.rs_vs_aspi_63d_pct != null ? `${radar.rs_vs_aspi_63d_pct >= 0 ? '+' : ''}${radar.rs_vs_aspi_63d_pct.toFixed(1)}%` : '-'}
-          </div>
-        </div>
-        <div className={`${t.subCard} p-2.5`}>
-          <div className={t.microLabel}>10D Accum Ratio</div>
-          <div className={`text-sm font-bold font-mono ${t.heading}`}>
-            {radar.accum_ratio_10d != null ? `${radar.accum_ratio_10d.toFixed(2)}x` : '-'}
-          </div>
-          <div className={`text-[10px] font-mono ${t.muted}`}>
-            RVOL 20D: {radar.rvol_20d != null ? `${radar.rvol_20d.toFixed(2)}x` : '-'}
+          <div className={`text-[10px] font-mono tabular-nums ${t.muted}`}>
+            63D: {radar.rs_vs_aspi_63d_pct != null ? `${radar.rs_vs_aspi_63d_pct >= 0 ? '+' : ''}${radar.rs_vs_aspi_63d_pct.toFixed(1)}%` : '—'}
           </div>
         </div>
         <div className={`${t.subCard} p-2.5`}>
-          <div className={t.microLabel}>52W High / VCP</div>
-          <div className={`text-sm font-bold font-mono ${t.heading}`}>
-            {radar.pct_from_52w_high != null ? `${radar.pct_from_52w_high.toFixed(1)}%` : '-'}
+          <div className={t.microLabel}><MetricLabel label="10D Accum Ratio" term="10d accum" /></div>
+          <div className={`text-sm font-bold font-mono tabular-nums ${t.heading}`}>
+            {radar.accum_ratio_10d != null ? `${radar.accum_ratio_10d.toFixed(2)}x` : '—'}
           </div>
-          <div className={`text-[10px] font-mono ${t.muted}`}>
-            VCP: {radar.vcp_tightness != null ? radar.vcp_tightness.toFixed(2) : '-'}
+          <div className={`text-[10px] font-mono tabular-nums ${t.muted}`}>
+            <MetricLabel label="RVOL 20D:" term="rvol 20d" /> {radar.rvol_20d != null ? `${radar.rvol_20d.toFixed(2)}x` : '—'}
+          </div>
+        </div>
+        <div className={`${t.subCard} p-2.5`}>
+          <div className={t.microLabel}><MetricLabel label="52W High / VCP" term="vcp" /></div>
+          <div className={`text-sm font-bold font-mono tabular-nums ${t.heading}`}>
+            {radar.pct_from_52w_high != null ? `${radar.pct_from_52w_high.toFixed(1)}%` : '—'}
+          </div>
+          <div className={`text-[10px] font-mono tabular-nums ${t.muted}`}>
+            VCP: {radar.vcp_tightness != null ? radar.vcp_tightness.toFixed(2) : '—'}
           </div>
         </div>
         <div className={`${t.subCard} p-2.5`}>
           <div className={t.microLabel}>Entry Zone</div>
-          <div className={`text-xs font-bold font-mono ${t.heading}`}>
+          <div className={`text-xs font-bold font-mono tabular-nums ${t.heading}`}>
             {radar.entry_zone_low != null && radar.entry_zone_high != null
-              ? `${radar.entry_zone_low.toFixed(2)} - ${radar.entry_zone_high.toFixed(2)}`
-              : '-'}
+              ? `${radar.entry_zone_low.toFixed(2)} – ${radar.entry_zone_high.toFixed(2)}`
+              : '—'}
           </div>
           <div className={`text-[10px] font-mono ${t.muted}`}>LKR per share</div>
         </div>
         <div className={`${t.subCard} p-2.5`}>
           <div className={t.microLabel}>Stop-Loss / Target</div>
-          <div className="text-xs font-bold font-mono">
+          <div className="text-xs font-bold font-mono tabular-nums">
             <span className={isDark ? 'text-rose-400' : 'text-rose-700'}>
-              {stop != null ? stop.toFixed(2) : '-'}
+              {stop != null ? stop.toFixed(2) : '—'}
             </span>
             <span className={`mx-1 ${t.muted}`}>/</span>
             <span className={isDark ? 'text-emerald-400' : 'text-emerald-700'}>
-              {target != null ? target.toFixed(2) : '-'}
+              {target != null ? target.toFixed(2) : '—'}
             </span>
           </div>
-          <div className={`text-[10px] font-mono ${t.muted}`}>
-            Risk {radar.net_risk_pct != null ? `${radar.net_risk_pct.toFixed(1)}%` : '-'} | Up {radar.net_upside_pct != null ? `${radar.net_upside_pct.toFixed(1)}%` : '-'}
+          <div className={`text-[10px] font-mono tabular-nums ${t.muted}`}>
+            Risk {radar.net_risk_pct != null ? `${radar.net_risk_pct.toFixed(1)}%` : '—'} | Up {radar.net_upside_pct != null ? `${radar.net_upside_pct.toFixed(1)}%` : '—'}
           </div>
         </div>
         <div className={`${t.subCard} p-2.5`}>
-          <div className={t.microLabel}>Net R:R (incl. 2.24% fees)</div>
+          <div className={t.microLabel}><MetricLabel label="Net R:R (fees incl.)" term="net r:r" /></div>
           <div
-            className={`text-sm font-bold font-mono ${
+            className={`text-sm font-bold font-mono tabular-nums ${
               (radar.net_rr_ratio ?? 0) >= 2.0
-                ? isDark
-                  ? 'text-emerald-400'
-                  : 'text-emerald-700'
+                ? isDark ? 'text-emerald-400' : 'text-emerald-700'
                 : (radar.net_rr_ratio ?? 0) >= 1.2
-                  ? isDark
-                    ? 'text-amber-400'
-                    : 'text-amber-700'
-                  : isDark
-                    ? 'text-rose-400'
-                    : 'text-rose-700'
+                  ? isDark ? 'text-amber-400' : 'text-amber-700'
+                  : isDark ? 'text-rose-400' : 'text-rose-700'
             }`}
           >
-            {radar.net_rr_ratio != null && radar.net_rr_ratio > 0 ? `1 : ${radar.net_rr_ratio.toFixed(2)}` : '-'}
+            {radar.net_rr_ratio != null && radar.net_rr_ratio > 0 ? `1 : ${radar.net_rr_ratio.toFixed(2)}` : '—'}
           </div>
           <div className={`text-[10px] font-mono ${t.muted}`}>
             {radar.net_rr_ratio != null && radar.net_rr_ratio > 0
@@ -148,16 +143,16 @@ export default function TraderRadarCard({ radar, price }: TraderRadarCardProps) 
                 ? (
                   <span
                     title={radar.net_rr_block_reason}
-                    className={`inline-block mt-0.5 px-1.5 py-0.5 rounded border text-[9px] font-sans font-semibold ${
+                    className={`inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded-[var(--r-badge)] border text-[9px] font-sans font-semibold ${
                       isDark
                         ? 'border-amber-500/35 bg-amber-500/12 text-amber-300'
                         : 'border-amber-500/40 bg-amber-50 text-amber-800'
                     }`}
                   >
-                    {radar.net_rr_block_reason}
+                    <MetricLabel label={radar.net_rr_block_reason} term={radar.net_rr_block_reason} />
                   </span>
                 )
-                : 'CSE fee-adjusted'}
+                : 'No stop/target'}
           </div>
         </div>
       </div>

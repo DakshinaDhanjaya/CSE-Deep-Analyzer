@@ -19,10 +19,10 @@ import type {
   TvSignalReference,
 } from '../../types.js';
 import { DualConvictionBadges, QuantLongitudinalCard } from '../QuantInsights.js';
+import { MetricLabel, SectionCard } from '../ui/MetricHelp.js';
 import {
   StatusBadge,
   getMacroBadgeVariant,
-  getRatingBadgeVariant,
   getSafetyBadgeVariant,
 } from '../ui/PagePrimitives.js';
 
@@ -48,12 +48,10 @@ export function ExplorerMacroCard({
     score?.base_rating && score.rating && score.base_rating !== score.rating;
 
   return (
-    <div className={`${t.card} ${compact ? 'px-4 py-3' : 'p-4'} space-y-2.5 text-xs font-mono`}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className={`text-xs font-sans font-bold uppercase ${t.textHeading} tracking-wider`}>
-            SL Macro &amp; Political Impact
-          </h3>
+    <SectionCard
+      title={<MetricLabel label="SL Macro & Political Impact" term="1y macro range" />}
+      badge={
+        <div className="flex flex-wrap items-center gap-1.5">
           <StatusBadge variant={getMacroBadgeVariant(macroImpact.macro_stance)}>
             {macroImpact.macro_stance} ({macroImpact.macro_impact_score >= 0 ? '+' : ''}
             {Number(macroImpact.macro_impact_score ?? 0).toFixed(1)}/100)
@@ -69,7 +67,9 @@ export function ExplorerMacroCard({
             </StatusBadge>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-[10px]">
+      }
+      actions={
+        <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
           {macroImpact.regime_label && (
             <span className={t.textMuted}>
               Regime: <strong className={t.textPrimary}>{macroImpact.regime_label}</strong> (
@@ -79,17 +79,18 @@ export function ExplorerMacroCard({
           )}
           {covPct != null && (
             <span className={t.textMuted}>
-              Cov: <strong className={t.textPrimary}>{covPct.toFixed(0)}%</strong>
+              <MetricLabel label="Cov:" term="cov %" /> <strong className={t.textPrimary}>{covPct.toFixed(0)}%</strong>
             </span>
           )}
           {macroImpact.as_of_date && (
             <span className={t.textMuted}>As of {macroImpact.as_of_date}</span>
           )}
         </div>
-      </div>
-
-      <div className={`grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[10px] tabular-nums`}>
-        <div className={`${t.subCard} p-2`}>
+      }
+      bodyClassName={`${compact ? 'px-4 py-3' : 'p-4'} space-y-2.5 text-xs font-mono`}
+    >
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[10px] tabular-nums">
+        <div className={`${t.subCard} p-2.5`}>
           <span className={`${t.textMuted} block uppercase font-sans`}>Macro Adj</span>
           <strong className={t.textPrimary}>
             {macroImpact.macro_adjustment_pts != null
@@ -97,8 +98,10 @@ export function ExplorerMacroCard({
               : '—'}
           </strong>
         </div>
-        <div className={`${t.subCard} p-2`}>
-          <span className={`${t.textMuted} block uppercase font-sans`}>Ret Shift</span>
+        <div className={`${t.subCard} p-2.5`}>
+          <span className={`${t.textMuted} block uppercase font-sans`}>
+            <MetricLabel label="Ret Shift" term="ret shift" />
+          </span>
           <strong
             className={
               retShift == null
@@ -111,25 +114,25 @@ export function ExplorerMacroCard({
             {retShift != null ? `${retShift >= 0 ? '+' : ''}${retShift.toFixed(2)}%` : '—'}
           </strong>
         </div>
-        <div className={`${t.subCard} p-2`}>
+        <div className={`${t.subCard} p-2.5`}>
           <span className={`${t.textMuted} block uppercase font-sans`}>1Y Bear</span>
           <strong className={isDark ? 'text-rose-400' : 'text-rose-700'}>
             {macroImpact.macro_price_bear != null ? `Rs. ${macroImpact.macro_price_bear.toFixed(2)}` : '—'}
           </strong>
         </div>
-        <div className={`${t.subCard} p-2`}>
+        <div className={`${t.subCard} p-2.5`}>
           <span className={`${t.textMuted} block uppercase font-sans`}>1Y Base</span>
           <strong className={t.textHeading}>
             {macroImpact.macro_price_base != null ? `Rs. ${macroImpact.macro_price_base.toFixed(2)}` : '—'}
           </strong>
         </div>
-        <div className={`${t.subCard} p-2`}>
+        <div className={`${t.subCard} p-2.5`}>
           <span className={`${t.textMuted} block uppercase font-sans`}>1Y Bull</span>
           <strong className={isDark ? 'text-emerald-400' : 'text-emerald-700'}>
             {macroImpact.macro_price_bull != null ? `Rs. ${macroImpact.macro_price_bull.toFixed(2)}` : '—'}
           </strong>
         </div>
-        <div className={`${t.subCard} p-2`}>
+        <div className={`${t.subCard} p-2.5`}>
           <span className={`${t.textMuted} block uppercase font-sans`}>Up / Dn %</span>
           <strong className={t.textPrimary}>
             {macroImpact.macro_upside_pct != null ? `${macroImpact.macro_upside_pct >= 0 ? '+' : ''}${macroImpact.macro_upside_pct.toFixed(1)}%` : '—'}
@@ -137,8 +140,10 @@ export function ExplorerMacroCard({
             {macroImpact.macro_downside_pct != null ? `${macroImpact.macro_downside_pct.toFixed(1)}%` : '—'}
           </strong>
         </div>
-        <div className={`${t.subCard} p-2`}>
-          <span className={`${t.textMuted} block uppercase font-sans`}>95% Risk / R:R</span>
+        <div className={`${t.subCard} p-2.5`}>
+          <span className={`${t.textMuted} block uppercase font-sans`}>
+            <MetricLabel label="95% Risk / R:R" term="95% risk" />
+          </span>
           <strong className={t.textPrimary}>
             {macroImpact.macro_downside_risk_pct != null ? `-${macroImpact.macro_downside_risk_pct.toFixed(1)}%` : '—'}
             {' · '}
@@ -147,7 +152,7 @@ export function ExplorerMacroCard({
         </div>
       </div>
 
-      <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] ${t.textSecondary} ${t.subCard} px-3 py-2`}>
+      <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] leading-relaxed ${t.textSecondary} ${t.subCard} px-3 py-2`}>
         <span>
           <strong className="font-sans">
             1Y Macro Range <span className="font-normal opacity-75">(≠ Intrinsic FV)</span> · {sectorLabel}:
@@ -170,80 +175,116 @@ export function ExplorerMacroCard({
           </StatusBadge>
         )}
       </div>
-    </div>
+    </SectionCard>
   );
 }
 
 export function ExplorerExecutiveStrip({
   score,
   traderRadar,
+  macroImpact,
   optimizerEligible,
   optimizerExclusionReason,
 }: {
   score: ScoreRecord | null;
   traderRadar: TraderRadarSummary | null;
+  macroImpact?: MacroImpactSummary | null;
   optimizerEligible?: boolean | null;
   optimizerExclusionReason?: string | null;
 }) {
   const t = useThemeTokens();
+  const isDark = t.isDark;
   if (!score) return null;
 
+  const hasBaseDiff =
+    score.base_composite != null &&
+    score.composite != null &&
+    Math.abs(score.base_composite - score.composite) >= 0.05;
+
   return (
-    <div className={`${t.card} p-3.5 flex flex-wrap items-center justify-between gap-3`}>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className={`text-[10px] font-bold uppercase tracking-wider ${t.textMuted}`}>
-          Executive Verdict
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className={`${t.card} p-3 flex flex-col justify-between gap-1`}>
+        <span className={t.microLabel}>Composite Score</span>
+        <div className={`text-lg font-mono font-bold tabular-nums ${t.textHeading}`}>
+          {score.composite != null ? score.composite.toFixed(1) : 'N/A'}
+          <span className={`text-[10px] font-normal ${t.textMuted}`}> / 100</span>
+        </div>
+        <span className={`text-[10px] font-mono ${t.textMuted}`}>
+          {hasBaseDiff ? `Base ${score.base_composite!.toFixed(1)}` : `Conf: ${score.confidence}`}
         </span>
-        <StatusBadge variant={getRatingBadgeVariant(score.rating)} className="px-2.5 py-1 text-xs">
-          {score.rating}
-        </StatusBadge>
-        {score.base_rating && score.base_rating !== score.rating && (
-          <span className={`text-[10px] font-mono ${t.textMuted}`}>
-            (Base: {score.base_rating})
-          </span>
-        )}
-        <span className={`text-sm font-mono font-bold tabular-nums ${t.textHeading}`}>
-          {score.composite != null ? `${score.composite.toFixed(1)} / 100` : 'N/A'}
-          {score.base_composite != null && score.composite != null && Math.abs(score.base_composite - score.composite) >= 0.05 && (
-            <span className={`ml-1.5 text-[10px] font-normal ${t.textMuted}`}>
-              (Base {score.base_composite.toFixed(1)})
-            </span>
-          )}
-        </span>
-        {score.drivers?.safety_grade && (
-          <StatusBadge variant={getSafetyBadgeVariant(score.drivers.safety_grade)}>
-            Safety: {score.drivers.safety_grade}
-          </StatusBadge>
-        )}
-        <StatusBadge variant={score.confidence === 'High' ? 'emerald' : score.confidence === 'Medium' ? 'amber' : 'slate'}>
-          Conf: {score.confidence}
-        </StatusBadge>
-        <DualConvictionBadges row={score as any} />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
+      <div className={`${t.card} p-3 flex flex-col justify-between gap-1`}>
+        <span className={t.microLabel}><MetricLabel label="Safety & Gate" term="optimizer gate" /></span>
+        <div className="flex flex-wrap items-center gap-1">
+          {score.drivers?.safety_grade && (
+            <StatusBadge variant={getSafetyBadgeVariant(score.drivers.safety_grade)}>
+              {score.drivers.safety_grade}
+            </StatusBadge>
+          )}
+          {optimizerEligible != null && (
+            <StatusBadge
+              variant={optimizerEligible ? 'emerald' : 'rose'}
+              title={optimizerExclusionReason || 'Passes all Portfolio Optimizer eligibility gates'}
+            >
+              {optimizerEligible ? 'Eligible' : 'Excluded'}
+            </StatusBadge>
+          )}
+        </div>
+        <span className={`text-[10px] font-mono truncate ${t.textMuted}`} title={optimizerExclusionReason || undefined}>
+          {optimizerEligible === false ? (optimizerExclusionReason || 'Trap shield active') : 'Optimizer ready'}
+        </span>
+      </div>
+
+      <div className={`${t.card} p-3 flex flex-col justify-between gap-1`}>
+        <span className={t.microLabel}><MetricLabel label="Trade Net R:R" term="net r:r" /></span>
         {traderRadar?.net_rr_ratio != null && traderRadar.net_rr_ratio > 0 ? (
-          <StatusBadge variant={traderRadar.net_rr_ratio >= 2 ? 'emerald' : traderRadar.net_rr_ratio >= 1.2 ? 'amber' : 'rose'}>
-            Net R:R {traderRadar.net_rr_ratio.toFixed(2)}x
-          </StatusBadge>
-        ) : traderRadar?.net_rr_block_reason ? (
-          <StatusBadge variant="amber" className="max-w-[260px] truncate" title={traderRadar.net_rr_block_reason}>
-            R:R Blocked: {traderRadar.net_rr_block_reason}
-          </StatusBadge>
-        ) : null}
-
-        {optimizerEligible != null && (
-          <StatusBadge
-            variant={optimizerEligible ? 'emerald' : 'rose'}
-            title={optimizerExclusionReason || 'Passes all Portfolio Optimizer eligibility gates'}
-          >
-            {optimizerEligible ? 'Optimizer Eligible' : 'Optimizer Excluded'}
-          </StatusBadge>
+          <div className={`text-lg font-mono font-bold tabular-nums ${
+            traderRadar.net_rr_ratio >= 2 ? (isDark ? 'text-emerald-400' : 'text-emerald-700')
+              : traderRadar.net_rr_ratio >= 1.2 ? (isDark ? 'text-amber-400' : 'text-amber-700')
+                : (isDark ? 'text-rose-400' : 'text-rose-700')
+          }`}>
+            {traderRadar.net_rr_ratio.toFixed(2)}x
+          </div>
+        ) : (
+          <div className={`text-xs font-mono font-semibold ${isDark ? 'text-amber-300' : 'text-amber-800'}`}>
+            <MetricLabel
+              label={traderRadar?.net_rr_block_reason || 'No Target'}
+              term={traderRadar?.net_rr_block_reason || 'no fv'}
+            />
+          </div>
         )}
+        <span className={`text-[10px] font-mono ${t.textMuted}`}>CSE fee-adjusted</span>
+      </div>
 
-        {score.report_period_used && (
-          <span className={t.textMuted}>Period: <strong className={t.textPrimary}>{score.report_period_used}</strong></span>
-        )}
+      <div className={`${t.card} p-3 flex flex-col justify-between gap-1`}>
+        <span className={t.microLabel}><MetricLabel label="Macro 1Y R:R" term="macro 1y r:r" /></span>
+        <div className={`text-lg font-mono font-bold tabular-nums ${t.textHeading}`}>
+          {macroImpact?.macro_risk_reward_ratio != null ? `${macroImpact.macro_risk_reward_ratio.toFixed(2)}x` : '—'}
+        </div>
+        <span className={`text-[10px] font-mono ${t.textMuted}`}>
+          {macroImpact?.macro_risk_level ? `Risk: ${macroImpact.macro_risk_level}` : 'No macro band'}
+        </span>
+      </div>
+
+      <div className={`${t.card} p-3 flex flex-col justify-between gap-1`}>
+        <span className={t.microLabel}>Conviction (Inv / Trd)</span>
+        <div className="pt-0.5">
+          <DualConvictionBadges row={score as any} />
+        </div>
+        <span className={`text-[10px] font-mono ${t.textMuted}`}>
+          {score.base_rating && score.base_rating !== score.rating ? `${score.base_rating} → ${score.rating}` : `Confidence: ${score.confidence}`}
+        </span>
+      </div>
+
+      <div className={`${t.card} p-3 flex flex-col justify-between gap-1`}>
+        <span className={t.microLabel}>Active Filing Basis</span>
+        <div className={`text-xs font-mono font-bold ${t.textHeading} leading-snug`}>
+          {score.report_period_used || 'Pending'}
+        </div>
+        <span className={`text-[10px] font-mono ${t.textMuted}`}>
+          {traderRadar?.market_stage || 'Stage unavailable'}
+        </span>
       </div>
     </div>
   );
@@ -279,63 +320,61 @@ export function ExplorerRadarAndPillars({
   });
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <div className={`${t.card} flex flex-col overflow-hidden`}>
-        <div className={`p-3 ${t.cardHeader} flex justify-between items-center`}>
-          <h3 className={`text-xs font-bold ${t.textHeading} uppercase`}>5-Pillar Radar</h3>
-          <span className={`text-[10px] font-mono ${t.textMuted}`}>{score.symbol}</span>
-        </div>
-        <div className="h-[260px] p-2">
-          <ResponsiveContainer width="100%" height="100%">
-            <RadarChart data={radarData}>
-              <PolarGrid stroke={chart.radarGrid} />
-              <PolarAngleAxis
-                dataKey="pillar"
-                tick={{ fontSize: 10, fill: chart.axis, fontFamily: 'monospace' }}
-              />
-              <PolarRadiusAxis
-                angle={30}
-                domain={[0, 100]}
-                tick={{ fontSize: 9, fill: chart.axis }}
-              />
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+      <SectionCard
+        title="5-Pillar Radar"
+        actions={<span className={`text-[10px] font-mono ${t.textMuted}`}>{score.symbol}</span>}
+        bodyClassName="h-[270px] p-3 flex items-center justify-center"
+      >
+        <ResponsiveContainer width="100%" height="100%">
+          <RadarChart data={radarData}>
+            <PolarGrid stroke={chart.radarGrid} />
+            <PolarAngleAxis
+              dataKey="pillar"
+              tick={{ fontSize: 10, fill: chart.axis, fontFamily: 'monospace' }}
+            />
+            <PolarRadiusAxis
+              angle={30}
+              domain={[0, 100]}
+              tick={{ fontSize: 9, fill: chart.axis }}
+            />
+            <Radar
+              name={score.symbol}
+              dataKey="score"
+              stroke={chart.radarFill}
+              fill={chart.radarFill}
+              fillOpacity={0.25}
+            />
+            {score.rating === 'Insufficient data' && tvReference && (
               <Radar
-                name={score.symbol}
-                dataKey="score"
-                stroke={chart.radarFill}
-                fill={chart.radarFill}
-                fillOpacity={0.25}
+                name="TV Est."
+                dataKey="tv_score"
+                stroke="#60a5fa"
+                strokeDasharray="4 4"
+                fill="#60a5fa"
+                fillOpacity={0.12}
               />
-              {score.rating === 'Insufficient data' && tvReference && (
-                <Radar
-                  name="TV Est."
-                  dataKey="tv_score"
-                  stroke="#60a5fa"
-                  strokeDasharray="4 4"
-                  fill="#60a5fa"
-                  fillOpacity={0.12}
-                />
-              )}
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: chart.tooltipBg,
-                  color: chart.tooltipText,
-                  borderRadius: '8px',
-                  border: `1px solid ${chart.tooltipBorder}`,
-                  fontSize: '11px',
-                  fontFamily: 'monospace',
-                }}
-              />
-            </RadarChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
+            )}
+            <Tooltip
+              contentStyle={{
+                backgroundColor: chart.tooltipBg,
+                color: chart.tooltipText,
+                borderRadius: '8px',
+                border: `1px solid ${chart.tooltipBorder}`,
+                fontSize: '11px',
+                fontFamily: 'monospace',
+              }}
+            />
+          </RadarChart>
+        </ResponsiveContainer>
+      </SectionCard>
 
-      <div className={`${t.card} flex flex-col overflow-hidden`}>
-        <div className={`p-3 ${t.cardHeader} flex justify-between items-center`}>
-          <h3 className={`text-xs font-bold ${t.textHeading} uppercase`}>Pillar Breakdown Matrix</h3>
-          <span className={`text-[10px] font-mono ${t.textMuted}`}>Score · Raw · Weight · Coverage</span>
-        </div>
-        <div className="p-4 space-y-3 flex-1">
+      <SectionCard
+        title="Pillar Breakdown Matrix"
+        actions={<span className={`text-[10px] font-mono ${t.textMuted}`}>Score · Raw · Weight · Cov</span>}
+        bodyClassName="p-4 space-y-3 flex flex-col justify-between"
+      >
+        <div className="space-y-3">
           {pillarList.map((p) => {
             const isRiskModifier = p.key === 'liquidity' || p.role === 'risk_modifier';
             const covPct = p.coverage != null ? Math.round(p.coverage * 100) : null;
@@ -404,13 +443,13 @@ export function ExplorerRadarAndPillars({
               </div>
             );
           })}
-          {score.rating_note && (
-            <div className={`pt-2 border-t ${t.divider} text-[10px] font-mono ${t.textSecondary}`}>
-              <strong className="uppercase">Rating Note:</strong> {score.rating_note}
-            </div>
-          )}
         </div>
-      </div>
+        {score.rating_note && (
+          <div className={`pt-2 border-t ${t.divider} text-[10px] leading-relaxed font-mono ${t.textSecondary}`}>
+            <strong className="uppercase">Rating Note:</strong> {score.rating_note}
+          </div>
+        )}
+      </SectionCard>
     </div>
   );
 }
@@ -434,93 +473,99 @@ export function ExplorerDriversAndLongitudinal({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className={`${t.card} overflow-hidden`}>
-          <div className={`p-3 ${t.cardHeader} flex items-center justify-between gap-2`}>
-            <div className="flex items-center gap-2">
-              <ArrowUpRight size={14} className={t.isDark ? 'text-emerald-400' : 'text-emerald-600'} />
-              <h3 className={`text-xs font-bold ${t.textHeading} uppercase`}>
-                All Positive Score Drivers ({merged.positive.length})
-              </h3>
-            </div>
-          </div>
-          <div className="p-4 space-y-2 max-h-[320px] overflow-auto">
-            {merged.positive.length > 0 ? (
-              merged.positive.map((d, i) => (
-                <div key={i} className={`border-b ${t.divider} pb-2 last:border-0 text-xs`}>
-                  <div className={`font-mono font-bold ${t.isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
-                    + {d.label}
-                  </div>
-                  {d.detail && <p className={`text-[11px] font-mono ${t.textMuted} mt-0.5`}>{d.detail}</p>}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+        <SectionCard
+          icon={<ArrowUpRight size={14} className={t.isDark ? 'text-emerald-400' : 'text-emerald-600'} />}
+          title="All Positive Score Drivers"
+          badge={<StatusBadge variant="emerald">{merged.positive.length}</StatusBadge>}
+          bodyClassName="p-4 space-y-2 max-h-[340px] overflow-auto"
+        >
+          {merged.positive.length > 0 ? (
+            merged.positive.map((d, i) => (
+              <div key={i} className={`pl-2.5 border-l-2 border-emerald-500/70 pb-1.5 text-xs leading-relaxed`}>
+                <div className={`font-mono font-bold ${t.isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                  + {d.label}
                 </div>
-              ))
-            ) : (
-              <p className={`text-[11px] font-mono ${t.textMuted}`}>No positive drivers recorded.</p>
-            )}
-          </div>
-        </div>
+                {d.detail && <p className={`text-[11px] font-mono ${t.textMuted} mt-0.5`}>{d.detail}</p>}
+              </div>
+            ))
+          ) : (
+            <p className={`text-[11px] font-mono ${t.textMuted}`}>No positive drivers recorded.</p>
+          )}
+        </SectionCard>
 
-        <div className={`${t.card} overflow-hidden`}>
-          <div className={`p-3 ${t.cardHeader} flex items-center justify-between gap-2`}>
-            <div className="flex items-center gap-2">
-              <ArrowDownRight size={14} className={t.isDark ? 'text-rose-400' : 'text-red-600'} />
-              <h3 className={`text-xs font-bold ${t.textHeading} uppercase`}>
-                All Negative Score Drivers ({merged.negative.length})
-              </h3>
-            </div>
-          </div>
-          <div className="p-4 space-y-2 max-h-[320px] overflow-auto">
-            {merged.negative.length > 0 ? (
-              merged.negative.map((d, i) => (
-                <div key={i} className={`border-b ${t.divider} pb-2 last:border-0 text-xs`}>
-                  <div className={`font-mono font-bold ${t.isDark ? 'text-rose-400' : 'text-red-700'}`}>
-                    − {d.label}
-                  </div>
-                  {d.detail && <p className={`text-[11px] font-mono ${t.textMuted} mt-0.5`}>{d.detail}</p>}
+        <SectionCard
+          icon={<ArrowDownRight size={14} className={t.isDark ? 'text-rose-400' : 'text-red-600'} />}
+          title="All Negative Score Drivers"
+          badge={<StatusBadge variant="rose">{merged.negative.length}</StatusBadge>}
+          bodyClassName="p-4 space-y-2 max-h-[340px] overflow-auto"
+        >
+          {merged.negative.length > 0 ? (
+            merged.negative.map((d, i) => (
+              <div key={i} className={`pl-2.5 border-l-2 border-rose-500/70 pb-1.5 text-xs leading-relaxed`}>
+                <div className={`font-mono font-bold ${t.isDark ? 'text-rose-400' : 'text-red-700'}`}>
+                  − {d.label}
                 </div>
-              ))
-            ) : (
-              <p className={`text-[11px] font-mono ${t.textMuted}`}>No negative drivers recorded.</p>
-            )}
-          </div>
-        </div>
+                {d.detail && <p className={`text-[11px] font-mono ${t.textMuted} mt-0.5`}>{d.detail}</p>}
+              </div>
+            ))
+          ) : (
+            <p className={`text-[11px] font-mono ${t.textMuted}`}>No negative drivers recorded.</p>
+          )}
+        </SectionCard>
       </div>
 
       {(greenFlags.length > 0 || redFlags.length > 0 || flags.length > 0 || overrides.length > 0 || playbooks.length > 0) && (
-        <div className={`${t.card} p-4 space-y-2.5`}>
-          <div className="flex items-center gap-2">
-            <ShieldAlert size={14} className={t.isDark ? 'text-amber-400' : 'text-amber-600'} />
-            <h3 className={`text-xs font-bold ${t.textHeading} uppercase`}>
-              Flags, Playbooks &amp; Overrides
-            </h3>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {playbooks.map((pb) => (
-              <StatusBadge key={`pb-${pb}`} variant="blue">Playbook: {pb}</StatusBadge>
-            ))}
-            {greenFlags.map((gf) => (
-              <StatusBadge key={`gf-${gf}`} variant="emerald">+ {gf}</StatusBadge>
-            ))}
-            {redFlags.map((rf) => (
-              <StatusBadge key={`rf-${rf}`} variant="red">! {rf}</StatusBadge>
-            ))}
-            {flags.map((f) => {
-              const isDanger = /illiquid|distress|negative|going concern|warning|unconfirmed|stale|trap|<\s*1\.0x/i.test(f);
-              return (
-                <StatusBadge key={`fl-${f}`} variant={isDanger ? 'red' : 'slate'}>
-                  {f}
-                </StatusBadge>
-              );
-            })}
-          </div>
+        <SectionCard
+          icon={<ShieldAlert size={14} className={t.isDark ? 'text-amber-400' : 'text-amber-600'} />}
+          title="Flags, Playbooks & Overrides"
+          bodyClassName="p-4 space-y-2.5"
+        >
+          {playbooks.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className={`text-[10px] font-bold uppercase w-24 shrink-0 ${t.textMuted}`}>Playbooks</span>
+              {playbooks.map((pb) => (
+                <StatusBadge key={`pb-${pb}`} variant="blue">{pb}</StatusBadge>
+              ))}
+            </div>
+          )}
+          {greenFlags.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className={`text-[10px] font-bold uppercase w-24 shrink-0 ${t.isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>Green Flags</span>
+              {greenFlags.map((gf) => (
+                <StatusBadge key={`gf-${gf}`} variant="emerald">+ {gf}</StatusBadge>
+              ))}
+            </div>
+          )}
+          {redFlags.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className={`text-[10px] font-bold uppercase w-24 shrink-0 ${t.isDark ? 'text-rose-400' : 'text-rose-700'}`}>Red Flags</span>
+              {redFlags.map((rf) => (
+                <StatusBadge key={`rf-${rf}`} variant="red">! {rf}</StatusBadge>
+              ))}
+            </div>
+          )}
+          {flags.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className={`text-[10px] font-bold uppercase w-24 shrink-0 ${t.textMuted}`}>System Flags</span>
+              {flags.map((f) => {
+                const isDanger = /illiquid|distress|negative|going concern|warning|unconfirmed|stale|trap|<\s*1\.0x/i.test(f);
+                return (
+                  <StatusBadge key={`fl-${f}`} variant={isDanger ? 'red' : 'slate'}>
+                    {f}
+                  </StatusBadge>
+                );
+              })}
+            </div>
+          )}
           {overrides.length > 0 && (
-            <ul className={`space-y-1 text-[11px] font-mono ${t.isDark ? 'text-rose-400' : 'text-red-700'}`}>
+            <ul className={`pt-2 border-t ${t.divider} space-y-1 text-[11px] font-mono ${t.isDark ? 'text-rose-400' : 'text-red-700'}`}>
               {overrides.map((o, i) => (
                 <li key={i}>• {o}</li>
               ))}
             </ul>
           )}
-        </div>
+        </SectionCard>
       )}
 
       <QuantLongitudinalCard row={score as any} cardClass={t.card} />
