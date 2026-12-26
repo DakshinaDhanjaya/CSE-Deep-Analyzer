@@ -58,6 +58,69 @@ LOCAL_META: Dict[str, Tuple[str, str, Optional[str]]] = {
 # Local-only tracking columns stripped from EVERY outbound Supabase payload
 LOCAL_TRACKING_COLS = frozenset({'sync_status', 'last_synced_at', 'updated_at'})
 
+# Natural UNIQUE keys in Supabase that differ from the local SQLite primary key (`id`).
+# Note: `public.reports.id` and `public.report_qualitative_scans.id` have NO DB defaults,
+# so `id` MUST remain on POST inserts, while PATCH updates omit `id` to preserve remote PKs.
+NATURAL_KEY_COLS: Dict[str, Tuple[str, ...]] = {
+    'reports': ('symbol', 'fiscal_year', 'period', 'level'),
+    'report_qualitative_scans': ('report_id',),
+}
+
+
+def _conflict_cols_for_table(sb_table: str) -> str:
+    nat_cols = NATURAL_KEY_COLS.get(sb_table)
+    if nat_cols:
+        return ','.join(nat_cols)
+    return ptc.TABLE_CONFLICT_KEYS[sb_table]
+
+
+def _is_conflict_409(err_msg: str) -> bool:
+    if not err_msg:
+        return False
+    return 'HTTP 409' in err_msg or '23505' in err_msg
+
+
+def _natural_key_tuple(sb_table: str, row: Dict[str, Any]) -> Optional[Tuple[Any, ...]]:
+    nat_cols = NATURAL_KEY_COLS.get(sb_table)
+    if not nat_cols:
+        return None
+    vals = tuple(row.get(col) for col in nat_cols)
+    if any(v is None for v in vals):
+        return None
+    return vals
+
+
+def _dedupe_batch_by_natural_key(
+    sb_table: str,
+    batch: List[Dict[str, Any]],
+) -> Tuple[List[Dict[str, Any]], Dict[Tuple[Any, ...], List[Dict[str, Any]]]]:
+    """Keep the last row per natural UNIQUE key inside a single batch.
+
+    Prevents PostgreSQL `ON CONFLICT DO UPDATE command cannot affect row a second time`.
+    Returns (deduped_batch, superseded_rows_by_key).
+    """
+    if sb_table not in NATURAL_KEY_COLS or len(batch) <= 1:
+        return batch, {}
+
+    deduped: List[Dict[str, Any]] = []
+    pos_by_key: Dict[Tuple[Any, ...], int] = {}
+    superseded: Dict[Tuple[Any, ...], List[Dict[str, Any]]] = {}
+
+    for row in batch:
+        key = _natural_key_tuple(sb_table, row)
+        if key is None:
+            deduped.append(row)
+            continue
+        if key in pos_by_key:
+            prev_idx = pos_by_key[key]
+            superseded.setdefault(key, []).append(deduped[prev_idx])
+            deduped[prev_idx] = row
+        else:
+            pos_by_key[key] = len(deduped)
+            deduped.append(row)
+
+    return deduped, superseded
+
 
 def _utc_now() -> str:
     return now_sl_iso()
@@ -471,7 +534,7 @@ def _post_batch_supabase(
     conflict_mode: str,
     client: httpx.Client,
 ) -> Tuple[bool, str]:
-    conflict_cols = ptc.TABLE_CONFLICT_KEYS[sb_table]
+    conflict_cols = _conflict_cols_for_table(sb_table)
     resolution = 'merge-duplicates' if conflict_mode == 'upsert' else 'ignore-duplicates'
     endpoint = f'{url}/rest/v1/{sb_table}?on_conflict={conflict_cols}'
     headers = {
@@ -487,6 +550,47 @@ def _post_batch_supabase(
         return False, f'HTTP {resp.status_code}: {resp.text[:240]}'
     except Exception as exc:
         return False, str(exc)[:240]
+
+
+def _patch_row_by_natural_key(
+    url: str,
+    service_key: str,
+    sb_table: str,
+    row: Dict[str, Any],
+    client: httpx.Client,
+) -> Tuple[bool, int, str]:
+    """Update an existing remote row in place by natural UNIQUE key, omitting `id`."""
+    nat_cols = NATURAL_KEY_COLS.get(sb_table)
+    if not nat_cols:
+        return False, 0, f'No natural key configured for {sb_table}'
+    key = _natural_key_tuple(sb_table, row)
+    if key is None:
+        return False, 0, f'Missing natural key value(s) for {sb_table}'
+
+    params = {col: f'eq.{row[col]}' for col in nat_cols}
+    payload = {k: v for k, v in row.items() if k != 'id'}
+    endpoint = f'{url}/rest/v1/{sb_table}'
+    headers = {
+        'apikey': service_key,
+        'Authorization': f'Bearer {service_key}',
+        'Content-Type': 'application/json',
+        'Prefer': 'return=representation',
+    }
+    try:
+        resp = client.patch(endpoint, params=params, headers=headers, json=payload, timeout=45.0)
+        if 200 <= resp.status_code < 300:
+            matched_cnt = 0
+            if resp.content:
+                try:
+                    data = resp.json()
+                    if isinstance(data, list):
+                        matched_cnt = len(data)
+                except ValueError:
+                    matched_cnt = 0
+            return True, matched_cnt, ''
+        return False, 0, f'HTTP {resp.status_code}: {resp.text[:240]}'
+    except Exception as exc:
+        return False, 0, str(exc)[:240]
 
 
 def push_sync(
@@ -522,6 +626,11 @@ def push_sync(
         assert http_client is not None
         return _post_batch_supabase(url, service_key, sb_tbl, batch, conflict_mode, http_client)
 
+    def _patch_natural(sb_tbl: str, row: Dict[str, Any], http_client: Optional[httpx.Client]) -> Tuple[bool, int, str]:
+        if http_client is None:
+            return False, 0, 'HTTP client unavailable for natural-key PATCH fallback'
+        return _patch_row_by_natural_key(url, service_key, sb_tbl, row, http_client)
+
     ctx_client = httpx.Client() if _poster is None else None
     daily_cache: Dict[str, List[Dict[str, Any]]] = {}
     try:
@@ -541,16 +650,25 @@ def push_sync(
             t_failed = 0
 
             for i in range(0, len(rows), batch_size):
-                batch = rows[i : i + batch_size]
-                ok, err_msg = _send(sb_table, batch, ctx_client)
+                orig_batch = rows[i : i + batch_size]
+                send_batch, superseded_by_key = _dedupe_batch_by_natural_key(sb_table, orig_batch)
+                deduped_cnt = len(orig_batch) - len(send_batch)
+                if deduped_cnt > 0:
+                    logger.info(
+                        'Deduplicated %d duplicate natural-key row(s) in %s batch before upsert',
+                        deduped_cnt,
+                        sb_table,
+                    )
+
+                ok, err_msg = _send(sb_table, send_batch, ctx_client)
                 if not ok and sb_table == 'macro_event_overlays' and ('HTTP 404' in err_msg or 'PGRST205' in err_msg):
                     logger.warning('Skipping macro_event_overlays sync: remote Supabase table not yet created (%s)', err_msg)
                     skipped += len(rows) - i
                     break
                 if ok:
-                    t_synced += len(batch)
+                    t_synced += len(orig_batch)
                     if meta and 'sync_status' in _table_cols(db, meta[0]):
-                        pk_vals = [row.get(meta[1]) for row in batch if row.get(meta[1]) is not None]
+                        pk_vals = [row.get(meta[1]) for row in orig_batch if row.get(meta[1]) is not None]
                         with transaction(db):
                             for pv in pk_vals:
                                 db.execute(
@@ -563,45 +681,100 @@ def push_sync(
                                 table_name=sb_table,
                                 action=conflict_mode,
                                 status='synced',
-                                message=f'Synced {len(batch)} rows',
+                                message=(
+                                    f'Synced {len(orig_batch)} rows ({deduped_cnt} duplicate key(s) consolidated)'
+                                    if deduped_cnt > 0
+                                    else f'Synced {len(orig_batch)} rows'
+                                ),
                                 synced_at=now_iso,
                             )
                 else:
-                    # Fallback to per-row sends so one bad row never crashes the whole batch
-                    for row in batch:
-                        r_ok, r_err = _send(sb_table, [row], ctx_client)
+                    # Fallback to per-row sends so one bad row never crashes the whole batch.
+                    # For tables with natural UNIQUE keys, recover HTTP 409 / 23505 via PATCH (omitting `id`).
+                    has_nat_key = sb_table in NATURAL_KEY_COLS
+                    batch_is_409 = has_nat_key and conflict_mode == 'upsert' and _is_conflict_409(err_msg)
+
+                    for row in send_batch:
+                        row_key = _natural_key_tuple(sb_table, row)
+                        group_rows = [row] + (superseded_by_key.get(row_key, []) if row_key is not None else [])
                         row_sym = str(row.get(meta[2])) if (meta and meta[2] and row.get(meta[2])) else None
+
+                        r_ok = False
+                        r_err = ''
+                        r_action = conflict_mode
+                        r_note = ''
+
+                        if batch_is_409 and ctx_client is not None:
+                            p_ok, matched_cnt, p_err = _patch_natural(sb_table, row, ctx_client)
+                            if p_ok and matched_cnt > 0:
+                                r_ok = True
+                                r_action = 'upsert_patch'
+                                r_note = f'Updated existing row by natural key after HTTP 409 conflict ({sb_table})'
+                            elif p_ok and matched_cnt == 0:
+                                # No existing remote row matched natural key; retry single-row POST keeping `id`.
+                                r_ok, r_err = _send(sb_table, [row], ctx_client)
+                            else:
+                                r_ok, r_err = _send(sb_table, [row], ctx_client)
+                                if not r_ok and p_err:
+                                    r_err = r_err or p_err
+                        else:
+                            r_ok, r_err = _send(sb_table, [row], ctx_client)
+                            if not r_ok and has_nat_key and conflict_mode == 'upsert' and _is_conflict_409(r_err) and ctx_client is not None:
+                                p_ok, matched_cnt, p_err = _patch_natural(sb_table, row, ctx_client)
+                                if p_ok and matched_cnt > 0:
+                                    r_ok = True
+                                    r_action = 'upsert_patch'
+                                    r_note = f'Updated existing row by natural key after HTTP 409 conflict ({sb_table})'
+                                elif not p_ok and p_err:
+                                    r_err = f'{r_err} | PATCH fallback failed: {p_err}'
+
                         if r_ok:
-                            t_synced += 1
+                            t_synced += len(group_rows)
                             if meta and 'sync_status' in _table_cols(db, meta[0]):
                                 with transaction(db):
-                                    db.execute(
-                                        f"UPDATE [{meta[0]}] SET sync_status = 'synced', last_synced_at = ? WHERE [{meta[1]}] = ?",
-                                        (now_iso, row.get(meta[1])),
-                                    )
+                                    for gr in group_rows:
+                                        db.execute(
+                                            f"UPDATE [{meta[0]}] SET sync_status = 'synced', last_synced_at = ? WHERE [{meta[1]}] = ?",
+                                            (now_iso, gr.get(meta[1])),
+                                        )
+                                    if r_note:
+                                        _log_sync_event(
+                                            db,
+                                            ticker=row_sym,
+                                            table_name=sb_table,
+                                            action=r_action,
+                                            status='synced',
+                                            message=r_note,
+                                            synced_at=now_iso,
+                                        )
                         else:
-                            t_failed += 1
-                            errors.append({
-                                'table': sb_table,
-                                'ticker': row_sym,
-                                'pk': str(row.get(meta[1])) if meta else None,
-                                'message': r_err or err_msg,
-                            })
+                            t_failed += len(group_rows)
+                            for gr in group_rows:
+                                gr_sym = str(gr.get(meta[2])) if (meta and meta[2] and gr.get(meta[2])) else None
+                                errors.append({
+                                    'table': sb_table,
+                                    'ticker': gr_sym,
+                                    'pk': str(gr.get(meta[1])) if meta else None,
+                                    'message': r_err or err_msg,
+                                })
                             with transaction(db):
                                 if meta and 'sync_status' in _table_cols(db, meta[0]):
-                                    db.execute(
-                                        f"UPDATE [{meta[0]}] SET sync_status = 'failed' WHERE [{meta[1]}] = ?",
-                                        (row.get(meta[1]),),
+                                    for gr in group_rows:
+                                        db.execute(
+                                            f"UPDATE [{meta[0]}] SET sync_status = 'failed' WHERE [{meta[1]}] = ?",
+                                            (gr.get(meta[1]),),
+                                        )
+                                for gr in group_rows:
+                                    gr_sym = str(gr.get(meta[2])) if (meta and meta[2] and gr.get(meta[2])) else None
+                                    _log_sync_event(
+                                        db,
+                                        ticker=gr_sym,
+                                        table_name=sb_table,
+                                        action=conflict_mode,
+                                        status='failed',
+                                        message=r_err or err_msg,
+                                        synced_at=now_iso,
                                     )
-                                _log_sync_event(
-                                    db,
-                                    ticker=row_sym,
-                                    table_name=sb_table,
-                                    action=conflict_mode,
-                                    status='failed',
-                                    message=r_err or err_msg,
-                                    synced_at=now_iso,
-                                )
 
             total_synced += t_synced
             total_failed += t_failed

@@ -1,11 +1,16 @@
+import json
 import sqlite3
 
+import httpx
 from fastapi.testclient import TestClient
 
 from server.app import create_app
 from server.db.connection import create_database, set_db_for_tests
 from server.db.migrations import apply_migrations
+from server.services import cloud_sync
 from server.services.cloud_sync import (
+    _conflict_cols_for_table,
+    _dedupe_batch_by_natural_key,
     get_sync_logs,
     get_sync_status,
     mark_sync_pending,
@@ -225,6 +230,236 @@ def test_scores_and_ratios_recompute_mark_sync_pending():
             "SELECT COUNT(*) FROM computed_ratios WHERE sync_status = 'pending'"
         ).fetchone()[0]
         assert pending_ratios == 2
+    finally:
+        set_db_for_tests(None)
+        conn.close()
+
+
+def test_natural_key_conflict_cols_and_batch_dedupe():
+    assert _conflict_cols_for_table('reports') == 'symbol,fiscal_year,period,level'
+    assert _conflict_cols_for_table('report_qualitative_scans') == 'report_id'
+    assert _conflict_cols_for_table('companies') == 'symbol'
+
+    rows = [
+        {'id': 'r1', 'symbol': 'CSD.N0000', 'fiscal_year': 2024, 'period': 'Q4', 'level': 'Company', 'revenue': 100},
+        {'id': 'r2', 'symbol': 'CSD.N0000', 'fiscal_year': 2024, 'period': 'Q4', 'level': 'Company', 'revenue': 250},
+        {'id': 'r3', 'symbol': 'AAA.N0000', 'fiscal_year': 2025, 'period': 'Annual', 'level': 'Group', 'revenue': 900},
+        # Row with None natural-key component must pass through untouched
+        {'id': 'r4', 'symbol': 'BBB.N0000', 'fiscal_year': None, 'period': 'Q1', 'level': 'Group', 'revenue': 10},
+        {'id': 'r5', 'symbol': 'BBB.N0000', 'fiscal_year': None, 'period': 'Q1', 'level': 'Group', 'revenue': 20},
+    ]
+    deduped, superseded = _dedupe_batch_by_natural_key('reports', rows)
+    assert [r['id'] for r in deduped] == ['r2', 'r3', 'r4', 'r5']
+    assert deduped[0]['revenue'] == 250
+    key = ('CSD.N0000', 2024, 'Q4', 'Company')
+    assert [r['id'] for r in superseded[key]] == ['r1']
+
+
+def test_reports_http_409_patch_fallback_and_new_row_insert(monkeypatch):
+    conn = create_database(':memory:')
+    set_db_for_tests(conn)
+    try:
+        conn.execute(
+            "INSERT INTO companies (symbol, name, sector, market_cap, quantity_issued, is_sp_sl20) VALUES ('CSD.N0000', 'Ceylon Cold Stores', 'Food', 1000, 100, 0)"
+        )
+        conn.execute(
+            "INSERT INTO companies (symbol, name, sector, market_cap, quantity_issued, is_sp_sl20) VALUES ('NEW.N0000', 'New Corp', 'Banks', 2000, 200, 0)"
+        )
+        conn.execute(
+            """
+            INSERT INTO reports (id, symbol, fiscal_year, period, level, revenue, net_profit, total_assets, total_equity, total_liabilities, status, extraction_status, created_at)
+            VALUES ('rep-local-csd', 'CSD.N0000', 2024, 'Q4', 'Company', 555, 55, 1000, 600, 400, 'valid', 'auto_verified', '2026-12-21T00:00:00Z')
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO reports (id, symbol, fiscal_year, period, level, revenue, net_profit, total_assets, total_equity, total_liabilities, status, extraction_status, created_at)
+            VALUES ('rep-local-new', 'NEW.N0000', 2025, 'Annual', 'Group', 888, 88, 2000, 1200, 800, 'valid', 'auto_verified', '2026-12-21T00:00:00Z')
+            """
+        )
+        mark_sync_pending(conn, 'reports', 'id', 'rep-local-csd')
+        mark_sync_pending(conn, 'reports', 'id', 'rep-local-new')
+        conn.commit()
+
+        requests = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content.decode('utf-8')) if request.content else None
+            requests.append((request.method, str(request.url), dict(request.headers), body))
+            if request.url.path == '/rest/v1/sync_metadata':
+                return httpx.Response(201, json=[])
+            if request.method == 'POST' and request.url.path == '/rest/v1/reports':
+                if isinstance(body, list) and len(body) > 1:
+                    return httpx.Response(
+                        409,
+                        json={
+                            'code': '23505',
+                            'details': 'Key (symbol, fiscal_year, period, level)=(CSD.N0000, 2024, Q4, Company) already exists.',
+                            'message': 'duplicate key value violates unique constraint "reports_symbol_fiscal_year_period_level_key"',
+                        },
+                    )
+                # Single-row insert retry for brand-new row must preserve `id`
+                return httpx.Response(201, json=[])
+            if request.method == 'PATCH' and request.url.path == '/rest/v1/reports':
+                if request.url.params.get('symbol') == 'eq.CSD.N0000':
+                    return httpx.Response(200, json=[{'id': 'remote-existing-id', 'symbol': 'CSD.N0000'}])
+                # Brand-new row has no match on PATCH -> empty list triggers single-row POST insert
+                return httpx.Response(200, json=[])
+            return httpx.Response(500, text=f'Unexpected request: {request.method} {request.url}')
+
+        transport = httpx.MockTransport(handler)
+        real_client_cls = httpx.Client
+        monkeypatch.setattr(cloud_sync, '_get_supabase_creds', lambda: ('https://example.supabase.co', 'svc-key'))
+        monkeypatch.setattr(cloud_sync.httpx, 'Client', lambda *a, **kw: real_client_cls(transport=transport))
+
+        res = push_sync(scope='all_pending', tables=['reports'], verified_only=True, conflict_mode='upsert')
+        assert res['synced'] == 2
+        assert res['failed'] == 0
+        assert res['errors'] == []
+
+        # 1) Initial batch POST uses natural key on_conflict and keeps `id` for inserts
+        batch_method, batch_url, batch_hdrs, batch_body = requests[0]
+        assert batch_method == 'POST'
+        assert 'on_conflict=symbol,fiscal_year,period,level' in batch_url
+        assert batch_hdrs.get('prefer') == 'resolution=merge-duplicates,return=minimal'
+        assert all('id' in r for r in batch_body)
+
+        # 2) PATCH fallback for colliding row omits `id` and uses return=representation
+        csd_patches = [
+            (u, h, b)
+            for m, u, h, b in requests
+            if m == 'PATCH' and 'symbol=eq.CSD.N0000' in u
+        ]
+        assert len(csd_patches) == 1
+        p_url, p_hdrs, p_body = csd_patches[0]
+        assert 'fiscal_year=eq.2024' in p_url
+        assert 'period=eq.Q4' in p_url
+        assert 'level=eq.Company' in p_url
+        assert p_hdrs.get('prefer') == 'return=representation'
+        assert 'id' not in p_body
+        assert p_body['revenue'] == 555
+
+        # 3) Brand-new row where PATCH returned [] retried single-row POST with `id` intact
+        new_posts = [
+            (u, b)
+            for m, u, _, b in requests
+            if m == 'POST' and '/rest/v1/reports' in u and isinstance(b, list) and len(b) == 1
+        ]
+        assert len(new_posts) == 1
+        assert 'on_conflict=symbol,fiscal_year,period,level' in new_posts[0][0]
+        assert new_posts[0][1][0]['id'] == 'rep-local-new'
+
+        # Both local rows marked synced and recovery event logged
+        statuses = dict(conn.execute("SELECT id, sync_status FROM reports").fetchall())
+        assert statuses == {'rep-local-csd': 'synced', 'rep-local-new': 'synced'}
+        logs = get_sync_logs(status='synced')
+        assert any(l['action'] == 'upsert_patch' and l['ticker'] == 'CSD.N0000' for l in logs)
+    finally:
+        set_db_for_tests(None)
+        conn.close()
+
+
+def test_report_qualitative_scans_natural_key_and_409_patch(monkeypatch):
+    conn = create_database(':memory:')
+    set_db_for_tests(conn)
+    try:
+        conn.execute(
+            """
+            INSERT INTO report_qualitative_scans
+            (id, report_id, ticker, scanned_at, status, one_off_items_json, red_flags_json, catalysts_json, overall_risk_level, summary_short)
+            VALUES (10, 'rep-scan-1', 'AAA.N0000', '2026-12-21T00:00:00Z', 'completed', '[]', '[]', '[]', 'clean', 'Clean')
+            """
+        )
+        mark_sync_pending(conn, 'report_qualitative_scans', 'id', 10)
+        conn.commit()
+
+        requests = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content.decode('utf-8')) if request.content else None
+            requests.append((request.method, str(request.url), dict(request.headers), body))
+            if request.url.path == '/rest/v1/sync_metadata':
+                return httpx.Response(201, json=[])
+            if request.method == 'POST' and request.url.path == '/rest/v1/report_qualitative_scans':
+                return httpx.Response(
+                    409,
+                    json={'code': '23505', 'message': 'duplicate key value violates unique constraint "report_qualitative_scans_report_id_key"'},
+                )
+            if request.method == 'PATCH' and request.url.path == '/rest/v1/report_qualitative_scans':
+                return httpx.Response(200, json=[{'id': 99, 'report_id': 'rep-scan-1'}])
+            return httpx.Response(500, text=f'Unexpected: {request.method} {request.url}')
+
+        transport = httpx.MockTransport(handler)
+        real_client_cls = httpx.Client
+        monkeypatch.setattr(cloud_sync, '_get_supabase_creds', lambda: ('https://example.supabase.co', 'svc-key'))
+        monkeypatch.setattr(cloud_sync.httpx, 'Client', lambda *a, **kw: real_client_cls(transport=transport))
+
+        res = push_sync(scope='all_pending', tables=['report_qualitative_scans'], verified_only=True, conflict_mode='upsert')
+        assert res['synced'] == 1
+        assert res['failed'] == 0
+
+        post_reqs = [(u, b) for m, u, _, b in requests if m == 'POST' and 'report_qualitative_scans' in u]
+        assert post_reqs and 'on_conflict=report_id' in post_reqs[0][0]
+        assert post_reqs[0][1][0]['id'] == 10
+
+        patch_reqs = [(u, h, b) for m, u, h, b in requests if m == 'PATCH' and 'report_qualitative_scans' in u]
+        assert len(patch_reqs) == 1
+        assert 'report_id=eq.rep-scan-1' in patch_reqs[0][0]
+        assert patch_reqs[0][1].get('prefer') == 'return=representation'
+        assert 'id' not in patch_reqs[0][2]
+    finally:
+        set_db_for_tests(None)
+        conn.close()
+
+
+def test_push_sync_consolidates_duplicate_natural_keys_in_single_batch(monkeypatch):
+    conn = create_database(':memory:')
+    set_db_for_tests(conn)
+    try:
+        conn.execute(
+            """
+            INSERT INTO reports (id, symbol, fiscal_year, period, level, revenue, status, extraction_status, created_at)
+            VALUES ('rep-dup-1', 'DUP.N0000', 2024, 'Q4', 'Company', 100, 'valid', 'auto_verified', '2026-12-21T00:00:00Z')
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO reports (id, symbol, fiscal_year, period, level, revenue, status, extraction_status, created_at)
+            VALUES ('rep-dup-2', 'DUP.N0000', 2024, 'Q4', 'Group', 200, 'valid', 'auto_verified', '2026-12-21T00:00:00Z')
+            """
+        )
+        conn.commit()
+
+        # Simulate two rows sharing the exact same natural key in one outbound batch
+        monkeypatch.setattr(
+            cloud_sync,
+            '_select_rows_for_sync',
+            lambda *a, **kw: (
+                [
+                    {'id': 'rep-dup-1', 'symbol': 'DUP.N0000', 'fiscal_year': 2024, 'period': 'Q4', 'level': 'Company', 'revenue': 100},
+                    {'id': 'rep-dup-2', 'symbol': 'DUP.N0000', 'fiscal_year': 2024, 'period': 'Q4', 'level': 'Company', 'revenue': 300},
+                ],
+                0,
+            ),
+        )
+
+        sent_batches = []
+
+        def mock_poster(table_name, batch, conflict_mode):
+            if table_name == 'reports':
+                sent_batches.append(batch)
+            return True, ''
+
+        res = push_sync(scope='all_pending', tables=['reports'], _poster=mock_poster)
+        assert res['synced'] == 2
+        assert res['failed'] == 0
+        assert len(sent_batches) == 1
+        assert len(sent_batches[0]) == 1
+        assert sent_batches[0][0]['id'] == 'rep-dup-2'
+        assert sent_batches[0][0]['revenue'] == 300
+
+        statuses = dict(conn.execute("SELECT id, sync_status FROM reports").fetchall())
+        assert statuses == {'rep-dup-1': 'synced', 'rep-dup-2': 'synced'}
     finally:
         set_db_for_tests(None)
         conn.close()
