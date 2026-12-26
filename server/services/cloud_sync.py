@@ -16,6 +16,7 @@ import httpx
 
 from scripts import push_to_cloud as ptc
 from ..db.connection import get_db, transaction
+from ..utils.time_utils import normalize_ts_to_sl, now_sl_iso, parse_ts_to_sl
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +60,7 @@ LOCAL_TRACKING_COLS = frozenset({'sync_status', 'last_synced_at', 'updated_at'})
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+    return now_sl_iso()
 
 
 def _get_supabase_creds() -> Tuple[str, str]:
@@ -302,6 +303,7 @@ def get_sync_status() -> Dict[str, Any]:
     total_pending = 0
     total_failed = 0
     total_synced = 0
+    latest_synced_dt = None
     latest_synced_at: Optional[str] = None
 
     for tbl in TRACKED_TABLES:
@@ -322,8 +324,10 @@ def get_sync_status() -> Dict[str, Any]:
 
         if 'last_synced_at' in cols:
             mx = db.execute(f'SELECT MAX(last_synced_at) FROM [{tbl}]').fetchone()[0]
-            if mx and (latest_synced_at is None or str(mx) > latest_synced_at):
-                latest_synced_at = str(mx)
+            mx_dt = parse_ts_to_sl(mx)
+            if mx_dt and (latest_synced_dt is None or mx_dt > latest_synced_dt):
+                latest_synced_dt = mx_dt
+                latest_synced_at = normalize_ts_to_sl(mx)
 
         _, _, ticker_col = LOCAL_META[tbl]
         if ticker_col:
@@ -346,8 +350,10 @@ def get_sync_status() -> Dict[str, Any]:
 
     if _table_exists(db, 'sync_logs'):
         mx_log = db.execute("SELECT MAX(synced_at) FROM sync_logs WHERE status = 'synced'").fetchone()[0]
-        if mx_log and (latest_synced_at is None or str(mx_log) > latest_synced_at):
-            latest_synced_at = str(mx_log)
+        mx_log_dt = parse_ts_to_sl(mx_log)
+        if mx_log_dt and (latest_synced_dt is None or mx_log_dt > latest_synced_dt):
+            latest_synced_dt = mx_log_dt
+            latest_synced_at = normalize_ts_to_sl(mx_log)
 
     return {
         'configured': configured,
@@ -669,4 +675,9 @@ def get_sync_logs(
         f'SELECT id, ticker, table_name, action, status, message, synced_at FROM sync_logs {where} ORDER BY id DESC LIMIT ?',
         params,
     ).fetchall()
-    return [dict(r) for r in rows]
+    out = []
+    for r in rows:
+        item = dict(r)
+        item['synced_at'] = normalize_ts_to_sl(item.get('synced_at'))
+        out.append(item)
+    return out

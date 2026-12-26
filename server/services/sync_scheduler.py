@@ -50,27 +50,21 @@ _scheduler_thread: Optional[threading.Thread] = None
 _custom_runners: Dict[str, Callable[[], Dict[str, Any]]] = {}
 
 
+from ..utils.time_utils import now_sl, now_sl_iso, parse_ts_to_sl
+
 def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return now_sl()
 
 
 def _utc_iso(dt: Optional[datetime] = None) -> str:
-    return (dt or _utc_now()).isoformat().replace('+00:00', 'Z')
+    if dt is not None:
+        parsed = parse_ts_to_sl(dt)
+        return parsed.isoformat(timespec='seconds') if parsed else now_sl_iso()
+    return now_sl_iso()
 
 
 def _parse_iso(raw: Optional[str]) -> Optional[datetime]:
-    if not raw or not isinstance(raw, str):
-        return None
-    s = raw.strip()
-    if not s:
-        return None
-    if s.endswith('Z'):
-        s = s[:-1] + '+00:00'
-    try:
-        dt = datetime.fromisoformat(s)
-        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-    except ValueError:
-        return None
+    return parse_ts_to_sl(raw)
 
 
 def _read_json_setting(key: str, default: Dict[str, Any]) -> Dict[str, Any]:

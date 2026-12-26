@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, X } from 'lucide-react';
 import { useThemeTokens } from '../../theme.js';
+import { formatElapsed, formatRelativeTime } from '../../lib/timeFormat.js';
 
 export type ActionFeedbackState = 'idle' | 'running' | 'success' | 'no_change' | 'error';
 
@@ -18,13 +19,7 @@ export interface InlineFeedbackItem {
 }
 
 function formatAgo(ts?: number): string {
-  if (!ts) return '';
-  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (diffSec < 15) return 'just now';
-  if (diffSec < 60) return `${diffSec}s ago`;
-  const mins = Math.floor(diffSec / 60);
-  if (mins < 60) return `${mins}m ago`;
-  return `${Math.floor(mins / 60)}h ago`;
+  return formatRelativeTime(ts);
 }
 
 export function InlineTransitionPill({
@@ -87,7 +82,7 @@ export function InlineActionFeedback({
         <span className="font-bold whitespace-nowrap">{item.action || 'Working…'}</span>
         {item.stage && <span className="opacity-85 truncate">{item.stage}</span>}
         {typeof item.elapsedSec === 'number' && item.elapsedSec > 0 && (
-          <span className="ml-auto tabular-nums opacity-75 shrink-0">{item.elapsedSec.toFixed(0)}s</span>
+          <span className="ml-auto tabular-nums opacity-75 shrink-0">{formatElapsed(item.elapsedSec)}</span>
         )}
       </div>
     );

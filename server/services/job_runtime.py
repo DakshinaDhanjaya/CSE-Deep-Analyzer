@@ -50,8 +50,10 @@ def get_async_download_semaphore() -> asyncio.Semaphore:
     return sem
 
 
+from ..utils.time_utils import now_sl_iso
+
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+    return now_sl_iso()
 
 
 class JobControl:

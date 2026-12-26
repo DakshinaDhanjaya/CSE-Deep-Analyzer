@@ -4,10 +4,11 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from ..db.connection import get_db, transaction
+from ..utils.time_utils import normalize_ts_to_sl, now_sl_iso
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+    return now_sl_iso()
 
 
 def classify_error_type(error_msg: str, status_code: Optional[int] = None) -> str:
@@ -145,7 +146,11 @@ def list_system_error_logs(
     summary_by_type = {str(r['error_type']): int(r['cnt']) for r in sum_rows}
     total_unresolved = int(db.execute('SELECT COUNT(*) FROM system_error_logs WHERE resolved = 0').fetchone()[0])
 
-    items = [dict(r) for r in rows]
+    items = []
+    for r in rows:
+        d = dict(r)
+        d['created_at'] = normalize_ts_to_sl(d.get('created_at'))
+        items.append(d)
     return {
         'items': items,
         'summary_by_type': summary_by_type,

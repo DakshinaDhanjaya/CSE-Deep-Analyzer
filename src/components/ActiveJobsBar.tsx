@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Activity, ChevronDown, ChevronRight, Copy, Square, Terminal } from 'lucide-react';
 import type { OpsJobSnapshot, PipelineJobSnapshot } from '../lib/useOpsJobs.js';
 import { useThemeTokens } from '../theme.js';
+import { formatElapsed } from '../lib/timeFormat.js';
 import { StatusBadge } from './ui/PagePrimitives.js';
 
 function hubBadge(hub: string) {
@@ -176,7 +177,7 @@ export function ActiveJobsBar({
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   {j.elapsed_sec > 0 && (
-                    <span className={`text-[10px] tabular-nums ${t.muted}`}>{j.elapsed_sec.toFixed(1)}s</span>
+                    <span className={`text-[10px] tabular-nums ${t.muted}`}>{formatElapsed(j.elapsed_sec)}</span>
                   )}
                   <button
                     type="button"
@@ -282,7 +283,7 @@ export function JobStatusPill({ job }: { job?: OpsJobSnapshot | PipelineJobSnaps
     return <StatusBadge variant="slate">Idle</StatusBadge>;
   }
   if (job.state === 'running') {
-    return <StatusBadge variant="blue">Running ({job.elapsed_sec.toFixed(0)}s)</StatusBadge>;
+    return <StatusBadge variant="blue">Running ({formatElapsed(job.elapsed_sec)})</StatusBadge>;
   }
   if (job.state === 'waiting_cooldown') {
     return <StatusBadge variant="amber">Cooldown</StatusBadge>;
@@ -291,7 +292,7 @@ export function JobStatusPill({ job }: { job?: OpsJobSnapshot | PipelineJobSnaps
     return <StatusBadge variant="amber">Paused</StatusBadge>;
   }
   if (job.state === 'completed') {
-    return <StatusBadge variant="emerald">Done ({job.elapsed_sec.toFixed(1)}s)</StatusBadge>;
+    return <StatusBadge variant="emerald">Done ({formatElapsed(job.elapsed_sec)})</StatusBadge>;
   }
   if (job.state === 'stopped') {
     return <StatusBadge variant="amber">Stopped</StatusBadge>;

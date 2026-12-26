@@ -12,6 +12,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 import requests
 from ..db.connection import get_db, transaction
 from ..services.error_logger import log_system_error
+from ..utils.time_utils import now_sl, now_sl_iso, parse_ts_to_sl, today_sl_str
 
 class DuplicateApiKeyError(ValueError):
     pass
@@ -294,11 +295,11 @@ def acquire_key_slot(key_id: int, provider: str) -> Iterator[None]:
 
 
 def _utc_today() -> str:
-    return datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    return today_sl_str()
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+    return now_sl_iso()
 
 
 def mask_api_key(raw: str) -> str:
@@ -409,13 +410,14 @@ def _reset_stale_daily_counters() -> None:
     rows = db.execute(
         'SELECT id, provider, model, enabled, daily_request_limit, usage_date, exhausted_models_date, auto_rotated_from, last_status, cooldown_until FROM api_key_pool'
     ).fetchall()
-    now_iso = _now_iso()
+    now_dt = now_sl()
     to_reset: List[Any] = []
     to_uncooldown: List[int] = []
     for r in rows:
+        cd_dt = parse_ts_to_sl(r['cooldown_until']) if r['cooldown_until'] else None
         if r['usage_date'] != today or (r['exhausted_models_date'] and r['exhausted_models_date'] != today):
             to_reset.append(r)
-        elif r['last_status'] in ('rate_limited', 'error') and r['cooldown_until'] and r['cooldown_until'] <= now_iso:
+        elif r['last_status'] in ('rate_limited', 'error') and cd_dt is not None and cd_dt <= now_dt:
             to_uncooldown.append(r['id'])
     if to_reset or to_uncooldown:
         with transaction(db):
@@ -479,9 +481,11 @@ def _reset_stale_daily_counters() -> None:
 
 def _expire_model_cooldowns(model_usage: Dict[str, Dict[str, Any]], now_iso: str) -> bool:
     changed = False
+    now_dt = parse_ts_to_sl(now_iso) or now_sl()
     for m_state in model_usage.values():
         cd = m_state.get('cooldown_until')
-        if m_state.get('status') in ('rate_limited', 'error', 'cooldown') and cd and str(cd) <= now_iso:
+        cd_dt = parse_ts_to_sl(cd) if cd else None
+        if m_state.get('status') in ('rate_limited', 'error', 'cooldown') and cd_dt is not None and cd_dt <= now_dt:
             m_state['status'] = 'ready'
             m_state['cooldown_until'] = None
             m_state['last_error'] = None
@@ -969,7 +973,7 @@ def select_ordered_keys(is_image_only: bool = False) -> List[Dict[str, Any]]:
             order = [p for p in order if p in ('groq', 'gemini', 'openrouter', 'cerebras', 'mistral', 'sambanova')]
 
         db = get_db()
-        now_iso = _now_iso()
+        now_dt = now_sl()
         rows = db.execute(
             'SELECT * FROM api_key_pool WHERE enabled = 1'
         ).fetchall()
@@ -979,7 +983,8 @@ def select_ordered_keys(is_image_only: bool = False) -> List[Dict[str, Any]]:
             d = dict(r)
             if d['last_status'] == 'invalid_key':
                 continue
-            if d['cooldown_until'] and d['cooldown_until'] > now_iso:
+            cd_dt = parse_ts_to_sl(d['cooldown_until']) if d['cooldown_until'] else None
+            if cd_dt is not None and cd_dt > now_dt:
                 continue
             if d['daily_request_limit'] and d['requests_today'] >= d['daily_request_limit']:
                 continue
@@ -1052,8 +1057,7 @@ def _parse_reset_seconds(headers: Dict[str, Any], error_msg: str = '', default_s
 
 def get_soonest_cooldown_info() -> Optional[Dict[str, Any]]:
     db = get_db()
-    now = datetime.now(timezone.utc)
-    now_iso = now.isoformat().replace('+00:00', 'Z')
+    now = now_sl()
     rows = db.execute(
         """
         SELECT id, provider, label, cooldown_until, daily_request_limit, requests_today
@@ -1065,14 +1069,10 @@ def get_soonest_cooldown_info() -> Optional[Dict[str, Any]]:
     for r in rows:
         if r['daily_request_limit'] and r['requests_today'] >= r['daily_request_limit']:
             continue
-        cd_raw = str(r['cooldown_until'] or '').strip()
-        if not cd_raw or cd_raw <= now_iso:
+        dt = parse_ts_to_sl(r['cooldown_until'])
+        if dt is None or dt <= now:
             continue
-        try:
-            dt = datetime.fromisoformat(cd_raw.replace('Z', '+00:00'))
-            wait_sec = max(1, int((dt - now).total_seconds()) + 1)
-        except Exception:
-            continue
+        wait_sec = max(1, int((dt - now).total_seconds()) + 1)
         if best is None or wait_sec < best['wait_seconds']:
             best = {
                 'id': r['id'],
@@ -1122,7 +1122,7 @@ def record_key_success(
         wait_secs = min(120, max(5, _parse_reset_seconds(tok_hdrs) if tok_hdrs else 45))
         new_status = 'rate_limited'
         new_err = f'Proactive TPM pacing ({rem_tok} tok remaining)'
-        cooldown_until = (datetime.now(timezone.utc) + timedelta(seconds=wait_secs)).isoformat().replace('+00:00', 'Z')
+        cooldown_until = (now_sl() + timedelta(seconds=wait_secs)).isoformat(timespec='seconds')
 
     with _pool_lock:
         m_usage = _load_model_usage(key_row['model_usage_json'])
@@ -1327,8 +1327,8 @@ def record_key_error(
 ) -> None:
     db = get_db()
     _ensure_key_pool_columns(db)
-    now = datetime.now(timezone.utc)
-    now_iso = now.isoformat().replace('+00:00', 'Z')
+    now = now_sl()
+    now_iso = now.isoformat(timespec='seconds')
     low = (error_msg or '').lower()
     hdrs = headers or {}
     key_row = db.execute('SELECT * FROM api_key_pool WHERE id = ?', (key_id,)).fetchone()
@@ -1424,7 +1424,7 @@ def record_key_error(
         cooldown_until = None
     elif 'non-json' in low or 'returned non-json' in low:
         new_status = 'rate_limited'
-        cooldown_until = (now + timedelta(seconds=10)).isoformat().replace('+00:00', 'Z')
+        cooldown_until = (now + timedelta(seconds=10)).isoformat(timespec='seconds')
         ms['status'] = 'rate_limited'
         ms['cooldown_until'] = cooldown_until
     elif (
@@ -1438,7 +1438,7 @@ def record_key_error(
         cooldown_until = None
     elif status_code == 503 or '503' in low or 'unavailable' in low or 'high demand' in low:
         new_status = 'rate_limited'
-        cooldown_until = (now + timedelta(seconds=20)).isoformat().replace('+00:00', 'Z')
+        cooldown_until = (now + timedelta(seconds=20)).isoformat(timespec='seconds')
         ms['status'] = 'rate_limited'
         ms['cooldown_until'] = cooldown_until
     elif (
@@ -1453,7 +1453,7 @@ def record_key_error(
         or 'remote end closed' in low
     ):
         new_status = 'error'
-        cooldown_until = (now + timedelta(seconds=15)).isoformat().replace('+00:00', 'Z')
+        cooldown_until = (now + timedelta(seconds=15)).isoformat(timespec='seconds')
         ms['status'] = 'error'
         ms['cooldown_until'] = cooldown_until
     elif status_code == 429 or '429' in low or 'quota' in low or 'rate' in low or 'resource_exhausted' in low:
@@ -1462,7 +1462,7 @@ def record_key_error(
             secs = min(90, max(20, _parse_reset_seconds(hdrs, error_msg, default_sec=20)))
         else:
             secs = max(60, _parse_reset_seconds(hdrs, error_msg, default_sec=65))
-        cooldown_until = (now + timedelta(seconds=secs)).isoformat().replace('+00:00', 'Z')
+        cooldown_until = (now + timedelta(seconds=secs)).isoformat(timespec='seconds')
         ms['status'] = 'rate_limited'
         ms['cooldown_until'] = cooldown_until
         ms['last_error'] = stored_error
@@ -1475,7 +1475,7 @@ def record_key_error(
         )
     else:
         new_status = 'error'
-        cooldown_until = (now + timedelta(seconds=15)).isoformat().replace('+00:00', 'Z')
+        cooldown_until = (now + timedelta(seconds=15)).isoformat(timespec='seconds')
         ms['status'] = 'error'
         ms['cooldown_until'] = cooldown_until
 

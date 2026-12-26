@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { formatColomboTime } from '../lib/utils';
+import { formatElapsed } from '../lib/timeFormat.js';
 import {
   AlertCircle,
   Copy,
@@ -37,13 +38,7 @@ import ApiPoolPanel from './ApiPoolPanel.js';
 import DataQualityAuditPanel from './DataQualityAuditPanel.js';
 
 function formatDuration(secs: number | null | undefined): string {
-  const s = Math.max(0, Math.round(Number(secs || 0)));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const rem = s % 60;
-  const mm = String(m).padStart(2, '0');
-  const ss = String(rem).padStart(2, '0');
-  return h > 0 ? `${h}h ${mm}m ${ss}s` : `${mm}m ${ss}s`;
+  return formatElapsed(secs);
 }
 
 function rowCoveragePct(row: CompanyCoverageRow): number {
@@ -976,21 +971,47 @@ export default function DataCoveragePage({
   const aiRecoveredCount = recon?.ai_recovered_reports ?? verSummary?.complete.methods['AI-Verified'] ?? 0;
   const actionableQueue = recon?.actionable_queue ?? needsRecoveryCount + unlinkedCount;
 
-  // True file-level end-to-end extraction & clean-read metrics (strictly reconciled, <= 100.0%)
-  const extractedFilesCount = recon?.extracted_reports_count ?? recon?.unique_report_pdfs ?? (verSummary?.total_reports ?? 0);
-  const unlinkedFilesCount = recon?.unlinked_pdfs_count ?? unlinkedCount;
-  const totalDiskFiles = recon?.total_pdf_files_on_disk ?? (extractedFilesCount + unlinkedFilesCount);
-  const verifiedFilesCount = recon?.verified_count ?? (verSummary?.complete.count ?? 0);
-  const partialFilesCount = recon?.partial_count ?? (verSummary?.partial.count ?? 0);
-  const failedFilesCount = recon?.failed_count ?? (verSummary?.unverified.count ?? 0);
+  // Strict same-unit file-level vs report-row fallback (NEVER mixes report rows with disk PDFs)
+  const hasFileLevelBuckets =
+    typeof recon?.total_pdf_files_on_disk === 'number' &&
+    typeof recon?.extracted_reports_count === 'number' &&
+    typeof recon?.verified_count === 'number' &&
+    typeof recon?.partial_count === 'number' &&
+    typeof recon?.failed_count === 'number';
+
+  const repTotal = verSummary?.total_reports ?? recon?.total_unique_reports ?? 0;
+  const repVerified = verSummary?.complete.count ?? recon?.complete_reports ?? 0;
+  const repPartial = verSummary?.partial.count ?? recon?.partial_reports ?? 0;
+  const repFailed = verSummary?.unverified.count ?? recon?.unverified_reports ?? 0;
+
+  const extractedFilesCount = hasFileLevelBuckets ? (recon!.extracted_reports_count as number) : repTotal;
+  const unlinkedFilesCount = hasFileLevelBuckets ? (recon!.unlinked_pdfs_count ?? unlinkedCount) : 0;
+  const totalDiskFiles = hasFileLevelBuckets ? (recon!.total_pdf_files_on_disk as number) : repTotal;
+  const verifiedFilesCount = hasFileLevelBuckets ? (recon!.verified_count as number) : repVerified;
+  const partialFilesCount = hasFileLevelBuckets ? (recon!.partial_count as number) : repPartial;
+  const failedFilesCount = hasFileLevelBuckets ? (recon!.failed_count as number) : repFailed;
+  const unitLabel = hasFileLevelBuckets ? 'files' : 'periods';
+  const totalUnitLabel = hasFileLevelBuckets ? 'all PDFs' : 'all periods';
 
   const clampPct = (n: number, d: number) => (d > 0 ? Math.min(100, Math.max(0, Math.round((n / d) * 1000) / 10)) : 0);
-  const filesExtractedPct = recon?.files_extracted_pct ?? clampPct(extractedFilesCount, totalDiskFiles);
-  const verifiedOfExtractedPct = recon?.verified_of_extracted_pct ?? clampPct(verifiedFilesCount, extractedFilesCount);
-  const overallCleanReadPct = recon?.overall_clean_read_pct ?? clampPct(verifiedFilesCount, totalDiskFiles);
-  const partialPctOfDisk = recon?.partial_pct_of_disk ?? clampPct(partialFilesCount, totalDiskFiles);
-  const failedPctOfDisk = recon?.failed_pct_of_disk ?? clampPct(failedFilesCount, totalDiskFiles);
-  const unlinkedPctOfDisk = recon?.unlinked_pct_of_disk ?? clampPct(unlinkedFilesCount, totalDiskFiles);
+  const filesExtractedPct = hasFileLevelBuckets
+    ? (recon!.files_extracted_pct ?? clampPct(extractedFilesCount, totalDiskFiles))
+    : clampPct(extractedFilesCount, totalDiskFiles);
+  const verifiedOfExtractedPct = hasFileLevelBuckets
+    ? (recon!.verified_of_extracted_pct ?? clampPct(verifiedFilesCount, extractedFilesCount))
+    : clampPct(verifiedFilesCount, extractedFilesCount);
+  const overallCleanReadPct = hasFileLevelBuckets
+    ? (recon!.overall_clean_read_pct ?? clampPct(verifiedFilesCount, totalDiskFiles))
+    : clampPct(verifiedFilesCount, totalDiskFiles);
+  const partialPctOfDisk = hasFileLevelBuckets
+    ? (recon!.partial_pct_of_disk ?? clampPct(partialFilesCount, totalDiskFiles))
+    : clampPct(partialFilesCount, totalDiskFiles);
+  const failedPctOfDisk = hasFileLevelBuckets
+    ? (recon!.failed_pct_of_disk ?? clampPct(failedFilesCount, totalDiskFiles))
+    : clampPct(failedFilesCount, totalDiskFiles);
+  const unlinkedPctOfDisk = hasFileLevelBuckets
+    ? (recon!.unlinked_pct_of_disk ?? clampPct(unlinkedFilesCount, totalDiskFiles))
+    : 0;
 
   const isBulkJobRunning = Boolean(
     unlinkedJob?.running ||
@@ -1000,26 +1021,26 @@ export default function DataCoveragePage({
       ops.isJobBusy('reevaluate_queue'),
   );
 
-  const renderReadProgressCard = (showExtendedMeta = false) => (
-    <div className={`${showExtendedMeta ? t.subCard : t.card} p-3 space-y-2.5 tabular-nums`}>
+  const renderReadProgressCard = () => (
+    <div className={`${t.card} p-3 space-y-2.5 tabular-nums`}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[11px] font-mono">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span className="inline-flex items-center gap-1.5">
             <MetricLabel
               label="Extracted:"
               term="files extracted pct"
-              customHelp="Percentage of all PDF files on disk that have been parsed and linked into the reports database."
+              customHelp={hasFileLevelBuckets ? 'Percentage of all PDF files on disk that have been parsed and linked into the reports database.' : 'Percentage of unique period rows present in the report snapshot.'}
             />
             <strong className={t.textHeading}>{filesExtractedPct.toFixed(1)}%</strong>
             <span className={t.textMuted}>
-              ({extractedFilesCount.toLocaleString()} / {totalDiskFiles.toLocaleString()} files · {unlinkedFilesCount.toLocaleString()} unlinked)
+              ({extractedFilesCount.toLocaleString()} / {totalDiskFiles.toLocaleString()} {unitLabel}{hasFileLevelBuckets ? ` · ${unlinkedFilesCount.toLocaleString()} unlinked` : ''})
             </span>
           </span>
           <span className="inline-flex items-center gap-1.5">
             <MetricLabel
               label="Cleanly Read (Verified):"
               term="verified of extracted pct"
-              customHelp="Percentage of extracted PDF files that passed clean 5-gate verification."
+              customHelp={hasFileLevelBuckets ? 'Percentage of extracted PDF files that passed clean 5-gate verification.' : 'Percentage of unique report periods that passed clean 5-gate verification.'}
             />
             <strong className={t.isDark ? 'text-emerald-400' : 'text-emerald-700'}>{verifiedOfExtractedPct.toFixed(1)}%</strong>
             <span className={t.textMuted}>
@@ -1030,19 +1051,19 @@ export default function DataCoveragePage({
             <MetricLabel
               label="Overall End-to-End Clean:"
               term="overall clean read pct"
-              customHelp="True end-to-end percentage of ALL PDF files on disk that are both extracted AND cleanly verified."
+              customHelp={hasFileLevelBuckets ? 'True end-to-end percentage of ALL PDF files on disk that are both extracted AND cleanly verified.' : 'Percentage of all unique report periods that are cleanly verified.'}
             />
             <strong className={overallCleanReadPct >= 80 ? (t.isDark ? 'text-emerald-400' : 'text-emerald-700') : (t.isDark ? 'text-blue-400' : 'text-blue-700')}>
               {overallCleanReadPct.toFixed(1)}%
             </strong>
             <span className={t.textMuted}>
-              ({verifiedFilesCount.toLocaleString()} / {totalDiskFiles.toLocaleString()} all PDFs)
+              ({verifiedFilesCount.toLocaleString()} / {totalDiskFiles.toLocaleString()} {totalUnitLabel})
             </span>
           </span>
         </div>
       </div>
 
-      {/* Multi-segment stacked bar summing strictly to total PDF files on disk */}
+      {/* Multi-segment stacked bar summing strictly to 100% of same unit */}
       <div className={`h-2.5 w-full ${t.isDark ? 'bg-slate-800' : 'bg-slate-200'} overflow-hidden flex rounded-full`}>
         <div
           className="bg-emerald-500 h-full transition-all"
@@ -1059,11 +1080,13 @@ export default function DataCoveragePage({
           style={{ width: `${failedPctOfDisk}%` }}
           title={`Failed / Unverified: ${failedFilesCount.toLocaleString()} (${failedPctOfDisk.toFixed(1)}%)`}
         />
-        <div
-          className="bg-orange-400/80 h-full transition-all"
-          style={{ width: `${unlinkedPctOfDisk}%` }}
-          title={`Unlinked / Not Extracted Yet: ${unlinkedFilesCount.toLocaleString()} (${unlinkedPctOfDisk.toFixed(1)}%)`}
-        />
+        {hasFileLevelBuckets && (
+          <div
+            className="bg-orange-400/80 h-full transition-all"
+            style={{ width: `${unlinkedPctOfDisk}%` }}
+            title={`Unlinked / Not Extracted Yet: ${unlinkedFilesCount.toLocaleString()} (${unlinkedPctOfDisk.toFixed(1)}%)`}
+          />
+        )}
       </div>
 
       <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono ${t.textMuted}`}>
@@ -1071,18 +1094,10 @@ export default function DataCoveragePage({
           <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />Verified Clean ({verifiedFilesCount.toLocaleString()})</span>
           <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-400 inline-block" />Partial / Needs Review ({partialFilesCount.toLocaleString()})</span>
           <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-rose-500 inline-block" />Failed ({failedFilesCount.toLocaleString()})</span>
-          <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-orange-400/80 inline-block" />Unlinked / Not Extracted ({unlinkedFilesCount.toLocaleString()})</span>
+          {hasFileLevelBuckets && (
+            <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-orange-400/80 inline-block" />Unlinked / Not Extracted ({unlinkedFilesCount.toLocaleString()})</span>
+          )}
         </div>
-        {showExtendedMeta && recon && (
-          <div className="flex flex-wrap gap-x-3 gap-y-1">
-            <span>Disk PDFs: <strong className={t.textHeading}>{recon.disk_pdfs.toLocaleString()}</strong></span>
-            <span>Tracked: <strong className={t.textHeading}>{recon.tracked_downloaded_files.toLocaleString()}</strong></span>
-            <span>Linked Report Rows: <strong className={t.textHeading}>{recon.linked_reports.toLocaleString()}</strong></span>
-            <span>Unique Periods: <strong className={t.textHeading}>{(verSummary?.total_reports ?? recon.total_unique_reports ?? 0).toLocaleString()}</strong> ({(verSummary?.complete.count ?? recon.complete_reports ?? 0).toLocaleString()} verified)</span>
-            <span>Dual-Class Siblings: <strong className={t.textHeading}>{recon.dual_class_sibling_rows.toLocaleString()}</strong></span>
-            {(recon.failed_download_items ?? 0) > 0 && <span>Failed DL Items: <strong className={t.textHeading}>{recon.failed_download_items}</strong></span>}
-          </div>
-        )}
       </div>
     </div>
   );
@@ -1179,8 +1194,8 @@ export default function DataCoveragePage({
         />
       </div>
 
-      {/* 1B. True End-to-End Pipeline Read & Verification Progress Bar (visible across all tabs) */}
-      {renderReadProgressCard(false)}
+      {/* 1B. Single Global End-to-End Pipeline Read & Verification Progress Bar */}
+      {renderReadProgressCard()}
 
       {/* 2. Quick Action Bar (clean, uncluttered, inline feedback right below clicked button) */}
       <div className={`${t.card} p-3 space-y-2.5`}>
@@ -1839,8 +1854,17 @@ export default function DataCoveragePage({
             </div>
           </div>
 
-          {/* Mirrored Pipeline Read & Verification Progress Bar with full reconciliation stats */}
-          {renderReadProgressCard(true)}
+          {/* Compact Reconciliation Metadata Strip (no duplicate stacked progress bar) */}
+          {recon && (
+            <div className={`${t.subCard} px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10.5px] font-mono ${t.textMuted} tabular-nums`}>
+              <span>Disk PDFs: <strong className={t.textHeading}>{recon.disk_pdfs.toLocaleString()}</strong></span>
+              <span>Tracked: <strong className={t.textHeading}>{recon.tracked_downloaded_files.toLocaleString()}</strong></span>
+              <span>Linked Report Rows: <strong className={t.textHeading}>{recon.linked_reports.toLocaleString()}</strong></span>
+              <span>Unique Periods: <strong className={t.textHeading}>{repTotal.toLocaleString()}</strong> ({repVerified.toLocaleString()} verified)</span>
+              <span>Dual-Class Siblings: <strong className={t.textHeading}>{recon.dual_class_sibling_rows.toLocaleString()}</strong></span>
+              {(recon.failed_download_items ?? 0) > 0 && <span>Failed DL Items: <strong className={t.textHeading}>{recon.failed_download_items}</strong></span>}
+            </div>
+          )}
 
           {/* Unlinked Local Python Extraction (0 API) quick card */}
           <div className={`${t.subCard} p-3 flex flex-wrap items-center justify-between gap-2`}>

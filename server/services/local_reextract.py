@@ -20,6 +20,7 @@ from ..db.connection import get_db, transaction
 from ..extraction.pipeline import extract_and_save_pdf
 from ..extraction.secondary import extract_secondary_fields_deterministic
 from ..models import CompanyRecord
+from ..utils.time_utils import now_sl_hms, now_sl_iso
 from .job_runtime import JobControl, PDF_EXTRACT_SEM, register_job, unregister_job
 from .pipeline_counts import normalize_pdf_path
 from .recompute import recompute_all_scores
@@ -78,7 +79,7 @@ _started_mono: Optional[float] = None
 
 
 def _append_log(msg: str) -> None:
-    stamp = datetime.now(timezone.utc).strftime('%H:%M:%S')
+    stamp = now_sl_hms()
     with _state_lock:
         logs: List[str] = _status.setdefault('logs', [])
         logs.append(f'[{stamp}] {str(msg)[:240]}')
@@ -87,7 +88,7 @@ def _append_log(msg: str) -> None:
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+    return now_sl_iso()
 
 
 def _is_ai_verified_row(row: Dict[str, Any]) -> bool:

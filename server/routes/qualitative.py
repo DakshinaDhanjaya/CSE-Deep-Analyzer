@@ -36,8 +36,10 @@ def stop_qualitative_batch() -> Dict[str, Any]:
         return dict(_qual_status)
 
 
+from ..utils.time_utils import now_sl_iso
+
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+    return now_sl_iso()
 
 
 def get_qualitative_batch_status() -> Dict[str, Any]:

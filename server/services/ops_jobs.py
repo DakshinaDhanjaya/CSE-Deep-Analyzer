@@ -14,6 +14,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Coroutine, Dict, List, Optional, Tuple
 
+from ..utils.time_utils import now_sl_hms, now_sl_iso
 from .job_runtime import JobControl, get_registered_jobs, register_job, unregister_job
 
 logger = logging.getLogger(__name__)
@@ -27,7 +28,7 @@ MAX_LOG_LINES = 100
 
 
 def _utc_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+    return now_sl_iso()
 
 
 def _snapshot_unlocked(job_key: str) -> Optional[Dict[str, Any]]:
@@ -81,7 +82,7 @@ def update_ops_job(
                 rec[ek] = ev
         if log:
             logs: List[str] = rec.setdefault('logs', [])
-            stamp = datetime.now(timezone.utc).strftime('%H:%M:%S')
+            stamp = now_sl_hms()
             logs.append(f'[{stamp}] {str(log)[:280]}')
             if len(logs) > MAX_LOG_LINES:
                 del logs[:-MAX_LOG_LINES]
@@ -383,7 +384,7 @@ def start_ops_job(
             'updated_at': now_iso,
             'elapsed_sec': 0.0,
             '_started_mono': time.monotonic(),
-            'logs': [f'[{datetime.now(timezone.utc).strftime("%H:%M:%S")}] Started {label}'],
+            'logs': [f'[{now_sl_hms()}] Started {label}'],
         }
         initial_snap = _snapshot_unlocked(job_key) or {}
 
@@ -453,7 +454,7 @@ def start_ops_job(
                     rec['updated_at'] = rec['finished_at']
                     rec['elapsed_sec'] = elapsed
                     logs = rec.setdefault('logs', [])
-                    logs.append(f'[{datetime.now(timezone.utc).strftime("%H:%M:%S")}] Completed ({elapsed:.1f}s): {msg}')
+                    logs.append(f'[{now_sl_hms()}] Completed ({elapsed:.1f}s): {msg}')
                     if len(logs) > MAX_LOG_LINES:
                         del logs[:-MAX_LOG_LINES]
             ctrl.mark_completed()
@@ -476,7 +477,7 @@ def start_ops_job(
                     rec['updated_at'] = rec['finished_at']
                     rec['elapsed_sec'] = elapsed
                     logs = rec.setdefault('logs', [])
-                    logs.append(f'[{datetime.now(timezone.utc).strftime("%H:%M:%S")}] ERROR: {err_msg}')
+                    logs.append(f'[{now_sl_hms()}] ERROR: {err_msg}')
                     if len(logs) > MAX_LOG_LINES:
                         del logs[:-MAX_LOG_LINES]
             ctrl.mark_failed(err_msg)

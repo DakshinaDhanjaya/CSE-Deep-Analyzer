@@ -134,8 +134,10 @@ def _compute_telemetry_locked() -> Dict[str, Any]:
     }
 
 
+from ..utils.time_utils import now_sl_hms, now_sl_iso
+
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+    return now_sl_iso()
 
 
 def _push_event(ev: Dict[str, Any]) -> None:
@@ -1047,7 +1049,7 @@ _unlinked_status: Dict[str, Any] = {
 
 
 def _append_unlinked_log(msg: str) -> None:
-    stamp = datetime.now(timezone.utc).strftime('%H:%M:%S')
+    stamp = now_sl_hms()
     with _unlinked_lock:
         logs: List[str] = _unlinked_status.setdefault('logs', [])
         logs.append(f'[{stamp}] {str(msg)[:240]}')

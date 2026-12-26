@@ -87,10 +87,10 @@ const QUICK_SECTORS = [
   'Real Estate Management & Development',
 ];
 
+import { todaySlIso } from '../lib/timeFormat.js';
+
 function todayIso(offsetDays = 0): string {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() + offsetDays);
-  return d.toISOString().slice(0, 10);
+  return todaySlIso(offsetDays);
 }
 
 export default function MacroControlPanel() {

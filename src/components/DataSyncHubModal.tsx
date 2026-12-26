@@ -70,16 +70,12 @@ const INTERVAL_PRESETS: Record<TaskId, Array<{ label: string; hours: number }>> 
   ],
 };
 
+import { formatSlDateTime } from '../lib/timeFormat.js';
+
 function fmtTime(iso: string | null | undefined): string {
   if (!iso) return 'Never';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const out = formatSlDateTime(iso);
+  return out === '—' ? 'Never' : out;
 }
 
 function statusVariant(st: string): 'emerald' | 'amber' | 'rose' | 'blue' | 'slate' {
