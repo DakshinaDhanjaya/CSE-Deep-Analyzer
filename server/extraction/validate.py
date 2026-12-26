@@ -140,9 +140,18 @@ def run_validation_suite(
 
     rev = primary.get('revenue')
     if rev is not None and rev < 0:
-        issues.append(
-            ValidationIssue(code='sign_and_range_sanity', message='Revenue cannot be negative')
-        )
+        if is_financial:
+            issues.append(
+                ValidationIssue(
+                    code='sign_and_range_sanity',
+                    severity='warning',
+                    message=f'Negative top-line revenue/net trading income ({rev:,.0f}) on financial/primary-dealer statement',
+                )
+            )
+        else:
+            issues.append(
+                ValidationIssue(code='sign_and_range_sanity', message='Revenue cannot be negative')
+            )
 
     gp = primary.get('gross_profit')
     if not is_financial and gp is not None and rev is not None and rev > 0 and gp > rev * 1.01:

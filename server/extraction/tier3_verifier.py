@@ -34,6 +34,55 @@ CORE_GROUNDING_FIELDS = (
 )
 
 PER_SHARE_FIELDS = {'eps_basic', 'eps_diluted', 'dps', 'dividends_per_share', 'nav_per_share'}
+NON_SCALED_FIELDS = PER_SHARE_FIELDS | {
+    'shares_outstanding',
+    'weighted_avg_shares',
+    'npl_ratio',
+    'capital_adequacy_ratio',
+}
+
+
+def resolve_shares_outstanding_scale(
+    raw_shares: float,
+    *,
+    company_quantity_issued: Optional[float] = None,
+    attr_profit_scaled: Optional[float] = None,
+    eps_basic: Optional[float] = None,
+) -> Tuple[float, int]:
+    """Keep extracted ``shares_outstanding`` unscaled by default.
+
+    Only multiplies by 1,000 when the PDF note clearly printed shares in '000:
+    i.e. unscaled value is off by ~1000x while ``raw_shares * 1000`` matches
+    ``company_quantity_issued`` (within 5%) AND/OR ``attr_profit_scaled / eps_basic`` (within 15%).
+    """
+    if raw_shares <= 0:
+        return raw_shares, 1
+
+    def _matches_qty(val: float) -> bool:
+        if company_quantity_issued is None or company_quantity_issued <= 0:
+            return False
+        return abs(val - float(company_quantity_issued)) / float(company_quantity_issued) <= 0.05
+
+    def _matches_eps(val: float) -> bool:
+        if attr_profit_scaled is None or eps_basic is None or abs(float(eps_basic)) <= 1e-9 or val <= 0:
+            return False
+        implied_eps = float(attr_profit_scaled) / val
+        denom = max(abs(float(eps_basic)), 0.05)
+        return abs(implied_eps - float(eps_basic)) / denom <= 0.15
+
+    # If unscaled already matches either company share count or profit/eps, NEVER scale it.
+    if _matches_qty(raw_shares) or _matches_eps(raw_shares):
+        return raw_shares, 1
+
+    cand_k = raw_shares * 1000.0
+    qty_k = _matches_qty(cand_k)
+    eps_k = _matches_eps(cand_k)
+    has_qty = company_quantity_issued is not None and company_quantity_issued > 0
+    has_eps = attr_profit_scaled is not None and eps_basic is not None and abs(float(eps_basic)) > 1e-9
+    if (qty_k and eps_k) or (qty_k and not has_eps) or (eps_k and not has_qty):
+        return cand_k, 1000
+
+    return raw_shares, 1
 
 _INVESTMENT_TRUST_NAME_TOKENS = (
     'investment trust',
@@ -543,7 +592,7 @@ def verify_and_persist_tier3(
         probe_vals = {
             fname: float(fobj.value)
             for fname, fobj in payload.fields.items()
-            if fobj.value is not None and fname not in PER_SHARE_FIELDS
+            if fobj.value is not None and fname not in NON_SCALED_FIELDS
         }
         stored_for_guard = list_reports_by_symbol(company.symbol)
         _, mult, _ = apply_historical_unit_scale_guardrail(probe_vals, stored_for_guard, unit_multiplier=mult)
@@ -552,12 +601,30 @@ def verify_and_persist_tier3(
     provenance: Dict[str, ValueProvenance] = {}
     lvl_prefix = f'{payload.reporting_level.lower()}.current'
 
+    # Pre-compute scaled attributable profit & raw EPS for smart shares_outstanding scale guard
+    _eps_f = payload.fields.get('eps_basic') or payload.fields.get('eps')
+    _eps_raw = float(_eps_f.value) if (_eps_f is not None and _eps_f.value is not None) else None
+    _prof_f = payload.fields.get('profit_attributable_to_parent') or payload.fields.get('net_profit') or payload.fields.get('profit_for_period')
+    _prof_scaled = float(_prof_f.value) * mult if (_prof_f is not None and _prof_f.value is not None) else None
+
     for fname, fobj in payload.fields.items():
         if fobj.value is None:
             continue
         raw_v = float(fobj.value)
         raw_vals[fname] = raw_v
-        scaled_v = raw_v if fname in PER_SHARE_FIELDS else raw_v * mult
+        if fname in ('shares_outstanding', 'weighted_avg_shares'):
+            scaled_v, field_mult = resolve_shares_outstanding_scale(
+                raw_v,
+                company_quantity_issued=company.quantity_issued,
+                attr_profit_scaled=_prof_scaled,
+                eps_basic=_eps_raw,
+            )
+        elif fname in NON_SCALED_FIELDS:
+            scaled_v = raw_v
+            field_mult = 1
+        else:
+            scaled_v = raw_v * mult
+            field_mult = mult
         scaled_vals[fname] = scaled_v
         provenance[f'{lvl_prefix}.{fname}'] = ValueProvenance(
             field_name=fname,
@@ -568,7 +635,7 @@ def verify_and_persist_tier3(
             bbox=[],
             raw_text=fobj.raw_verbatim or str(raw_v),
             value=scaled_v,
-            unit_multiplier=1 if fname in PER_SHARE_FIELDS else mult,
+            unit_multiplier=field_mult,
             entity_level=payload.reporting_level,
             statement_type='comprehensive_income',
             period_role=f'{payload.reporting_level.lower()}_current',
@@ -903,6 +970,7 @@ def verify_and_persist_tier3(
         provenance=provenance,
         stored_reports=stored_reports,
         fye_month=fiscal_year_end_month,
+        is_financial=(profile_name in ('bank', 'finance', 'insurance') or is_investment_trust_or_holding(company)),
     )
     blocking = [i for i in issues if i.severity == 'error']
     if blocking:
