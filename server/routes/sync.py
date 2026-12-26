@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..services.cloud_sync import get_sync_logs, get_sync_status, preview_sync, push_sync
+from ..services.ops_jobs import start_ops_job
 
 router = APIRouter(prefix='/api/sync', tags=['sync'])
 
@@ -41,7 +42,24 @@ def api_sync_preview(body: SyncRequestBody):
 
 
 @router.post('/push')
-def api_sync_push(body: SyncRequestBody):
+def api_sync_push(body: SyncRequestBody, background: bool = False):
+    if background:
+        job_key = 'cloud_full_sync' if body.scope == 'full' else 'cloud_quick_sync'
+        lbl = 'Full Cloud Sync' if body.scope == 'full' else 'Quick Sync (Verified Only)'
+        started, job = start_ops_job(
+            job_key,
+            lbl,
+            lambda: push_sync(
+                scope=body.scope,
+                tickers=body.tickers,
+                tables=body.tables,
+                verified_only=body.verified_only,
+                conflict_mode=body.conflict_mode,
+            ),
+            stage='Pushing rows to Supabase',
+        )
+        return JSONResponse(status_code=202, content={'started': started, 'already_running': not started, 'job_key': job_key, 'job': job})
+
     try:
         return push_sync(
             scope=body.scope,

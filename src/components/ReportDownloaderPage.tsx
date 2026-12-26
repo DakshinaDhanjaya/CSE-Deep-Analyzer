@@ -35,6 +35,9 @@ import type {
 import { getBadgeClass, useThemeTokens } from '../theme.js';
 import CompanySearchInput from './CompanySearchInput.js';
 import { KpiCard, PageHeader, PageShell, StatusBadge } from './ui/PagePrimitives.js';
+import { AuditDrawer, SectionCard } from './ui/MetricHelp.js';
+import { useOpsJobs } from '../lib/useOpsJobs.js';
+import { ActiveJobsBar, JobStatusPill } from './ActiveJobsBar.js';
 
 const DEFAULT_CONFIG: DownloadScopeConfig = {
   who_mode: 'spsl20',
@@ -97,6 +100,30 @@ export default function ReportDownloaderPage() {
   const [localExtAutoRecompute, setLocalExtAutoRecompute] = useState(true);
   const [localExtStatus, setLocalExtStatus] = useState<any>(null);
   const [localExtPending, setLocalExtPending] = useState<'start' | 'pause' | 'resume' | 'stop' | null>(null);
+
+  const ops = useOpsJobs({
+    onJobCompleted: (j) => {
+      setNotice(j.message || `${j.label} completed.`);
+    },
+    onJobFailed: (j) => {
+      setError(j.error || j.message || `${j.label} failed.`);
+    },
+  });
+
+  const handleBgFeed = async (jobKey: string, url: string, label: string, body?: Record<string, unknown>) => {
+    setError(null);
+    setNotice(null);
+    const res = await ops.triggerJob(
+      jobKey,
+      url,
+      body
+        ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+        : undefined,
+    );
+    if (!res.ok) setError(res.error || `${label} failed to start`);
+    else if (res.alreadyRunning) setNotice(`${label} is already running in the background.`);
+    else setNotice(`Started ${label} in background — other tabs remain responsive.`);
+  };
 
   const fetchLocalExtStatus = async () => {
     try {
@@ -653,128 +680,74 @@ export default function ReportDownloaderPage() {
         </div>
       )}
 
-      {/* Standalone 0-API Local Python Re-Extraction Card */}
-      <div className={`${t.card} p-4 space-y-3`}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className={`text-[11px] font-bold uppercase tracking-wider ${t.textHeading} flex items-center gap-1.5`}>
-              <HardDrive size={14} className={t.isDark ? 'text-emerald-400' : 'text-emerald-600'} />
-              Local Python Extract (0 API)
-            </div>
-            <div className={`text-[10px] font-mono ${t.textMuted}`}>
-              Re-run Tier 1 PyMuPDF + Tier 2 pdfplumber + Secondary SOCE/Notes/Shares/Dividends extractor on local PDFs — zero downloads, zero AI quota.
-            </div>
-          </div>
-          {localExtStatus?.state && localExtStatus.state !== 'idle' && (
-            <StatusBadge
-              variant={
-                localExtStatus.state === 'running'
-                  ? 'blue'
-                  : localExtStatus.state === 'completed'
-                  ? 'emerald'
-                  : localExtStatus.state === 'paused' || localExtStatus.state === 'pausing'
-                  ? 'amber'
-                  : localExtStatus.state === 'failed'
-                  ? 'red'
-                  : 'slate'
-              }
-            >
-              {String(localExtStatus.state).toUpperCase()}
-            </StatusBadge>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <select
-            value={localExtMode}
-            onChange={(e) => setLocalExtMode(e.target.value as any)}
-            disabled={!!localExtStatus?.running}
-            className={`${t.input} px-2.5 py-1.5 text-[11px] font-mono`}
-          >
-            <option value="pending_and_review">Pending / Needs Review</option>
-            <option value="backfill_missing_fields">Backfill Missing Fields (Shares/Dividends)</option>
-            <option value="force_all">Force Re-Extract All Local PDFs</option>
-          </select>
-          <input
-            type="text"
-            value={localExtSymbols}
-            onChange={(e) => setLocalExtSymbols(e.target.value)}
-            disabled={!!localExtStatus?.running}
-            placeholder="Symbols (blank = all, e.g. HNB.N0000,DIPD.N0000)"
-            className={`${t.input} px-2.5 py-1.5 text-[11px] font-mono w-72`}
-          />
-          <label className={`flex items-center gap-1.5 text-[11px] font-mono ${t.textSecondary} cursor-pointer`}>
-            <input
-              type="checkbox"
-              checked={localExtAutoRecompute}
-              onChange={(e) => setLocalExtAutoRecompute(e.target.checked)}
-              disabled={!!localExtStatus?.running}
-            />
-            Auto-recompute scores after extraction
-          </label>
-          <div className="flex items-center gap-1.5 ml-auto">
-            {!localExtStatus?.running ? (
+      {/* Top Live Active Processes Bar */}
+      <ActiveJobsBar jobsByKey={ops.jobsByKey} runtimeCount={Object.keys(ops.runtimeJobs).length} />
+
+      {/* SECTION 1 — Market Prices & Corporate Feeds (Non-Blocking) */}
+      <SectionCard
+        icon={<HardDrive size={14} className="text-blue-500" />}
+        title="1. Market Prices & Corporate Feeds"
+        subtitle="Update CSE daily prices, TradingView ratios, technical indicators, and corporate announcements independently in background threads"
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {[
+            {
+              key: 'sync_prices',
+              url: '/api/screener/sync?background=true',
+              label: 'Sync CSE Prices',
+              desc: 'Pulls daily OHLCV bars for all stocks & updates stale technical signals.',
+              primary: true,
+            },
+            {
+              key: 'sync_tv',
+              url: '/api/pipelines/sync-tradingview?background=true',
+              label: 'Sync TV Ratios',
+              desc: 'Refreshes TradingView Sri Lanka P/E, P/B, ROE & dividend estimates.',
+              primary: false,
+            },
+            {
+              key: 'compute_technical',
+              url: '/api/pipelines/compute-technical?background=true',
+              label: 'Compute Technicals',
+              desc: 'Recalculates EMA, RSI, MACD, Bollinger & RS from local prices.',
+              primary: false,
+            },
+            {
+              key: 'sync_announcements',
+              url: '/api/announcements/sync-all?background=true',
+              label: 'Sync Announcements',
+              desc: 'Fetches latest CSE dividends, rights issues & corporate alerts.',
+              primary: false,
+            },
+          ].map((feed) => (
+            <div key={feed.key} className={`${t.subCard} p-3 flex flex-col justify-between gap-2.5`}>
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`text-xs font-bold ${t.textHeading}`}>{feed.label}</span>
+                  <JobStatusPill job={ops.jobsByKey[feed.key]} />
+                </div>
+                <p className={`text-[10px] font-mono mt-1 leading-relaxed ${t.textMuted}`}>{feed.desc}</p>
+              </div>
               <button
                 type="button"
-                onClick={handleStartLocalExtract}
-                disabled={localExtPending !== null}
-                className="px-3 py-1.5 btn-primary text-[10px] font-bold uppercase tracking-wider disabled:opacity-50 flex items-center gap-1"
+                disabled={ops.isJobBusy(feed.key)}
+                onClick={() => void handleBgFeed(feed.key, feed.url, feed.label)}
+                className={`w-full px-3 py-1.5 text-[10px] uppercase font-bold disabled:opacity-50 ${feed.primary ? t.primaryBtn : t.secondaryBtn}`}
               >
-                <Play size={12} /> Run Local Extraction (0 API)
+                {ops.isJobBusy(feed.key) ? 'Running…' : feed.label}
               </button>
-            ) : (
-              <>
-                {localExtStatus.state === 'paused' ? (
-                  <button
-                    type="button"
-                    onClick={() => handleLocalExtControl('resume')}
-                    disabled={localExtPending !== null}
-                    className={`px-2.5 py-1.5 ${t.primaryBtn} text-[10px] font-bold uppercase flex items-center gap-1`}
-                  >
-                    <Play size={12} /> Resume
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => handleLocalExtControl('pause')}
-                    disabled={localExtPending !== null || localExtStatus.state === 'pausing'}
-                    className={`px-2.5 py-1.5 ${t.secondaryBtn} text-[10px] font-bold uppercase flex items-center gap-1`}
-                  >
-                    <Pause size={12} /> {localExtStatus.state === 'pausing' ? 'Pausing...' : 'Pause'}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleLocalExtControl('stop')}
-                  disabled={localExtPending !== null || localExtStatus.state === 'stopping'}
-                  className="px-2.5 py-1.5 bg-rose-600 text-white rounded-lg text-[10px] font-bold uppercase hover:bg-rose-700 disabled:opacity-50 flex items-center gap-1"
-                >
-                  <Square size={12} /> {localExtStatus.state === 'stopping' ? 'Stopping...' : 'Stop'}
-                </button>
-              </>
-            )}
-          </div>
+            </div>
+          ))}
         </div>
-        {localExtStatus && (localExtStatus.total > 0 || localExtStatus.running || localExtStatus.state === 'completed' || localExtStatus.state === 'stopped') && (
-          <div className="space-y-1.5">
-            <div className="w-full h-1.5 rounded-full overflow-hidden bg-slate-500/20">
-              <div
-                className="h-full bg-emerald-500 transition-all duration-300"
-                style={{
-                  width: `${localExtStatus.total > 0 ? Math.min(100, Math.round((localExtStatus.processed / localExtStatus.total) * 100)) : 0}%`,
-                }}
-              />
-            </div>
-            <div className={`flex flex-wrap items-center gap-3 text-[10px] font-mono ${t.textMuted}`}>
-              <span>{localExtStatus.processed} / {localExtStatus.total} processed</span>
-              <span className="text-emerald-500">valid: {localExtStatus.valid_count}</span>
-              <span className="text-blue-500">fields recovered: {localExtStatus.fields_filled}</span>
-              <span className="text-amber-500">needs_review: {localExtStatus.needs_review_count}</span>
-              <span>skipped: {localExtStatus.skipped}</span>
-              {localExtStatus.errors > 0 && <span className="text-rose-500">errors: {localExtStatus.errors}</span>}
-              {localExtStatus.current_symbol && <span>current: {localExtStatus.current_symbol}</span>}
-            </div>
-          </div>
-        )}
+      </SectionCard>
+
+      <div className="px-1 pt-1">
+        <div className={`text-xs font-bold uppercase tracking-wider ${t.textHeading}`}>
+          2. CSE Financial Reports &amp; Extraction Pipeline
+        </div>
+        <div className={`text-[10px] font-mono ${t.textMuted}`}>
+          Load saved presets or walk through Who → What → Range → Preview to download &amp; extract filings with SHA-256 dedupe.
+        </div>
       </div>
 
       <div className={`${t.card} p-4 space-y-3`}>
@@ -1777,13 +1750,195 @@ export default function ReportDownloaderPage() {
             </table>
           </div>
 
-          <div id="dl-section-logs" className="bg-slate-950 text-slate-100 border border-slate-800 rounded-lg p-2.5 text-[10px] font-mono max-h-36 overflow-y-auto space-y-0.5 scroll-mt-4">
-            {job.logs.slice(-250).map((line, i) => (
-              <div key={i}>{line}</div>
-            ))}
-          </div>
+          <AuditDrawer
+            id="dl-section-logs"
+            title="Live Activity & Job Log"
+            countLabel={`${job.logs.length} lines`}
+            defaultOpen={false}
+            rightMeta="Toggle to inspect raw downloader & extractor output"
+          >
+            <div className="bg-slate-950 text-slate-100 border border-slate-800 rounded-lg p-2.5 text-[10px] font-mono max-h-48 overflow-y-auto space-y-0.5 scroll-mt-4">
+              {job.logs.slice(-250).map((line, i) => (
+                <div key={i}>{line}</div>
+              ))}
+            </div>
+          </AuditDrawer>
         </div>
       )}
+
+      {/* SECTION 3 — Extra Handling, Re-Extraction & Recovery Tools */}
+      <div className={`${t.card} p-4 space-y-3`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5 border-[var(--border-subtle)]">
+          <div>
+            <div className={`text-xs font-bold uppercase tracking-wider ${t.textHeading} flex items-center gap-1.5`}>
+              <HardDrive size={14} className={t.isDark ? 'text-emerald-400' : 'text-emerald-600'} />
+              3. Extra Handling &amp; Recovery — Local Python Extract (0 API)
+            </div>
+            <div className={`text-[10px] font-mono ${t.textMuted}`}>
+              Re-run Tier 1 PyMuPDF + Tier 2 pdfplumber + Secondary SOCE/Notes/Shares/Dividends extractor on local PDFs — zero downloads, zero AI quota.
+            </div>
+          </div>
+          {localExtStatus?.state && localExtStatus.state !== 'idle' && (
+            <StatusBadge
+              variant={
+                localExtStatus.state === 'running'
+                  ? 'blue'
+                  : localExtStatus.state === 'completed'
+                  ? 'emerald'
+                  : localExtStatus.state === 'paused' || localExtStatus.state === 'pausing'
+                  ? 'amber'
+                  : localExtStatus.state === 'failed'
+                  ? 'red'
+                  : 'slate'
+              }
+            >
+              {String(localExtStatus.state).toUpperCase()}
+            </StatusBadge>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <select
+            value={localExtMode}
+            onChange={(e) => setLocalExtMode(e.target.value as any)}
+            disabled={!!localExtStatus?.running}
+            className={`${t.input} px-2.5 py-1.5 text-[11px] font-mono`}
+          >
+            <option value="pending_and_review">Pending / Needs Review</option>
+            <option value="backfill_missing_fields">Backfill Missing Fields (Shares/Dividends)</option>
+            <option value="force_all">Force Re-Extract All Local PDFs</option>
+          </select>
+          <input
+            type="text"
+            value={localExtSymbols}
+            onChange={(e) => setLocalExtSymbols(e.target.value)}
+            disabled={!!localExtStatus?.running}
+            placeholder="Symbols (blank = all, e.g. HNB.N0000,DIPD.N0000)"
+            className={`${t.input} px-2.5 py-1.5 text-[11px] font-mono w-72`}
+          />
+          <label className={`flex items-center gap-1.5 text-[11px] font-mono ${t.textSecondary} cursor-pointer`}>
+            <input
+              type="checkbox"
+              checked={localExtAutoRecompute}
+              onChange={(e) => setLocalExtAutoRecompute(e.target.checked)}
+              disabled={!!localExtStatus?.running}
+            />
+            Auto-recompute scores after extraction
+          </label>
+          <div className="flex items-center gap-1.5 ml-auto">
+            {!localExtStatus?.running ? (
+              <button
+                type="button"
+                onClick={handleStartLocalExtract}
+                disabled={localExtPending !== null}
+                className="px-3 py-1.5 btn-primary text-[10px] font-bold uppercase tracking-wider disabled:opacity-50 flex items-center gap-1"
+              >
+                <Play size={12} /> Run Local Extraction (0 API)
+              </button>
+            ) : (
+              <>
+                {localExtStatus.state === 'paused' ? (
+                  <button
+                    type="button"
+                    onClick={() => handleLocalExtControl('resume')}
+                    disabled={localExtPending !== null}
+                    className={`px-2.5 py-1.5 ${t.primaryBtn} text-[10px] font-bold uppercase flex items-center gap-1`}
+                  >
+                    <Play size={12} /> Resume
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleLocalExtControl('pause')}
+                    disabled={localExtPending !== null || localExtStatus.state === 'pausing'}
+                    className={`px-2.5 py-1.5 ${t.secondaryBtn} text-[10px] font-bold uppercase flex items-center gap-1`}
+                  >
+                    <Pause size={12} /> {localExtStatus.state === 'pausing' ? 'Pausing...' : 'Pause'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleLocalExtControl('stop')}
+                  disabled={localExtPending !== null || localExtStatus.state === 'stopping'}
+                  className="px-2.5 py-1.5 bg-rose-600 text-white rounded-lg text-[10px] font-bold uppercase hover:bg-rose-700 disabled:opacity-50 flex items-center gap-1"
+                >
+                  <Square size={12} /> {localExtStatus.state === 'stopping' ? 'Stopping...' : 'Stop'}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+        {localExtStatus && (localExtStatus.total > 0 || localExtStatus.running || localExtStatus.state === 'completed' || localExtStatus.state === 'stopped') && (
+          <div className="space-y-1.5">
+            <div className="w-full h-1.5 rounded-full overflow-hidden bg-slate-500/20">
+              <div
+                className="h-full bg-emerald-500 transition-all duration-300"
+                style={{
+                  width: `${localExtStatus.total > 0 ? Math.min(100, Math.round((localExtStatus.processed / localExtStatus.total) * 100)) : 0}%`,
+                }}
+              />
+            </div>
+            <div className={`flex flex-wrap items-center gap-3 text-[10px] font-mono ${t.textMuted}`}>
+              <span>{localExtStatus.processed} / {localExtStatus.total} processed</span>
+              <span className="text-emerald-500">valid: {localExtStatus.valid_count}</span>
+              <span className="text-blue-500">fields recovered: {localExtStatus.fields_filled}</span>
+              <span className="text-amber-500">needs_review: {localExtStatus.needs_review_count}</span>
+              <span>skipped: {localExtStatus.skipped}</span>
+              {localExtStatus.errors > 0 && <span className="text-rose-500">errors: {localExtStatus.errors}</span>}
+              {localExtStatus.current_symbol && <span>current: {localExtStatus.current_symbol}</span>}
+            </div>
+          </div>
+        )}
+        <div className={`grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-2 border-t ${t.divider}`}>
+          <div className={`${t.subCard} p-2.5 flex items-center justify-between gap-2`}>
+            <div className="min-w-0">
+              <div className={`text-[11px] font-bold ${t.textHeading}`}>Extract All Unlinked PDFs</div>
+              <div className={`text-[10px] font-mono ${t.textMuted}`}>
+                Runs deterministic rule-only extraction on downloaded PDFs missing a linked report row.
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={busy === 'extract-all-unlinked'}
+              onClick={async () => {
+                setBusy('extract-all-unlinked');
+                setError(null);
+                try {
+                  const res = await fetch('/api/extraction/extract-unlinked', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ limit: 1000 }),
+                  });
+                  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                  setNotice('Started background extraction for all unlinked local PDFs.');
+                } catch (err: any) {
+                  setError(`Failed to start unlinked extraction: ${err?.message || 'error'}`);
+                } finally {
+                  setBusy(null);
+                }
+              }}
+              className={`px-2.5 py-1.5 text-[10px] uppercase font-bold shrink-0 disabled:opacity-50 ${t.secondaryBtn}`}
+            >
+              Extract Unlinked
+            </button>
+          </div>
+          <div className={`${t.subCard} p-2.5 flex items-center justify-between gap-2`}>
+            <div className="min-w-0">
+              <div className={`text-[11px] font-bold ${t.textHeading}`}>Re-evaluate Review Queue</div>
+              <div className={`text-[10px] font-mono ${t.textMuted}`}>
+                Re-runs updated SLFRS validation guards across needs_review rows in background.
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={ops.isJobBusy('reevaluate_queue')}
+              onClick={() => void handleBgFeed('reevaluate_queue', '/api/label-review/reevaluate?background=true', 'Re-evaluate Review Queue')}
+              className={`px-2.5 py-1.5 text-[10px] uppercase font-bold shrink-0 disabled:opacity-50 ${t.secondaryBtn}`}
+            >
+              {ops.isJobBusy('reevaluate_queue') ? 'Running…' : 'Re-evaluate'}
+            </button>
+          </div>
+        </div>
+      </div>
 
       <div id="dl-section-library" className={`${t.card} overflow-hidden scroll-mt-4`}>
         <button
@@ -1793,7 +1948,7 @@ export default function ReportDownloaderPage() {
         >
           <div className={`flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider ${t.textHeading}`}>
             {libraryExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            <span>PDF Library</span>
+            <span>4. PDF Library</span>
             <StatusBadge variant="blue">{libraryTree?.total_files ?? 0} file(s)</StatusBadge>
           </div>
           <span className={`text-[10px] font-mono ${t.textMuted}`}>data/pdfs/&lt;SYMBOL&gt;/FY&lt;YEAR&gt;/</span>

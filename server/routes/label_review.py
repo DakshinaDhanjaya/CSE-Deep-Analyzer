@@ -3,6 +3,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from ..db.label_review import get_learning_card_stats, list_layout_memories, list_learned_aliases
 from ..db.unmapped_labels import update_unmapped_label_status
+from ..services.ops_jobs import start_ops_job
 from ..services.label_review import (
     ApprovalRollbackError,
     ApproveLabelsRequest,
@@ -153,9 +154,19 @@ def api_get_blocker_summary() -> Dict[str, Any]:
 
 
 @router.post('/reevaluate')
-def api_reevaluate_needs_review(payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def api_reevaluate_needs_review(payload: Optional[Dict[str, Any]] = None, background: bool = False):
     body = payload or {}
     reextract = bool(body.get('reextract_pdfs', False))
     limit_val = body.get('limit')
     limit = int(limit_val) if limit_val is not None else None
+
+    if background:
+        started, job = start_ops_job(
+            'reevaluate_queue',
+            'Re-evaluate Review Queue',
+            lambda: reevaluate_needs_review_reports(reextract_pdfs=reextract, limit=limit),
+            stage='Re-evaluating needs_review reports',
+        )
+        return JSONResponse(status_code=202, content={'started': started, 'already_running': not started, 'job_key': 'reevaluate_queue', 'job': job})
+
     return reevaluate_needs_review_reports(reextract_pdfs=reextract, limit=limit)

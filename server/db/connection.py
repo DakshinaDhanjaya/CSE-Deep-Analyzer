@@ -31,7 +31,7 @@ _migrated_paths: Set[str] = set()
 
 def _configure_connection(conn: sqlite3.Connection, init_wal: bool = False) -> None:
     conn.row_factory = sqlite3.Row
-    conn.execute('PRAGMA busy_timeout = 15000;')
+    conn.execute('PRAGMA busy_timeout = 30000;')
     if init_wal:
         conn.execute('PRAGMA journal_mode = WAL;')
     conn.execute('PRAGMA foreign_keys = ON;')
@@ -59,9 +59,9 @@ def get_read_db() -> sqlite3.Connection:
     # Ensure database exists & WAL initialized on primary path before opening read-only URI
     get_db()
     uri = f'file:{Path(target).resolve().as_posix()}?mode=ro'
-    new_conn = sqlite3.connect(uri, uri=True, check_same_thread=False, isolation_level=None, timeout=15.0)
+    new_conn = sqlite3.connect(uri, uri=True, check_same_thread=False, isolation_level=None, timeout=30.0)
     new_conn.row_factory = sqlite3.Row
-    new_conn.execute('PRAGMA busy_timeout = 15000;')
+    new_conn.execute('PRAGMA busy_timeout = 30000;')
     new_conn.execute('PRAGMA temp_store = MEMORY;')
     new_conn.execute('PRAGMA cache_size = -32000;')
     _thread_local.read_conn = new_conn

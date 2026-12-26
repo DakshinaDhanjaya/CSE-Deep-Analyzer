@@ -1,7 +1,9 @@
+import asyncio
 import math
 from typing import Any, Dict, List, Optional, Union
 from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
+from ..services.ops_jobs import start_ops_job
 from ..db.calibration import get_calibration
 from ..db.companies import list_companies
 from ..db.pipelines import (
@@ -474,12 +476,18 @@ async def get_screener(
 
 
 @router.post('/sync')
-async def screener_sync():
+async def screener_sync(background: bool = False):
     try:
+        from ..services.cse_client import ensure_online_mode
+        ensure_online_mode()
+    except OfflineModeError as err:
+        return JSONResponse(status_code=400, content={'error': str(err)})
+
+    async def _do_sync():
         result = await sync_daily_prices_for_all_companies()
         try:
             from scripts.technical_analysis import refresh_stale_technical_signals
-            refresh_stale_technical_signals()
+            await asyncio.to_thread(refresh_stale_technical_signals)
         except Exception:
             pass
         try:
@@ -488,26 +496,41 @@ async def screener_sync():
         except Exception:
             pass
         return {'success': True, **result}
+
+    if background:
+        started, job = start_ops_job('sync_prices', 'Sync CSE Prices', _do_sync, is_async_fn=True, stage='Fetching CSE prices')
+        return JSONResponse(status_code=202, content={'started': started, 'already_running': not started, 'job_key': 'sync_prices', 'job': job})
+
+    try:
+        return await _do_sync()
     except OfflineModeError as err:
         return JSONResponse(status_code=400, content={'error': str(err)})
 
 
 @router.post('/recompute-all')
-async def screener_recompute_all():
-    recompute_sector_benchmarks()
-    result = recompute_all_scores()
-    try:
-        from ..services.sync_scheduler import notify_data_updated
-        notify_data_updated('recompute')
-    except Exception:
-        pass
-    return {
-        'success': True,
-        'count': result['count'],
-        'failed': result['failed'],
-        'calibration': result['calibration'].model_dump(),
-        'status': get_recompute_status(),
-    }
+async def screener_recompute_all(background: bool = False):
+    def _do_recompute():
+        recompute_sector_benchmarks()
+        result = recompute_all_scores()
+        try:
+            from ..services.sync_scheduler import notify_data_updated
+            notify_data_updated('recompute')
+        except Exception:
+            pass
+        return {
+            'success': True,
+            'count': result['count'],
+            'failed': result['failed'],
+            'calibration': result['calibration'].model_dump(),
+            'status': get_recompute_status(),
+            'message': f"Recomputed {result['count']} scores ({result['failed']} failed).",
+        }
+
+    if background:
+        started, job = start_ops_job('recompute_all', 'Recompute All Scores', _do_recompute, stage='Recomputing benchmarks & scores')
+        return JSONResponse(status_code=202, content={'started': started, 'already_running': not started, 'job_key': 'recompute_all', 'job': job})
+
+    return await asyncio.to_thread(_do_recompute)
 
 
 @router.get('/recompute-status')

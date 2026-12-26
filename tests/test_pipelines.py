@@ -913,7 +913,7 @@ def test_phase1_audit_synonyms_wanos_and_thread_local_db(tmp_path, monkeypatch: 
     t2.join()
     assert len(conns) == 2
     assert conns[0][0] is not conns[1][0]
-    assert conns[0][1] == 15000 and conns[1][1] == 15000
+    assert conns[0][1] == 30000 and conns[1][1] == 30000
 
 
 def test_phase2_unit_consensus_and_lkas34_columns(tmp_path) -> None:

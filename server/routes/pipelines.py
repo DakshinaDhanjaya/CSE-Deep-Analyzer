@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 import pandas as pd
@@ -15,6 +16,7 @@ from ..db.pipelines import (
     upsert_merged_fundamentals,
 )
 from ..services.cse_client import OfflineModeError, ensure_online_mode
+from ..services.ops_jobs import start_ops_job
 from ..services.symbols import canonicalize_symbol
 
 router = APIRouter(prefix='/api/pipelines')
@@ -54,9 +56,17 @@ async def get_pipeline_gemini_extractions(
 
 
 @router.post('/compute-technical')
-async def post_compute_technical():
-    saved = compute_signals_from_db()
-    return {'saved': saved}
+async def post_compute_technical(background: bool = False):
+    def _do_compute():
+        saved = compute_signals_from_db()
+        return {'saved': saved, 'message': f'Computed technical indicators for {saved} series.'}
+
+    if background:
+        started, job = start_ops_job('compute_technical', 'Compute Technical Signals', _do_compute, stage='Calculating EMA/RSI/MACD/BB')
+        return JSONResponse(status_code=202, content={'started': started, 'already_running': not started, 'job_key': 'compute_technical', 'job': job})
+
+    res = await asyncio.to_thread(_do_compute)
+    return {'saved': res['saved']}
 
 
 @router.get('/reconciliation')
@@ -64,20 +74,10 @@ async def get_pipelines_reconciliation():
     return get_pipeline_reconciliation()
 
 
-@router.post('/sync-tradingview')
-async def post_sync_tradingview():
-    try:
-        ensure_online_mode()
-    except OfflineModeError as err:
-        return JSONResponse(status_code=400, content={'error': str(err)})
-
-    try:
-        tv_df = fetch_tradingview_srilanka()
-    except Exception as err:
-        return JSONResponse(status_code=502, content={'error': f'TradingView sync failed: {err}'})
-
+def _sync_tradingview_worker() -> Dict[str, Any]:
+    tv_df = fetch_tradingview_srilanka()
     if tv_df is None or tv_df.empty:
-        return {'success': True, 'count': 0, 'fetched_at': None}
+        return {'success': True, 'count': 0, 'fetched_at': None, 'message': 'No TradingView rows returned.'}
 
     sl_tz = timezone(timedelta(hours=5, minutes=30))
     fetched_at = datetime.now(sl_tz).isoformat()
@@ -122,6 +122,22 @@ async def post_sync_tradingview():
                 'fetched_at': fetched_at,
             }
         )
-
     saved = upsert_merged_fundamentals(rows)
-    return {'success': True, 'count': saved, 'fetched_at': fetched_at}
+    return {'success': True, 'count': saved, 'fetched_at': fetched_at, 'message': f'Updated {saved} TradingView fundamentals.'}
+
+
+@router.post('/sync-tradingview')
+async def post_sync_tradingview(background: bool = False):
+    try:
+        ensure_online_mode()
+    except OfflineModeError as err:
+        return JSONResponse(status_code=400, content={'error': str(err)})
+
+    if background:
+        started, job = start_ops_job('sync_tv', 'Sync TradingView Ratios', _sync_tradingview_worker, stage='Fetching TradingView Sri Lanka')
+        return JSONResponse(status_code=202, content={'started': started, 'already_running': not started, 'job_key': 'sync_tv', 'job': job})
+
+    try:
+        return await asyncio.to_thread(_sync_tradingview_worker)
+    except Exception as err:
+        return JSONResponse(status_code=502, content={'error': f'TradingView sync failed: {err}'})

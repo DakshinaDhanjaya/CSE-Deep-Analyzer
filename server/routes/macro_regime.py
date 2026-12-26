@@ -1,7 +1,9 @@
+import asyncio
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from ..services.ops_jobs import start_ops_job
 from ..db.connection import get_db
 from ..services.macro_regime import (
     delete_event_overlay,
@@ -67,27 +69,36 @@ async def get_macro_regime_endpoint():
 
 
 @router.post('/refresh')
-async def refresh_macro_regime_endpoint(force: bool = False):
-    try:
-        return refresh_macro_regime_with_ai(force=force)
-    except Exception as exc:
-        snap = get_current_macro_regime()
-        return {
-            'ai_available': False,
-            'refreshed': False,
-            'cached_today': False,
-            'diagnostics': {
-                'gemini_keys_active': 0,
-                'provider_used': None,
-                'calls_succeeded': 0,
-                'calls_total': 4,
-                'model_used': None,
-                'evidence_items_fetched': 0,
-                'call_statuses': [],
-            },
-            'message': f'Macro refresh encountered an error ({str(exc)[:180]}); kept existing snapshot.',
-            'snapshot': snap,
-        }
+async def refresh_macro_regime_endpoint(force: bool = False, background: bool = False):
+    def _do_refresh():
+        try:
+            return refresh_macro_regime_with_ai(force=force)
+        except Exception as exc:
+            snap = get_current_macro_regime()
+            return {
+                'ai_available': False,
+                'refreshed': False,
+                'cached_today': False,
+                'diagnostics': {
+                    'gemini_keys_active': 0,
+                    'provider_used': None,
+                    'calls_succeeded': 0,
+                    'calls_total': 4,
+                    'model_used': None,
+                    'evidence_items_fetched': 0,
+                    'call_statuses': [],
+                },
+                'message': f'Macro refresh encountered an error ({str(exc)[:180]}); kept existing snapshot.',
+                'snapshot': snap,
+            }
+
+    if background:
+        key = 'macro_refresh_force' if force else 'macro_refresh'
+        lbl = 'Safe Force Re-Fetch Macro' if force else 'Check Official Macro'
+        started, job = start_ops_job(key, lbl, _do_refresh, stage='Fetching CBSL / IMF / Brent / SLTDA')
+        return JSONResponse(status_code=202, content={'started': started, 'already_running': not started, 'job_key': key, 'job': job})
+
+    return await asyncio.to_thread(_do_refresh)
 
 
 @router.post('/override')

@@ -33,6 +33,7 @@ from ..services.macro_regime import (
     get_current_macro_regime,
     normalize_sector,
 )
+from ..services.ops_jobs import start_ops_job
 from ..services.recompute import get_recompute_status, recompute_score_for_symbol
 from ..services.portfolio_optimizer import evaluate_optimizer_eligibility
 from ..services.symbols import canonicalize_symbol
@@ -49,11 +50,22 @@ class SyncAnnouncementsPayload(BaseModel):
 
 
 @announcements_router.post('/sync-all')
-async def announcements_sync_all(payload: Optional[SyncAnnouncementsPayload] = Body(default=None)):
+async def announcements_sync_all(
+    payload: Optional[SyncAnnouncementsPayload] = Body(default=None),
+    background: bool = False,
+):
     limit = max(1, min(50, int((payload.limit_per_symbol if payload else 15) or 15)))
     symbols = payload.symbols if payload else None
-    result = await sync_all_announcements(limit_per_symbol=limit, symbols=symbols)
-    return {'success': True, **result}
+
+    async def _do_ann_sync():
+        result = await sync_all_announcements(limit_per_symbol=limit, symbols=symbols)
+        return {'success': True, **result}
+
+    if background:
+        started, job = start_ops_job('sync_announcements', 'Sync Announcements', _do_ann_sync, is_async_fn=True, stage='Fetching CSE announcements')
+        return JSONResponse(status_code=202, content={'started': started, 'already_running': not started, 'job_key': 'sync_announcements', 'job': job})
+
+    return await _do_ann_sync()
 
 
 @router.get('/debug')

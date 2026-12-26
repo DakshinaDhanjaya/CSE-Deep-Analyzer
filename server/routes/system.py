@@ -1,6 +1,8 @@
+import asyncio
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
+from ..services.ops_jobs import start_ops_job
 from ..db.settings import get_settings, save_settings
 from ..models import StrictBase
 from ..services.db_ops import backup_database
@@ -42,8 +44,24 @@ async def update_offline_mode(body: OfflineModeUpdateRequest):
 
 
 @router.post('/backup')
-async def system_backup():
-    dest = backup_database()
+async def system_backup(background: bool = False):
+    def _do_backup():
+        dest = backup_database()
+        if dest is None:
+            raise RuntimeError('Database file not found for backup')
+        settings = get_settings()
+        return {
+            'success': True,
+            'backup_path': dest,
+            'message': f'Database backup created: {dest}',
+            'status': build_system_status(settings.performance_profile, offline_mode=settings.offline_mode).model_dump(),
+        }
+
+    if background:
+        started, job = start_ops_job('backup_db', 'Backup Database', _do_backup, stage='Copying SQLite WAL snapshot')
+        return JSONResponse(status_code=202, content={'started': started, 'already_running': not started, 'job_key': 'backup_db', 'job': job})
+
+    dest = await asyncio.to_thread(backup_database)
     if dest is None:
         raise HTTPException(status_code=404, detail='Database file not found for backup')
     settings = get_settings()
