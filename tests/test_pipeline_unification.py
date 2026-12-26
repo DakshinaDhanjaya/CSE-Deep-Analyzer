@@ -10,7 +10,7 @@ from server.db.connection import close_db, get_db, set_db_for_tests, transaction
 import server.routes.downloader as dl_route
 import server.routes.extraction_tier3 as t3_route
 from server.services.ops_jobs import reset_ops_jobs_for_tests
-from server.services.pipeline_counts import normalize_pdf_path
+from server.services.pipeline_counts import compute_file_extraction_metrics, normalize_pdf_path
 import server.services.tier3_backfill as t3_svc
 
 
@@ -110,6 +110,21 @@ def test_shared_counts_match_across_coverage_ingestion_and_downloader(monkeypatc
         assert vr['unlinked_pdfs'] == 1
         assert vr['unlinked_missing_on_disk'] == 1
         assert vr['actionable_queue'] == 1
+
+        # File-level extraction & clean-read metrics match across summary and ingestion routes
+        for key in (
+            'total_pdf_files_on_disk',
+            'extracted_reports_count',
+            'unlinked_pdfs_count',
+            'verified_count',
+            'partial_count',
+            'failed_count',
+            'files_extracted_pct',
+            'verified_of_extracted_pct',
+            'overall_clean_read_pct',
+        ):
+            assert vr[key] == ir[key], f'Mismatch on file metric {key}: ver={vr[key]} ing={ir[key]}'
+            assert 0.0 <= float(vr[key]) <= 100.0 if key.endswith('_pct') else vr[key] >= 0
 
         # Sector normalization must match Downloader canonical sector names (no raw comma-separated string)
         hnb_row = next(r for r in ing.json()['coverage'] if r['symbol'] == 'HNB.N0000')
@@ -257,3 +272,54 @@ def test_retry_single_and_ops_job_surface_structured_outcome_summaries(monkeypat
         assert 'quota_exhausted' in (snap['summary'] or '')
     finally:
         set_db_for_tests(None)
+
+
+def test_file_extraction_metrics_zero_unlinked_and_clamp():
+    # 0 files edge case (no ZeroDivisionError)
+    z = compute_file_extraction_metrics(
+        disk_pdfs=0,
+        extracted_pdfs=0,
+        unlinked_pdfs=0,
+        verified_pdfs=0,
+        partial_pdfs=0,
+        failed_pdfs=0,
+    )
+    assert z['total_pdf_files_on_disk'] == 0
+    assert z['files_extracted_pct'] == 0.0
+    assert z['verified_of_extracted_pct'] == 0.0
+    assert z['overall_clean_read_pct'] == 0.0
+    assert z['unlinked_pdfs_count'] == 0
+
+    # Real-world shape with non-zero unlinked PDFs
+    live = compute_file_extraction_metrics(
+        disk_pdfs=5650,
+        extracted_pdfs=5441,
+        unlinked_pdfs=209,
+        verified_pdfs=4848,
+        partial_pdfs=415,
+        failed_pdfs=178,
+    )
+    assert live['total_pdf_files_on_disk'] == 5650
+    assert live['verified_count'] + live['partial_count'] + live['failed_count'] == live['extracted_reports_count']
+    assert live['extracted_reports_count'] + live['unlinked_pdfs_count'] == live['total_pdf_files_on_disk']
+    assert live['files_extracted_pct'] == 96.3
+    assert live['verified_of_extracted_pct'] == 89.1
+    assert live['overall_clean_read_pct'] == 85.8
+
+    # Overflow / inconsistent inputs must strictly clamp <= 100.0%
+    clamped = compute_file_extraction_metrics(
+        disk_pdfs=10,
+        extracted_pdfs=100,
+        unlinked_pdfs=0,
+        verified_pdfs=150,
+        partial_pdfs=50,
+        failed_pdfs=25,
+    )
+    assert clamped['total_pdf_files_on_disk'] == 100
+    assert clamped['verified_count'] == 100
+    assert clamped['partial_count'] == 0
+    assert clamped['failed_count'] == 0
+    assert clamped['files_extracted_pct'] == 100.0
+    assert clamped['verified_of_extracted_pct'] == 100.0
+    assert clamped['overall_clean_read_pct'] == 100.0
+    assert clamped['unlinked_pdfs_count'] == 0

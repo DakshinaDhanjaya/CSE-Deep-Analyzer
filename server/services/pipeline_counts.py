@@ -155,6 +155,45 @@ def load_deduplicated_classified_reports() -> List[Dict[str, Any]]:
     return out
 
 
+def compute_file_extraction_metrics(
+    *,
+    disk_pdfs: int,
+    extracted_pdfs: int,
+    unlinked_pdfs: int,
+    verified_pdfs: int,
+    partial_pdfs: int,
+    failed_pdfs: int,
+) -> Dict[str, Any]:
+    """Compute strictly reconciled, <=100% clamped file-level extraction & read-quality metrics."""
+    ext = max(0, int(extracted_pdfs or 0))
+    unl = max(0, int(unlinked_pdfs or 0))
+    ver = min(ext, max(0, int(verified_pdfs or 0)))
+    part = min(max(0, ext - ver), max(0, int(partial_pdfs or 0)))
+    fail = min(max(0, ext - ver - part), max(0, int(failed_pdfs or 0)))
+    total_disk = max(0, int(disk_pdfs or 0), ext + unl)
+    eff_unlinked = max(unl, total_disk - ext) if total_disk > ext else 0
+
+    def _pct(num: int, den: int) -> float:
+        if den <= 0:
+            return 0.0
+        return min(100.0, max(0.0, round((num / den) * 100.0, 1)))
+
+    return {
+        'total_pdf_files_on_disk': total_disk,
+        'extracted_reports_count': ext,
+        'unlinked_pdfs_count': eff_unlinked,
+        'verified_count': ver,
+        'partial_count': part,
+        'failed_count': fail,
+        'files_extracted_pct': _pct(ext, total_disk),
+        'verified_of_extracted_pct': _pct(ver, ext),
+        'overall_clean_read_pct': _pct(ver, total_disk),
+        'partial_pct_of_disk': _pct(part, total_disk),
+        'failed_pct_of_disk': _pct(fail, total_disk),
+        'unlinked_pct_of_disk': _pct(eff_unlinked, total_disk),
+    }
+
+
 def compute_pipeline_reconciliation(classified_items: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """Compute unified reconciliation & coverage metrics shared by all pipeline hubs."""
     db = get_db()
@@ -162,10 +201,32 @@ def compute_pipeline_reconciliation(classified_items: Optional[List[Dict[str, An
     disk_pdfs = _count_disk_pdfs_cached(pdf_dir)
 
     rep_rows = db.execute(
-        "SELECT DISTINCT symbol, pdf_path FROM reports WHERE pdf_path IS NOT NULL AND TRIM(pdf_path) != ''"
+        """
+        SELECT id, symbol, fiscal_year, period, level, pdf_path, period_end_date,
+               fiscal_year_end_month, extraction_status, units_source, extraction_checks_json,
+               revenue, net_interest_income, ebit, net_profit, eps,
+               total_assets, total_equity, total_liabilities, operating_cash_flow,
+               free_cash_flow, total_debt
+        FROM reports
+        WHERE pdf_path IS NOT NULL AND TRIM(pdf_path) != ''
+        """
     ).fetchall()
-    rep_paths = {normalize_pdf_path(r[1]) for r in rep_rows if r[1]}
-    rep_paths.discard('')
+    rep_paths: set[str] = set()
+    pdf_bucket_rank = {'complete': 0, 'partial': 1, 'unverified': 2}
+    pdf_best_bucket: Dict[str, str] = {}
+    for r in rep_rows:
+        np = normalize_pdf_path(r['pdf_path'])
+        if not np:
+            continue
+        rep_paths.add(np)
+        bucket = classify_report_row(r)['bucket']
+        prev = pdf_best_bucket.get(np)
+        if prev is None or pdf_bucket_rank[bucket] < pdf_bucket_rank[prev]:
+            pdf_best_bucket[np] = bucket
+
+    verified_pdfs = sum(1 for b in pdf_best_bucket.values() if b == 'complete')
+    partial_pdfs = sum(1 for b in pdf_best_bucket.values() if b == 'partial')
+    failed_pdfs = sum(1 for b in pdf_best_bucket.values() if b == 'unverified')
 
     all_rep_syms = {
         str(r[0]).strip().upper()
@@ -272,6 +333,15 @@ def compute_pipeline_reconciliation(classified_items: Optional[List[Dict[str, An
     unverified_cnt = sum(1 for x in items if x['bucket'] == 'unverified')
     ai_recovered_cnt = sum(1 for x in items if x['bucket'] == 'complete' and x['extraction_method'] == 'AI-Verified')
 
+    file_metrics = compute_file_extraction_metrics(
+        disk_pdfs=disk_pdfs,
+        extracted_pdfs=unique_report_pdfs,
+        unlinked_pdfs=unlinked_existing,
+        verified_pdfs=verified_pdfs,
+        partial_pdfs=partial_pdfs,
+        failed_pdfs=failed_pdfs,
+    )
+
     return {
         'disk_pdfs': disk_pdfs,
         'tracked_downloaded_files': tracked,
@@ -294,4 +364,5 @@ def compute_pipeline_reconciliation(classified_items: Optional[List[Dict[str, An
         'active_download_jobs': active_dl_jobs,
         'paused_download_jobs': paused_dl_jobs,
         'failed_download_items': failed_dl_items,
+        **file_metrics,
     }

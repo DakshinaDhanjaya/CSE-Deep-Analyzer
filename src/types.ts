@@ -902,6 +902,18 @@ export interface PipelineReconciliation {
   active_download_jobs?: number;
   paused_download_jobs?: number;
   failed_download_items?: number;
+  total_pdf_files_on_disk?: number;
+  extracted_reports_count?: number;
+  unlinked_pdfs_count?: number;
+  verified_count?: number;
+  partial_count?: number;
+  failed_count?: number;
+  files_extracted_pct?: number;
+  verified_of_extracted_pct?: number;
+  overall_clean_read_pct?: number;
+  partial_pct_of_disk?: number;
+  failed_pct_of_disk?: number;
+  unlinked_pct_of_disk?: number;
 }
 
 export interface VerificationSummary {

@@ -112,7 +112,7 @@ export default function DataCoveragePage({
   const [globalError, setGlobalError] = useState<string | null>(null);
 
   // Clean focused default: Company Coverage table first!
-  const [activeSubTab, setActiveSubTab] = useState<'companies' | 'verification' | 'api_pool' | 'quality_audit'>('companies');
+  const [activeSubTab, setActiveSubTab] = useState<'companies' | 'verification' | 'api_pool' | 'quality_audit' | 'bulk_extraction'>('companies');
   const [poolSummary, setPoolSummary] = useState<ApiPoolSummary | null>(null);
   const [recentShifts, setRecentShifts] = useState<ApiPoolShiftEvent[]>([]);
 
@@ -970,12 +970,122 @@ export default function DataCoveragePage({
   }, [status?.coverage, filterMode, sectorFilter, search, sortBy]);
 
   const totalUniverse = recon?.total_companies ?? status?.summary.total_companies ?? 0;
-  const fullCovPct = recon?.complete_pct ?? verSummary?.complete.pct ?? 0;
   const unlinkedCount = recon?.unlinked_pdfs ?? 0;
   const missingCompaniesCount = recon?.missing_companies ?? missingSymbols.length;
   const needsRecoveryCount = (verSummary?.partial.count ?? 0) + (verSummary?.unverified.count ?? 0);
   const aiRecoveredCount = recon?.ai_recovered_reports ?? verSummary?.complete.methods['AI-Verified'] ?? 0;
   const actionableQueue = recon?.actionable_queue ?? needsRecoveryCount + unlinkedCount;
+
+  // True file-level end-to-end extraction & clean-read metrics (strictly reconciled, <= 100.0%)
+  const extractedFilesCount = recon?.extracted_reports_count ?? recon?.unique_report_pdfs ?? (verSummary?.total_reports ?? 0);
+  const unlinkedFilesCount = recon?.unlinked_pdfs_count ?? unlinkedCount;
+  const totalDiskFiles = recon?.total_pdf_files_on_disk ?? (extractedFilesCount + unlinkedFilesCount);
+  const verifiedFilesCount = recon?.verified_count ?? (verSummary?.complete.count ?? 0);
+  const partialFilesCount = recon?.partial_count ?? (verSummary?.partial.count ?? 0);
+  const failedFilesCount = recon?.failed_count ?? (verSummary?.unverified.count ?? 0);
+
+  const clampPct = (n: number, d: number) => (d > 0 ? Math.min(100, Math.max(0, Math.round((n / d) * 1000) / 10)) : 0);
+  const filesExtractedPct = recon?.files_extracted_pct ?? clampPct(extractedFilesCount, totalDiskFiles);
+  const verifiedOfExtractedPct = recon?.verified_of_extracted_pct ?? clampPct(verifiedFilesCount, extractedFilesCount);
+  const overallCleanReadPct = recon?.overall_clean_read_pct ?? clampPct(verifiedFilesCount, totalDiskFiles);
+  const partialPctOfDisk = recon?.partial_pct_of_disk ?? clampPct(partialFilesCount, totalDiskFiles);
+  const failedPctOfDisk = recon?.failed_pct_of_disk ?? clampPct(failedFilesCount, totalDiskFiles);
+  const unlinkedPctOfDisk = recon?.unlinked_pct_of_disk ?? clampPct(unlinkedFilesCount, totalDiskFiles);
+
+  const isBulkJobRunning = Boolean(
+    unlinkedJob?.running ||
+      isBatchActive ||
+      ops.isJobBusy('smart_recover_coverage') ||
+      ops.isJobBusy('smart_recover_verification') ||
+      ops.isJobBusy('reevaluate_queue'),
+  );
+
+  const renderReadProgressCard = (showExtendedMeta = false) => (
+    <div className={`${showExtendedMeta ? t.subCard : t.card} p-3 space-y-2.5 tabular-nums`}>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[11px] font-mono">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span className="inline-flex items-center gap-1.5">
+            <MetricLabel
+              label="Extracted:"
+              term="files extracted pct"
+              customHelp="Percentage of all PDF files on disk that have been parsed and linked into the reports database."
+            />
+            <strong className={t.textHeading}>{filesExtractedPct.toFixed(1)}%</strong>
+            <span className={t.textMuted}>
+              ({extractedFilesCount.toLocaleString()} / {totalDiskFiles.toLocaleString()} files · {unlinkedFilesCount.toLocaleString()} unlinked)
+            </span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <MetricLabel
+              label="Cleanly Read (Verified):"
+              term="verified of extracted pct"
+              customHelp="Percentage of extracted PDF files that passed clean 5-gate verification."
+            />
+            <strong className={t.isDark ? 'text-emerald-400' : 'text-emerald-700'}>{verifiedOfExtractedPct.toFixed(1)}%</strong>
+            <span className={t.textMuted}>
+              ({verifiedFilesCount.toLocaleString()} / {extractedFilesCount.toLocaleString()} extracted · {partialFilesCount.toLocaleString()} partial · {failedFilesCount.toLocaleString()} failed)
+            </span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <MetricLabel
+              label="Overall End-to-End Clean:"
+              term="overall clean read pct"
+              customHelp="True end-to-end percentage of ALL PDF files on disk that are both extracted AND cleanly verified."
+            />
+            <strong className={overallCleanReadPct >= 80 ? (t.isDark ? 'text-emerald-400' : 'text-emerald-700') : (t.isDark ? 'text-blue-400' : 'text-blue-700')}>
+              {overallCleanReadPct.toFixed(1)}%
+            </strong>
+            <span className={t.textMuted}>
+              ({verifiedFilesCount.toLocaleString()} / {totalDiskFiles.toLocaleString()} all PDFs)
+            </span>
+          </span>
+        </div>
+      </div>
+
+      {/* Multi-segment stacked bar summing strictly to total PDF files on disk */}
+      <div className={`h-2.5 w-full ${t.isDark ? 'bg-slate-800' : 'bg-slate-200'} overflow-hidden flex rounded-full`}>
+        <div
+          className="bg-emerald-500 h-full transition-all"
+          style={{ width: `${overallCleanReadPct}%` }}
+          title={`Verified Clean: ${verifiedFilesCount.toLocaleString()} (${overallCleanReadPct.toFixed(1)}%)`}
+        />
+        <div
+          className="bg-amber-400 h-full transition-all"
+          style={{ width: `${partialPctOfDisk}%` }}
+          title={`Partial / Needs Review: ${partialFilesCount.toLocaleString()} (${partialPctOfDisk.toFixed(1)}%)`}
+        />
+        <div
+          className="bg-rose-500 h-full transition-all"
+          style={{ width: `${failedPctOfDisk}%` }}
+          title={`Failed / Unverified: ${failedFilesCount.toLocaleString()} (${failedPctOfDisk.toFixed(1)}%)`}
+        />
+        <div
+          className="bg-orange-400/80 h-full transition-all"
+          style={{ width: `${unlinkedPctOfDisk}%` }}
+          title={`Unlinked / Not Extracted Yet: ${unlinkedFilesCount.toLocaleString()} (${unlinkedPctOfDisk.toFixed(1)}%)`}
+        />
+      </div>
+
+      <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono ${t.textMuted}`}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />Verified Clean ({verifiedFilesCount.toLocaleString()})</span>
+          <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-400 inline-block" />Partial / Needs Review ({partialFilesCount.toLocaleString()})</span>
+          <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-rose-500 inline-block" />Failed ({failedFilesCount.toLocaleString()})</span>
+          <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-orange-400/80 inline-block" />Unlinked / Not Extracted ({unlinkedFilesCount.toLocaleString()})</span>
+        </div>
+        {showExtendedMeta && recon && (
+          <div className="flex flex-wrap gap-x-3 gap-y-1">
+            <span>Disk PDFs: <strong className={t.textHeading}>{recon.disk_pdfs.toLocaleString()}</strong></span>
+            <span>Tracked: <strong className={t.textHeading}>{recon.tracked_downloaded_files.toLocaleString()}</strong></span>
+            <span>Linked Report Rows: <strong className={t.textHeading}>{recon.linked_reports.toLocaleString()}</strong></span>
+            <span>Unique Periods: <strong className={t.textHeading}>{(verSummary?.total_reports ?? recon.total_unique_reports ?? 0).toLocaleString()}</strong> ({(verSummary?.complete.count ?? recon.complete_reports ?? 0).toLocaleString()} verified)</span>
+            <span>Dual-Class Siblings: <strong className={t.textHeading}>{recon.dual_class_sibling_rows.toLocaleString()}</strong></span>
+            {(recon.failed_download_items ?? 0) > 0 && <span>Failed DL Items: <strong className={t.textHeading}>{recon.failed_download_items}</strong></span>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 
   return (
     <PageShell>
@@ -1038,10 +1148,10 @@ export default function DataCoveragePage({
           subtext={`${recon?.covered_companies ?? Math.max(0, totalUniverse - missingCompaniesCount)} covered`}
         />
         <KpiCard
-          label={<MetricLabel label="Verified %" term="coverage pct" customHelp="Auto-verified unique fiscal periods." />}
-          value={`${fullCovPct.toFixed(1)}%`}
-          subtext={`${(verSummary?.complete.count ?? 0).toLocaleString()} / ${(verSummary?.total_reports ?? 0).toLocaleString()}`}
-          tone={fullCovPct >= 80 ? 'emerald' : 'blue'}
+          label={<MetricLabel label="Overall Clean %" term="overall clean read pct" customHelp="End-to-end % of ALL PDF files on disk that are both extracted and cleanly 5-gate verified." />}
+          value={`${overallCleanReadPct.toFixed(1)}%`}
+          subtext={`${verifiedFilesCount.toLocaleString()} / ${totalDiskFiles.toLocaleString()} PDFs`}
+          tone={overallCleanReadPct >= 80 ? 'emerald' : 'blue'}
         />
         <KpiCard
           label={<MetricLabel label="Unlinked PDFs" term="unlinked pdfs" customHelp="Downloaded PDFs on disk not yet linked into reports." />}
@@ -1068,6 +1178,9 @@ export default function DataCoveragePage({
           tone={actionableQueue > 0 ? 'blue' : 'emerald'}
         />
       </div>
+
+      {/* 1B. True End-to-End Pipeline Read & Verification Progress Bar (visible across all tabs) */}
+      {renderReadProgressCard(false)}
 
       {/* 2. Quick Action Bar (clean, uncluttered, inline feedback right below clicked button) */}
       <div className={`${t.card} p-3 space-y-2.5`}>
@@ -1101,6 +1214,16 @@ export default function DataCoveragePage({
               className={`px-3 py-1.5 ${activeSubTab === 'quality_audit' ? t.tabActive : t.tabInactive}`}
             >
               Quality Audit
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('bulk_extraction')}
+              className={`px-3 py-1.5 inline-flex items-center gap-1.5 ${activeSubTab === 'bulk_extraction' ? t.tabActive : t.tabInactive}`}
+            >
+              {isBulkJobRunning && (
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" aria-label="Bulk job running" />
+              )}
+              <span>Bulk Extraction ({unlinkedFilesCount})</span>
             </button>
           </div>
 
@@ -1693,42 +1816,69 @@ export default function DataCoveragePage({
         <DataQualityAuditPanel onInspectSymbol={onOpenExplorer} />
       )}
 
-      {/* 4. SINGLE COLLAPSIBLE ADVANCED / BULK EXTRA HANDLING DRAWER (Collapsed by default; 0 features removed!) */}
-      <AuditDrawer
-        title="Advanced / Bulk Extra Handling"
-        countLabel={`${apiKeys.length} key(s) · ${errorTotalUnresolved} error(s)`}
-        defaultOpen={false}
-        rightMeta="Bulk AI queue, API key pool, routing settings, reconciliation & error log"
-      >
-        <div className="space-y-4">
-          {/* Reconciliation & 3-Tier Breakdown */}
-          {verSummary && (
-            <div className={`${t.subCard} p-3 space-y-2.5`}>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-                <span className={`font-bold uppercase ${t.textHeading}`}>
-                  3-Tier Breakdown ({verSummary.total_reports.toLocaleString()} unique periods)
-                </span>
-                <span className={t.textMuted}>
-                  {verSummary.goal_80_remaining > 0 ? `${verSummary.goal_80_remaining} more for 80% target` : '80%+ achieved'}
-                </span>
-              </div>
-              <div className={`h-2 w-full ${t.isDark ? 'bg-slate-800' : 'bg-slate-200'} overflow-hidden flex rounded-full`}>
-                <div className="bg-emerald-500 h-full" style={{ width: `${verSummary.complete.pct}%` }} />
-                <div className="bg-amber-400 h-full" style={{ width: `${verSummary.partial.pct}%` }} />
-                <div className="bg-rose-500 h-full" style={{ width: `${verSummary.unverified.pct}%` }} />
-              </div>
-              {recon && (
-                <div className={`flex flex-wrap gap-x-4 gap-y-1 text-[10px] font-mono ${t.textMuted} tabular-nums`}>
-                  <span>Disk PDFs: <strong className={t.textHeading}>{recon.disk_pdfs.toLocaleString()}</strong></span>
-                  <span>Tracked: <strong className={t.textHeading}>{recon.tracked_downloaded_files.toLocaleString()}</strong></span>
-                  <span>Linked Reports: <strong className={t.textHeading}>{recon.linked_reports.toLocaleString()}</strong></span>
-                  <span>Unlinked on Disk: <strong className={t.textHeading}>{recon.unlinked_pdfs.toLocaleString()}</strong></span>
-                  <span>Dual-Class Siblings: <strong className={t.textHeading}>{recon.dual_class_sibling_rows.toLocaleString()}</strong></span>
-                  {(recon.failed_download_items ?? 0) > 0 && <span>Failed DL Items: <strong>{recon.failed_download_items}</strong></span>}
-                </div>
+      {/* 3D. Bulk Extraction & Extra Handling Tab (Promoted from bottom drawer — 100% controls preserved) */}
+      {activeSubTab === 'bulk_extraction' && (
+        <div className={`${t.card} p-4 space-y-4`}>
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
+            <div>
+              <h3 className={`text-sm font-bold uppercase tracking-wider ${t.textHeading} flex items-center gap-2`}>
+                <Sparkles size={14} className="text-blue-500" />
+                Bulk Extraction &amp; Extra Handling
+              </h3>
+              <p className={`text-[11px] font-mono ${t.textMuted}`}>
+                Live file-level reconciliation, unlinked Python extraction, custom bulk AI queue, live logs, API quick actions &amp; persistent error log.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-[10px] font-mono">
+              <StatusBadge variant={isBulkJobRunning ? 'emerald' : 'slate'}>
+                {isBulkJobRunning ? 'Job Running' : 'Idle'}
+              </StatusBadge>
+              <StatusBadge variant={errorTotalUnresolved > 0 ? 'rose' : 'slate'}>
+                {errorTotalUnresolved} unresolved error(s)
+              </StatusBadge>
+            </div>
+          </div>
+
+          {/* Mirrored Pipeline Read & Verification Progress Bar with full reconciliation stats */}
+          {renderReadProgressCard(true)}
+
+          {/* Unlinked Local Python Extraction (0 API) quick card */}
+          <div className={`${t.subCard} p-3 flex flex-wrap items-center justify-between gap-2`}>
+            <div className="text-[11px] font-mono">
+              <strong className={t.textHeading}>Local Python Extraction (0 AI Quota)</strong>
+              <span className={`ml-2 ${t.textMuted}`}>
+                {unlinkedFilesCount.toLocaleString()} unlinked PDF(s) waiting on disk
+                {unlinkedJob?.running ? ` · Running ${unlinkedJob.processed}/${unlinkedJob.total || '…'}` : ''}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {unlinkedJob?.running ? (
+                <>
+                  {unlinkedJob.state === 'paused' ? (
+                    <button type="button" disabled={unlinkedPending !== null} onClick={() => void handleUnlinkedControl('resume')} className={`px-2.5 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase flex items-center gap-1`}>
+                      <Play size={11} /> Resume
+                    </button>
+                  ) : (
+                    <button type="button" disabled={unlinkedPending !== null} onClick={() => void handleUnlinkedControl('pause')} className={`px-2.5 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase flex items-center gap-1`}>
+                      <Pause size={11} /> Pause
+                    </button>
+                  )}
+                  <button type="button" disabled={unlinkedPending !== null} onClick={() => void handleUnlinkedControl('stop')} className="px-2.5 py-1 bg-rose-600 text-white rounded-[var(--r-btn)] hover:bg-rose-700 text-[10px] font-bold uppercase flex items-center gap-1">
+                    <Square size={11} /> Stop
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  disabled={unlinkedPending !== null || unlinkedFilesCount === 0}
+                  onClick={() => void handleExtractUnlinked()}
+                  className={`px-3 py-1.5 ${t.primaryBtn} text-[10px] font-bold uppercase disabled:opacity-50 flex items-center gap-1.5`}
+                >
+                  <HardDrive size={11} /> Extract Unlinked ({unlinkedFilesCount})
+                </button>
               )}
             </div>
-          )}
+          </div>
 
           {/* Custom Bulk AI Recovery Controls */}
           <div className={`${t.subCard} p-3 space-y-3`}>
@@ -1954,7 +2104,7 @@ export default function DataCoveragePage({
             </div>
           </AuditDrawer>
         </div>
-      </AuditDrawer>
+      )}
     </PageShell>
   );
 }
