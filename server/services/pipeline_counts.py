@@ -163,15 +163,25 @@ def compute_file_extraction_metrics(
     verified_pdfs: int,
     partial_pdfs: int,
     failed_pdfs: int,
+    duplicate_covered_pdfs: int = 0,
 ) -> Dict[str, Any]:
-    """Compute strictly reconciled, <=100% clamped file-level extraction & read-quality metrics."""
+    """Compute strictly reconciled, <=100% clamped file-level extraction & read-quality metrics.
+
+    ``duplicate_covered_pdfs`` counts alternate/re-downloaded PDFs on disk whose
+    ``(symbol, fiscal_year, period)``, ``(symbol, period_end_date)``, or dual-class
+    sibling period is already present in ``reports`` under a different ``pdf_path``.
+    They are excluded from ``unlinked_pdfs_count`` so the actionable unlinked count
+    always matches what ``Local Python Extract (N)`` genuinely processes.
+    """
     ext = max(0, int(extracted_pdfs or 0))
     unl = max(0, int(unlinked_pdfs or 0))
+    dup = max(0, int(duplicate_covered_pdfs or 0))
     ver = min(ext, max(0, int(verified_pdfs or 0)))
     part = min(max(0, ext - ver), max(0, int(partial_pdfs or 0)))
     fail = min(max(0, ext - ver - part), max(0, int(failed_pdfs or 0)))
-    total_disk = max(0, int(disk_pdfs or 0), ext + unl)
-    eff_unlinked = max(unl, total_disk - ext) if total_disk > ext else 0
+    total_disk = max(0, int(disk_pdfs or 0), ext + dup + unl)
+    eff_unlinked = unl
+    covered_total = min(total_disk, ext + dup)
 
     def _pct(num: int, den: int) -> float:
         if den <= 0:
@@ -181,17 +191,56 @@ def compute_file_extraction_metrics(
     return {
         'total_pdf_files_on_disk': total_disk,
         'extracted_reports_count': ext,
+        'duplicate_covered_pdfs': dup,
         'unlinked_pdfs_count': eff_unlinked,
         'verified_count': ver,
         'partial_count': part,
         'failed_count': fail,
-        'files_extracted_pct': _pct(ext, total_disk),
+        'files_extracted_pct': _pct(covered_total, total_disk),
         'verified_of_extracted_pct': _pct(ver, ext),
         'overall_clean_read_pct': _pct(ver, total_disk),
         'partial_pct_of_disk': _pct(part, total_disk),
         'failed_pct_of_disk': _pct(fail, total_disk),
         'unlinked_pct_of_disk': _pct(eff_unlinked, total_disk),
     }
+
+
+def _file_date_prefix(path_str: str) -> str:
+    """Extract leading YYYY-MM-DD from a downloaded PDF filename if present."""
+    name = os.path.basename(str(path_str or ''))
+    if len(name) >= 10 and name[4] == '-' and name[7] == '-' and name[:4].isdigit() and name[5:7].isdigit() and name[8:10].isdigit():
+        return name[:10]
+    return ''
+
+
+def _sibling_base(sym: str) -> Optional[str]:
+    s = (sym or '').strip().upper()
+    if s.endswith('.N0000') or s.endswith('.X0000'):
+        return s[:-6]
+    return None
+
+
+def _is_covered_by_existing_report(
+    *,
+    sym: str,
+    fy: Optional[int],
+    per: Optional[str],
+    local_path: str,
+    rep_all_keys: set[Tuple[str, int, str]],
+    rep_verified_period_ends: set[Tuple[str, str]],
+    rep_sibling_keys: set[Tuple[str, int, str]],
+) -> bool:
+    """True when an unlinked disk PDF duplicates an already-extracted filing in ``reports``."""
+    s_up = (sym or '').strip().upper()
+    if s_up and fy is not None and per and (s_up, int(fy), str(per)) in rep_all_keys:
+        return True
+    base = _sibling_base(s_up)
+    if base and fy is not None and per and (base, int(fy), str(per)) in rep_sibling_keys:
+        return True
+    dt_pref = _file_date_prefix(local_path)
+    if s_up and dt_pref and (s_up, dt_pref) in rep_verified_period_ends:
+        return True
+    return False
 
 
 def compute_pipeline_reconciliation(classified_items: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
@@ -212,9 +261,24 @@ def compute_pipeline_reconciliation(classified_items: Optional[List[Dict[str, An
         """
     ).fetchall()
     rep_paths: set[str] = set()
+    rep_all_keys: set[Tuple[str, int, str]] = set()
+    rep_sibling_keys: set[Tuple[str, int, str]] = set()
+    rep_verified_period_ends: set[Tuple[str, str]] = set()
     pdf_bucket_rank = {'complete': 0, 'partial': 1, 'unverified': 2}
     pdf_best_bucket: Dict[str, str] = {}
     for r in rep_rows:
+        sym_up = str(r['symbol'] or '').strip().upper()
+        if sym_up and r['fiscal_year'] is not None and r['period']:
+            rep_all_keys.add((sym_up, int(r['fiscal_year']), str(r['period'])))
+            base = _sibling_base(sym_up)
+            if base:
+                rep_sibling_keys.add((base, int(r['fiscal_year']), str(r['period'])))
+        is_ver = (
+            str(r['extraction_status'] or '') == 'auto_verified'
+            or str(r['units_source'] or '').lower() == 'manual'
+        )
+        if is_ver and sym_up and r['period_end_date']:
+            rep_verified_period_ends.add((sym_up, str(r['period_end_date'])[:10]))
         np = normalize_pdf_path(r['pdf_path'])
         if not np:
             continue
@@ -244,6 +308,7 @@ def compute_pipeline_reconciliation(classified_items: Optional[List[Dict[str, An
 
     tracked = 0
     unlinked_existing = 0
+    duplicate_covered = 0
     unlinked_missing = 0
     try:
         df_exists = bool(
@@ -251,22 +316,41 @@ def compute_pipeline_reconciliation(classified_items: Optional[List[Dict[str, An
         )
         if df_exists:
             dl_rows = db.execute(
-                "SELECT local_path FROM downloaded_files WHERE local_path IS NOT NULL AND TRIM(local_path) != ''"
+                """
+                SELECT local_path, symbol, fiscal_year, fiscal_period, report_type
+                FROM downloaded_files
+                WHERE local_path IS NOT NULL AND TRIM(local_path) != ''
+                """
             ).fetchall()
             tracked = int(db.execute('SELECT COUNT(*) FROM downloaded_files').fetchone()[0] or 0)
             seen_dl: set[str] = set()
             for r in dl_rows:
-                raw_p = str(r[0])
+                raw_p = str(r['local_path'])
                 np = normalize_pdf_path(raw_p)
                 if not np or np in seen_dl:
                     continue
                 seen_dl.add(np)
                 if np in rep_paths:
                     continue
-                if Path(raw_p).exists():
-                    unlinked_existing += 1
-                else:
+                if not Path(raw_p).exists():
                     unlinked_missing += 1
+                    continue
+                sym = str(r['symbol'] or '').strip().upper()
+                fy = int(r['fiscal_year']) if r['fiscal_year'] is not None else None
+                rt = str(r['report_type'] or '')
+                per = 'Annual' if rt == 'Annual' else (str(r['fiscal_period']) if r['fiscal_period'] else None)
+                if _is_covered_by_existing_report(
+                    sym=sym,
+                    fy=fy,
+                    per=per,
+                    local_path=raw_p,
+                    rep_all_keys=rep_all_keys,
+                    rep_verified_period_ends=rep_verified_period_ends,
+                    rep_sibling_keys=rep_sibling_keys,
+                ):
+                    duplicate_covered += 1
+                else:
+                    unlinked_existing += 1
     except Exception:
         pass
 
@@ -340,6 +424,7 @@ def compute_pipeline_reconciliation(classified_items: Optional[List[Dict[str, An
         verified_pdfs=verified_pdfs,
         partial_pdfs=partial_pdfs,
         failed_pdfs=failed_pdfs,
+        duplicate_covered_pdfs=duplicate_covered,
     )
 
     return {

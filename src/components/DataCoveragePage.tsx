@@ -1018,6 +1018,7 @@ export default function DataCoveragePage({
 
   const totalUniverse = recon?.total_companies ?? status?.summary.total_companies ?? 0;
   const unlinkedCount = recon?.unlinked_pdfs ?? 0;
+  const duplicateCoveredCount = (recon as (PipelineReconciliation & { duplicate_covered_pdfs?: number }) | null)?.duplicate_covered_pdfs ?? 0;
   const missingCompaniesCount = recon?.missing_companies ?? missingSymbols.length;
   const needsRecoveryCount = (verSummary?.partial.count ?? 0) + (verSummary?.unverified.count ?? 0);
   const aiRecoveredCount = recon?.ai_recovered_reports ?? verSummary?.complete.methods['AI-Verified'] ?? 0;
@@ -1085,7 +1086,7 @@ export default function DataCoveragePage({
             />
             <strong className={t.textHeading}>{filesExtractedPct.toFixed(1)}%</strong>
             <span className={t.textMuted}>
-              ({extractedFilesCount.toLocaleString()} / {totalDiskFiles.toLocaleString()} {unitLabel}{hasFileLevelBuckets ? ` · ${unlinkedFilesCount.toLocaleString()} unlinked` : ''})
+              ({extractedFilesCount.toLocaleString()} / {totalDiskFiles.toLocaleString()} {unitLabel}{hasFileLevelBuckets ? `${duplicateCoveredCount > 0 ? ` + ${duplicateCoveredCount.toLocaleString()} dup/covered` : ''} · ${unlinkedFilesCount.toLocaleString()} unlinked` : ''})
             </span>
           </span>
           <span className="inline-flex items-center gap-1.5">
@@ -1148,6 +1149,9 @@ export default function DataCoveragePage({
           <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-rose-500 inline-block" />Failed ({failedFilesCount.toLocaleString()})</span>
           {hasFileLevelBuckets && (
             <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-orange-400/80 inline-block" />Unlinked / Not Extracted ({unlinkedFilesCount.toLocaleString()})</span>
+          )}
+          {hasFileLevelBuckets && duplicateCoveredCount > 0 && (
+            <span className="inline-flex items-center gap-1">Dup / Already Covered ({duplicateCoveredCount.toLocaleString()})</span>
           )}
         </div>
       </div>

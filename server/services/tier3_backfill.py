@@ -26,6 +26,8 @@ from .job_runtime import (
     unregister_job,
 )
 from .pipeline_counts import (
+    _is_covered_by_existing_report,
+    _sibling_base,
     classify_report_row,
     compute_pipeline_reconciliation,
     load_deduplicated_classified_reports,
@@ -1132,12 +1134,24 @@ def _run_extract_unlinked_worker(job_id: Optional[str] = None, limit: int = 1000
         db = get_db()
         comp_map = {c.symbol: c for c in list_companies()}
         rep_rows = db.execute(
-            "SELECT symbol, fiscal_year, period, pdf_path, extraction_status, units_source FROM reports"
+            "SELECT symbol, fiscal_year, period, period_end_date, pdf_path, extraction_status, units_source FROM reports"
         ).fetchall()
-        verified_keys = {
-            (str(r['symbol']), int(r['fiscal_year']), str(r['period']))
+        all_rep_keys = {
+            (str(r['symbol']).strip().upper(), int(r['fiscal_year']), str(r['period']))
             for r in rep_rows
-            if r['extraction_status'] == 'auto_verified' or (r['units_source'] or '').lower() == 'manual'
+            if r['symbol'] and r['fiscal_year'] is not None and r['period']
+        }
+        sibling_rep_keys = {
+            (base, int(r['fiscal_year']), str(r['period']))
+            for r in rep_rows
+            if r['symbol'] and r['fiscal_year'] is not None and r['period']
+            and (base := _sibling_base(str(r['symbol']))) is not None
+        }
+        verified_period_ends = {
+            (str(r['symbol']).strip().upper(), str(r['period_end_date'])[:10])
+            for r in rep_rows
+            if r['symbol'] and r['period_end_date']
+            and (r['extraction_status'] == 'auto_verified' or (r['units_source'] or '').lower() == 'manual')
         }
         linked_paths = {
             normalize_pdf_path(r['pdf_path'])
@@ -1147,6 +1161,7 @@ def _run_extract_unlinked_worker(job_id: Optional[str] = None, limit: int = 1000
         linked_paths.discard('')
 
         candidates: List[Dict[str, Any]] = []
+        skipped_dups = 0
         if job_id:
             rows = db.execute(
                 """
@@ -1177,10 +1192,19 @@ def _run_extract_unlinked_worker(job_id: Optional[str] = None, limit: int = 1000
             if not np or np in seen_paths or (not job_id and np in linked_paths):
                 continue
             seen_paths.add(np)
-            sym = str(r['symbol'])
+            sym = str(r['symbol']).strip().upper()
             fy = int(r['fiscal_year']) if r['fiscal_year'] is not None else None
             per = 'Annual' if str(r['report_type']) == 'Annual' else (str(r['fiscal_period']) if r['fiscal_period'] else None)
-            if fy is not None and per is not None and (sym, fy, per) in verified_keys:
+            if _is_covered_by_existing_report(
+                sym=sym,
+                fy=fy,
+                per=per,
+                local_path=lp,
+                rep_all_keys=all_rep_keys,
+                rep_verified_period_ends=verified_period_ends,
+                rep_sibling_keys=sibling_rep_keys,
+            ):
+                skipped_dups += 1
                 continue
             candidates.append(
                 {
@@ -1197,7 +1221,12 @@ def _run_extract_unlinked_worker(job_id: Optional[str] = None, limit: int = 1000
 
         with _unlinked_lock:
             _unlinked_status['total'] = len(candidates)
-        _append_unlinked_log(f'Queued {len(candidates)} unlinked PDF(s)')
+        if skipped_dups > 0:
+            _append_unlinked_log(
+                f'Queued {len(candidates)} actionable unlinked PDF(s) ({skipped_dups} duplicate/already-covered skipped)'
+            )
+        else:
+            _append_unlinked_log(f'Queued {len(candidates)} unlinked PDF(s)')
 
         for idx, cand in enumerate(candidates, start=1):
             if _unlinked_ctrl.is_stopped() or not _unlinked_ctrl.wait_if_paused(poll_sec=0.2):
