@@ -2,8 +2,10 @@ import asyncio
 import json
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Query, Response
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
+from ..services.ops_jobs import start_ops_job
+from ..services.pipeline_counts import compute_pipeline_reconciliation
 from ..db.companies import list_companies
 from ..db.downloader import (
     delete_download_preset,
@@ -113,12 +115,15 @@ async def downloader_preview(
 
 @router.get('/jobs')
 async def downloader_list_jobs():
-    jobs = list_download_jobs(25)
-    return {
-        'jobs': [j.model_dump() for j in jobs],
-        'legacy_queue': get_queue_counts(),
-        'downloaded_files_count': len(list_downloaded_files()),
-    }
+    def _load():
+        jobs = list_download_jobs(25)
+        return {
+            'jobs': [j.model_dump() for j in jobs],
+            'legacy_queue': get_queue_counts(),
+            'downloaded_files_count': len(list_downloaded_files()),
+            'pipeline_counts': compute_pipeline_reconciliation(),
+        }
+    return await asyncio.to_thread(_load)
 
 
 @router.post('/jobs')
@@ -127,7 +132,8 @@ async def downloader_create_job(req: DownloadJobCreateRequest):
     if not req.items:
         raise HTTPException(status_code=400, detail='Select at least one filing to download')
     job = start_download_job_async(req)
-    return {'success': True, 'job': job.model_dump(), 'detail': build_job_detail(job.id)}
+    detail = await asyncio.to_thread(build_job_detail, job.id)
+    return {'success': True, 'job': job.model_dump(), 'detail': detail}
 
 
 @router.post('/start')
@@ -244,7 +250,8 @@ async def downloader_run_preset(preset_id: str):
         items=items,
     )
     job = start_download_job_async(req)
-    return {'success': True, 'started': True, 'job': job.model_dump(), 'detail': build_job_detail(job.id)}
+    detail = await asyncio.to_thread(build_job_detail, job.id)
+    return {'success': True, 'started': True, 'job': job.model_dump(), 'detail': detail}
 
 
 @router.post('/open-folder')
@@ -258,7 +265,8 @@ async def downloader_open_folder(req: OpenFolderRequest):
 
 @router.post('/export-copy')
 async def downloader_export_copy(req: ExportCopyRequest):
-    return export_items_to_folder(
+    return await asyncio.to_thread(
+        export_items_to_folder,
         target_dir=req.target_dir,
         job_id=req.job_id,
         item_ids=req.item_ids,
@@ -267,7 +275,7 @@ async def downloader_export_copy(req: ExportCopyRequest):
 
 @router.get('/jobs/{job_id}/export-zip')
 async def downloader_export_zip(job_id: str):
-    data = build_job_zip_bytes(job_id)
+    data = await asyncio.to_thread(build_job_zip_bytes, job_id)
     return Response(
         content=data,
         media_type='application/zip',
@@ -277,13 +285,13 @@ async def downloader_export_zip(job_id: str):
 
 @router.get('/files')
 async def downloader_list_files(symbol: Optional[str] = Query(default=None)):
-    files = list_downloaded_files(symbol)
+    files = await asyncio.to_thread(list_downloaded_files, symbol)
     return {'files': [f.model_dump() for f in files], 'count': len(files)}
 
 
 @router.get('/files/export-zip')
 async def downloader_export_library_zip(symbol: Optional[str] = Query(default=None)):
-    data = build_library_zip_bytes(symbol)
+    data = await asyncio.to_thread(build_library_zip_bytes, symbol)
     return Response(
         content=data,
         media_type='application/zip',
@@ -293,7 +301,7 @@ async def downloader_export_library_zip(symbol: Optional[str] = Query(default=No
 
 @router.get('/library-tree')
 async def downloader_library_tree():
-    return get_library_tree()
+    return await asyncio.to_thread(get_library_tree)
 
 
 @router.post('/library/open-file')
@@ -308,24 +316,52 @@ async def downloader_open_library_file(req: OpenFolderRequest):
 
 
 @router.post('/library/reorganize-plan')
-async def downloader_reorganize_plan():
-    entries = build_reorganization_plan()
-    return {
-        'entries': [e.model_dump() for e in entries],
-        'summary': {
-            'total_scanned': len(entries),
-            'to_move': sum(1 for e in entries if e.action == 'move'),
-            'to_deduplicate': sum(1 for e in entries if e.action == 'deduplicate'),
-            'conflicts': sum(1 for e in entries if e.action == 'rename_conflict'),
-            'already_organized': sum(1 for e in entries if e.action == 'keep'),
-            'unidentified': [e.current_name for e in entries if e.action == 'unidentified'],
-        },
-    }
+async def downloader_reorganize_plan(background: bool = Query(default=False)):
+    def _do_plan():
+        entries = build_reorganization_plan()
+        return {
+            'entries': [e.model_dump() for e in entries],
+            'summary': {
+                'total_scanned': len(entries),
+                'to_move': sum(1 for e in entries if e.action == 'move'),
+                'to_deduplicate': sum(1 for e in entries if e.action == 'deduplicate'),
+                'conflicts': sum(1 for e in entries if e.action == 'rename_conflict'),
+                'already_organized': sum(1 for e in entries if e.action == 'keep'),
+                'unidentified': [e.current_name for e in entries if e.action == 'unidentified'],
+            },
+            'message': f'Scanned {len(entries)} PDF(s) for reorganization dry run.',
+        }
+
+    if background:
+        started, job = start_ops_job(
+            'library_reorg_plan',
+            'Reorganize Library (Dry Run)',
+            _do_plan,
+            stage='Scanning local PDFs',
+            source_hub='downloader',
+            job_type='library_reorg',
+        )
+        return JSONResponse(status_code=202, content={'started': started, 'already_running': not started, 'job_key': 'library_reorg_plan', 'job': job})
+    return await asyncio.to_thread(_do_plan)
 
 
 @router.post('/library/reorganize-apply')
-async def downloader_reorganize_apply():
-    return apply_reorganization_plan()
+async def downloader_reorganize_apply(background: bool = Query(default=False)):
+    def _do_apply():
+        res = apply_reorganization_plan()
+        return {**res, 'message': f"Library organized: {res.get('moved', 0)} moved, {res.get('deduplicated', 0)} deduplicated."}
+
+    if background:
+        started, job = start_ops_job(
+            'library_reorg_apply',
+            'Apply Library Reorganization',
+            _do_apply,
+            stage='Backing up DB & organizing PDFs',
+            source_hub='downloader',
+            job_type='library_reorg',
+        )
+        return JSONResponse(status_code=202, content={'started': started, 'already_running': not started, 'job_key': 'library_reorg_apply', 'job': job})
+    return await asyncio.to_thread(apply_reorganization_plan)
 
 
 @router.get('/legacy-queue')
@@ -346,10 +382,24 @@ class FetchExtractSymbolRequest(BaseModel):
 
 
 @router.post('/fetch-extract-symbol')
-async def downloader_fetch_extract_symbol(req: FetchExtractSymbolRequest):
+async def downloader_fetch_extract_symbol(req: FetchExtractSymbolRequest, background: bool = Query(default=False)):
     _require_online()
+    sym = req.symbol.strip().upper()
+    if background:
+        job_key = f'fetch_symbol:{sym}'
+        started, job = start_ops_job(
+            job_key,
+            f'Fetch & Extract {sym}',
+            lambda: fetch_and_extract_latest_for_symbol(sym),
+            is_async_fn=True,
+            stage=f'Downloading latest filing for {sym}',
+            source_hub='downloader',
+            job_type='fetch_symbol',
+            current_symbol=sym,
+        )
+        return JSONResponse(status_code=202, content={'started': started, 'already_running': not started, 'job_key': job_key, 'job': job})
     try:
-        return await fetch_and_extract_latest_for_symbol(req.symbol)
+        return await fetch_and_extract_latest_for_symbol(sym)
     except OfflineModeError as err:
         raise HTTPException(status_code=400, detail=str(err))
     except ValueError as err:

@@ -20,7 +20,8 @@ from ..db.connection import get_db, transaction
 from ..extraction.pipeline import extract_and_save_pdf
 from ..extraction.secondary import extract_secondary_fields_deterministic
 from ..models import CompanyRecord
-from .job_runtime import JobControl, PDF_EXTRACT_SEM
+from .job_runtime import JobControl, PDF_EXTRACT_SEM, register_job, unregister_job
+from .pipeline_counts import normalize_pdf_path
 from .recompute import recompute_all_scores
 from .worker_pool import submit_pdf_task
 
@@ -67,7 +68,19 @@ _status: Dict[str, Any] = {
     'recomputed': False,
     'started_at': None,
     'finished_at': None,
+    'elapsed_sec': 0.0,
+    'logs': [],
 }
+_started_mono: Optional[float] = None
+
+
+def _append_log(msg: str) -> None:
+    stamp = datetime.now(timezone.utc).strftime('%H:%M:%S')
+    with _state_lock:
+        logs: List[str] = _status.setdefault('logs', [])
+        logs.append(f'[{stamp}] {str(msg)[:240]}')
+        if len(logs) > 80:
+            del logs[:-80]
 
 
 def _now_iso() -> str:
@@ -90,9 +103,13 @@ def _is_manual_row(row: Dict[str, Any]) -> bool:
 def get_local_reextract_status() -> Dict[str, Any]:
     with _state_lock:
         out = dict(_status)
+        out['logs'] = list(_status.get('logs') or [])
+        running = _control.state in ('running', 'pausing', 'paused', 'stopping')
+        if running and _started_mono is not None:
+            out['elapsed_sec'] = round(max(0.0, time.monotonic() - _started_mono), 1)
     out['state'] = _control.state
     out['pause_reason'] = _control.pause_reason
-    out['running'] = _control.state in ('running', 'pausing', 'paused', 'stopping')
+    out['running'] = running
     return out
 
 
@@ -165,7 +182,7 @@ def _collect_candidates(
         p = str(d.get('pdf_path') or '')
         if not p:
             continue
-        rep_by_path[os.path.normcase(p)] = d
+        rep_by_path[normalize_pdf_path(p)] = d
         st = str(d.get('status') or '').lower()
         if mode == 'pending_and_review':
             if st == 'valid' or _is_manual_row(d):
@@ -175,7 +192,7 @@ def _collect_candidates(
                 continue
             if not overwrite_ai and st == 'valid' and _is_ai_verified_row(d):
                 continue
-        seen_paths.add(os.path.normcase(p))
+        seen_paths.add(normalize_pdf_path(p))
         candidates.append(d)
 
     # Include unlinked/unextracted downloaded_files rows
@@ -199,8 +216,8 @@ def _collect_candidates(
             for dr in df_rows:
                 d = dict(dr)
                 p = str(d.get('pdf_path') or '')
-                norm_p = os.path.normcase(p)
-                if not p or norm_p in seen_paths:
+                norm_p = normalize_pdf_path(p)
+                if not p or not norm_p or norm_p in seen_paths:
                     continue
                 if mode == 'pending_and_review' and norm_p in rep_by_path:
                     existing_r = rep_by_path[norm_p]
@@ -226,7 +243,10 @@ def run_local_reextract(
     overwrite_ai: bool = False,
 ) -> Dict[str, Any]:
     """Synchronously execute the 0-API local re-extraction batch (used by background thread and tests)."""
+    global _started_mono
     _control.reset('running')
+    register_job('local_reextract', _control, threading.current_thread())
+    _started_mono = time.monotonic()
     candidates = _collect_candidates(mode=mode, symbols=symbols, overwrite_ai=overwrite_ai)
 
     with _state_lock:
@@ -251,8 +271,11 @@ def run_local_reextract(
                 'recomputed': False,
                 'started_at': _now_iso(),
                 'finished_at': None,
+                'elapsed_sec': 0.0,
+                'logs': [],
             }
         )
+    _append_log(f'Queued {len(candidates)} local PDF(s) (mode={mode})')
 
     any_updated = False
     db = get_db()
@@ -383,7 +406,11 @@ def run_local_reextract(
         with _state_lock:
             _status['last_error'] = str(exc)
     finally:
+        unregister_job('local_reextract')
         with _state_lock:
+            if _started_mono is not None:
+                _status['elapsed_sec'] = round(max(0.0, time.monotonic() - _started_mono), 1)
+                _started_mono = None
             _status['state'] = _control.state
             _status['pause_reason'] = _control.pause_reason
             _status['running'] = False

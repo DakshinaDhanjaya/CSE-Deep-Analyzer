@@ -74,13 +74,228 @@ def get_ops_job(job_key: str) -> Optional[Dict[str, Any]]:
         return _snapshot_unlocked(job_key)
 
 
+def _collect_unified_pipeline_jobs() -> List[Dict[str, Any]]:
+    """Build normalized list of active/recent heavy pipeline jobs across both hubs."""
+    out: List[Dict[str, Any]] = []
+
+    # 1. Include ops_jobs (recompute, macro, syncs, key verify, single AI retry, library reorg, fetch-symbol)
+    with _lock:
+        for k in sorted(_jobs.keys()):
+            s = _snapshot_unlocked(k)
+            if s is None:
+                continue
+            out.append({
+                'job_key': s['job_key'],
+                'job_type': s.get('job_type') or 'ops',
+                'source_hub': s.get('source_hub') or 'system',
+                'label': s['label'],
+                'state': s['state'],
+                'running': bool(s.get('running')),
+                'stage': s.get('stage') or '',
+                'current_symbol': s.get('current_symbol'),
+                'processed': int(s.get('processed') or 0),
+                'total': int(s.get('total') or 0),
+                'succeeded': int(s.get('succeeded') or 0),
+                'failed': int(s.get('failed') or 0),
+                'progress_pct': float(s.get('progress_pct') or 0.0),
+                'message': s.get('message') or '',
+                'error': s.get('error'),
+                'started_at': s.get('started_at'),
+                'updated_at': s.get('updated_at'),
+                'elapsed_sec': float(s.get('elapsed_sec') or 0.0),
+                'logs': s.get('logs') or [],
+                'cancellable': bool(s.get('running')),
+            })
+
+    # 2. Tier-3 AI Recovery batch
+    try:
+        from .tier3_backfill import get_extract_unlinked_status, get_tier3_backfill_status
+        t3 = get_tier3_backfill_status()
+        t3_state = str(t3.get('state') or 'idle')
+        if t3.get('running') or t3_state in ('running', 'waiting_cooldown', 'paused', 'stopping', 'completed', 'stopped'):
+            if int(t3.get('total') or 0) > 0 or t3.get('running') or t3_state in ('paused', 'waiting_cooldown', 'stopping'):
+                tot = int(t3.get('total') or t3.get('limit') or 0)
+                proc = int(t3.get('processed') or 0)
+                pct = float(t3.get('completion_pct') or (round(proc * 100.0 / tot, 1) if tot > 0 else 0.0))
+                t3_logs = [
+                    f"[{str(ev.get('ts') or '')[11:19]}] [{ev.get('outcome')}] {ev.get('symbol')} {ev.get('period')} — {ev.get('detail')}"
+                    for ev in (t3.get('recent_events') or [])[:25]
+                ]
+                out.append({
+                    'job_key': 'tier3_backfill',
+                    'job_type': 'ai_recovery',
+                    'source_hub': 'coverage',
+                    'label': 'AI Recovery Batch (Tier-3)',
+                    'state': t3_state,
+                    'running': bool(t3.get('running') or t3_state in ('running', 'waiting_cooldown', 'stopping')),
+                    'stage': t3.get('cooldown_message') or t3.get('pause_reason') or str(t3.get('target') or 'partial_first'),
+                    'current_symbol': t3.get('current_symbol') or t3.get('active_key_label'),
+                    'processed': proc,
+                    'total': tot,
+                    'succeeded': int(t3.get('upgraded') or 0),
+                    'failed': int(t3.get('errors') or 0) + int(t3.get('gate_rejected') or 0),
+                    'progress_pct': pct,
+                    'message': f"{proc}/{tot} · {t3.get('upgraded', 0)} verified · {t3.get('gate_rejected', 0)} gate-rej · {t3.get('errors', 0)} err",
+                    'error': t3.get('last_error'),
+                    'started_at': t3.get('started_at'),
+                    'updated_at': t3.get('updated_at'),
+                    'elapsed_sec': float(t3.get('elapsed_seconds') or 0.0),
+                    'logs': list(reversed(t3_logs)),
+                    'cancellable': bool(t3.get('running') or t3_state in ('running', 'waiting_cooldown', 'paused')),
+                })
+
+        # 3. Extract Unlinked PDFs (rule-only)
+        ul = get_extract_unlinked_status()
+        ul_state = str(ul.get('state') or 'idle')
+        if ul.get('running') or int(ul.get('processed') or 0) > 0:
+            tot = int(ul.get('total') or 0)
+            proc = int(ul.get('processed') or 0)
+            pct = round(proc * 100.0 / tot, 1) if tot > 0 else 0.0
+            out.append({
+                'job_key': 'extract_unlinked',
+                'job_type': 'extract_unlinked',
+                'source_hub': 'coverage',
+                'label': 'Extract Unlinked PDFs (0 API)',
+                'state': 'running' if ul.get('running') and ul_state == 'idle' else ul_state,
+                'running': bool(ul.get('running')),
+                'stage': ul.get('pause_reason') or ('Extracting unlinked PDFs' if ul.get('running') else ul_state),
+                'current_symbol': ul.get('current_file') or ul.get('current_symbol'),
+                'processed': proc,
+                'total': tot,
+                'succeeded': int(ul.get('auto_verified') or 0),
+                'failed': int(ul.get('errors') or 0),
+                'progress_pct': pct,
+                'message': f"{proc}/{tot} · {ul.get('auto_verified', 0)} verified · {ul.get('needs_review', 0)} review · {ul.get('errors', 0)} err",
+                'error': ul.get('last_error'),
+                'started_at': ul.get('started_at'),
+                'updated_at': ul.get('finished_at') or ul.get('started_at'),
+                'elapsed_sec': float(ul.get('elapsed_sec') or 0.0),
+                'logs': ul.get('logs') or [],
+                'cancellable': bool(ul.get('running')),
+            })
+    except Exception:
+        pass
+
+    # 4. Local Python Re-Extraction (0 API)
+    try:
+        from .local_reextract import get_local_reextract_status
+        lr = get_local_reextract_status()
+        lr_state = str(lr.get('state') or 'idle')
+        if lr.get('running') or int(lr.get('processed') or 0) > 0:
+            tot = int(lr.get('total') or 0)
+            proc = int(lr.get('processed') or 0)
+            pct = round(proc * 100.0 / tot, 1) if tot > 0 else 0.0
+            out.append({
+                'job_key': 'local_reextract',
+                'job_type': 'local_reextract',
+                'source_hub': 'downloader',
+                'label': f"Local Python Extract ({lr.get('mode', 'pending_and_review')})",
+                'state': lr_state,
+                'running': bool(lr.get('running')),
+                'stage': lr.get('pause_reason') or lr.get('mode') or lr_state,
+                'current_symbol': lr.get('current_symbol') or lr.get('current_file'),
+                'processed': proc,
+                'total': tot,
+                'succeeded': int(lr.get('valid_count') or 0),
+                'failed': int(lr.get('errors') or 0),
+                'progress_pct': pct,
+                'message': f"{proc}/{tot} · {lr.get('valid_count', 0)} valid · {lr.get('fields_filled', 0)} fields · {lr.get('errors', 0)} err",
+                'error': lr.get('last_error'),
+                'started_at': lr.get('started_at'),
+                'updated_at': lr.get('finished_at') or lr.get('started_at'),
+                'elapsed_sec': float(lr.get('elapsed_sec') or 0.0),
+                'logs': lr.get('logs') or [],
+                'cancellable': bool(lr.get('running')),
+            })
+    except Exception:
+        pass
+
+    # 5. Active / paused Download Jobs from SQLite
+    try:
+        from ..db.downloader import list_download_jobs
+        for dj in list_download_jobs(8):
+            if dj.status not in ('running', 'pending', 'paused'):
+                continue
+            tot = int(dj.total_items or 0)
+            done = int(dj.completed_items or 0) + int(dj.skipped_items or 0) + int(dj.failed_items or 0)
+            pct = round(done * 100.0 / tot, 1) if tot > 0 else 0.0
+            out.append({
+                'job_key': f'download:{dj.id}',
+                'job_type': 'download',
+                'source_hub': 'downloader',
+                'label': f'Report Download ({dj.mode})',
+                'state': dj.status,
+                'running': dj.status in ('running', 'pending'),
+                'stage': f'{dj.status} · {dj.id[:8]}',
+                'current_symbol': None,
+                'processed': done,
+                'total': tot,
+                'succeeded': int(dj.completed_items or 0) + int(dj.skipped_items or 0),
+                'failed': int(dj.failed_items or 0),
+                'progress_pct': pct,
+                'message': f'{dj.completed_items} done · {dj.skipped_items} skip · {dj.failed_items} err / {tot}',
+                'error': None,
+                'started_at': dj.started_at or dj.created_at,
+                'updated_at': dj.finished_at or dj.started_at or dj.created_at,
+                'elapsed_sec': 0.0,
+                'logs': list((dj.logs or [])[-30:]),
+                'cancellable': dj.status in ('running', 'pending', 'paused'),
+            })
+    except Exception:
+        pass
+
+    out.sort(key=lambda j: (0 if j.get('running') else (1 if j.get('state') == 'paused' else 2), -(j.get('elapsed_sec') or 0.0), j.get('job_key') or ''))
+    return out
+
+
+def cancel_pipeline_job(job_key: str) -> Tuple[bool, str]:
+    """Cooperatively cancel any job managed by the unified pipeline registry."""
+    if job_key == 'tier3_backfill':
+        from .tier3_backfill import stop_tier3_backfill
+        stop_tier3_backfill()
+        return True, 'Stop requested for AI Recovery batch (finishing active items).'
+    if job_key == 'extract_unlinked':
+        from .tier3_backfill import stop_extract_unlinked
+        stop_extract_unlinked()
+        return True, 'Stop requested for Extract Unlinked job.'
+    if job_key == 'local_reextract':
+        from .local_reextract import stop_local_reextract
+        stop_local_reextract()
+        return True, 'Stop requested for Local Python Extraction job.'
+    if job_key.startswith('download:'):
+        dl_id = job_key.split(':', 1)[1]
+        from .downloader import cancel_download_job
+        res = cancel_download_job(dl_id)
+        if res is None:
+            return False, f'Download job {dl_id} not found.'
+        return True, f'Cancelled download job {dl_id[:8]}.'
+    with _lock:
+        ctrl = _controls.get(job_key)
+        rec = _jobs.get(job_key)
+        if ctrl is None or rec is None:
+            return False, f'Unknown job: {job_key}'
+        if not rec.get('running'):
+            return False, f'Job {job_key} is not running.'
+        ctrl.request_stop()
+        rec['stage'] = 'Stopping'
+        rec['message'] = f'Stop requested for {rec.get("label") or job_key}'
+        rec['updated_at'] = _utc_iso()
+    return True, f'Stop requested for {job_key}.'
+
+
 def list_ops_jobs() -> Dict[str, Any]:
     with _lock:
         items = [s for k in sorted(_jobs.keys()) if (s := _snapshot_unlocked(k)) is not None]
+    pipeline_jobs = _collect_unified_pipeline_jobs()
     active_count = sum(1 for item in items if item.get('running'))
+    active_pipeline_count = sum(1 for item in pipeline_jobs if item.get('running'))
+    paused_pipeline_count = sum(1 for item in pipeline_jobs if item.get('state') == 'paused')
     return {
         'active_count': active_count,
+        'active_pipeline_count': active_pipeline_count,
+        'paused_pipeline_count': paused_pipeline_count,
         'jobs': items,
+        'pipeline_jobs': pipeline_jobs,
         'runtime': get_registered_jobs(),
     }
 
@@ -92,6 +307,9 @@ def start_ops_job(
     *,
     is_async_fn: bool = False,
     stage: str = 'Running',
+    source_hub: str = 'system',
+    job_type: str = 'ops',
+    current_symbol: Optional[str] = None,
 ) -> Tuple[bool, Dict[str, Any]]:
     """Start an independent background job off the asyncio event loop.
 
@@ -110,6 +328,13 @@ def start_ops_job(
         _controls[job_key] = ctrl
         _jobs[job_key] = {
             'job_key': job_key,
+            'source_hub': source_hub,
+            'job_type': job_type,
+            'current_symbol': current_symbol,
+            'processed': 0,
+            'total': 0,
+            'succeeded': 0,
+            'failed': 0,
             'label': label,
             'state': 'running',
             'running': True,

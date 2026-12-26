@@ -38,6 +38,8 @@ import PortfolioOptimizerPage from './components/PortfolioOptimizerPage.js';
 import RecommendationsPage from './components/RecommendationsPage.js';
 import ReportDownloaderPage from './components/ReportDownloaderPage.js';
 import SystemPage from './components/SystemPage.js';
+import { CompactPipelineBanner } from './components/ActiveJobsBar.js';
+import { useOpsJobs } from './lib/useOpsJobs.js';
 import { getThemeTokens } from './theme.js';
 import { useAppearance, type ColorMode } from './lib/appearance.js';
 import { cn } from './lib/utils.js';
@@ -145,6 +147,8 @@ export default function App() {
     symbol: initialNav.symbol,
     tab: initialNav.explorerTab,
   });
+  const [downloaderSymbols, setDownloaderSymbols] = useState<string[] | undefined>(undefined);
+  const globalOps = useOpsJobs();
   const [navHistory, setNavHistory] = useState<NavEntry[]>(() => readInitialNavHistory());
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
@@ -787,6 +791,12 @@ export default function App() {
       <main ref={mainScrollRef} className="flex-1 overflow-y-auto min-w-0 app-scroll bg-[var(--bg-canvas)]">
         <div className="max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-4 space-y-5 min-h-full flex flex-col">
           <div className="flex-1 space-y-5 min-w-0">
+            {activeTab !== 'coverage' && activeTab !== 'downloader' && activeTab !== 'system' && (
+              <CompactPipelineBanner
+                pipelineJobs={globalOps.pipelineJobs}
+                onOpenHub={(hub) => navigateTo({ tab: hub })}
+              />
+            )}
             {activeTab === 'dashboard' && (
               <Dashboard
                 onExplore={(sym) => openExplorer(sym, 'overview')}
@@ -811,9 +821,22 @@ export default function App() {
               />
             )}
             {activeTab === 'coverage' && (
-              <DataCoveragePage onOpenExplorer={(sym) => openExplorer(sym, 'financials')} />
+              <DataCoveragePage
+                onOpenExplorer={(sym) => openExplorer(sym, 'financials')}
+                onOpenDownloader={(syms) => {
+                  setDownloaderSymbols(syms && syms.length > 0 ? [...syms] : undefined);
+                  navigateTo({ tab: 'downloader' });
+                }}
+                onNavigateHub={(hub) => navigateTo({ tab: hub })}
+              />
             )}
-            {activeTab === 'downloader' && <ReportDownloaderPage />}
+            {activeTab === 'downloader' && (
+              <ReportDownloaderPage
+                initialSymbols={downloaderSymbols}
+                onOpenCoverage={() => navigateTo({ tab: 'coverage' })}
+                onNavigateHub={(hub) => navigateTo({ tab: hub })}
+              />
+            )}
             {activeTab === 'label_review' && <LabelReviewPage />}
             {activeTab === 'portfolio' && (
               <PortfolioPage onSelectSymbol={(sym) => openExplorer(sym, 'signal')} />

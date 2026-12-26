@@ -30,12 +30,13 @@ import type {
   DownloadScopeConfig,
   DownloaderLookupResponse,
   LibraryTreeResponse,
+  PipelineReconciliation,
   ReorganizePlanResponse,
 } from '../types.js';
 import { getBadgeClass, useThemeTokens } from '../theme.js';
 import CompanySearchInput from './CompanySearchInput.js';
 import { KpiCard, PageHeader, PageShell, StatusBadge } from './ui/PagePrimitives.js';
-import { AuditDrawer, SectionCard } from './ui/MetricHelp.js';
+import { AuditDrawer, MetricLabel, SectionCard } from './ui/MetricHelp.js';
 import { useOpsJobs } from '../lib/useOpsJobs.js';
 import { ActiveJobsBar, JobStatusPill } from './ActiveJobsBar.js';
 
@@ -55,10 +56,25 @@ const DEFAULT_CONFIG: DownloadScopeConfig = {
   throttle_ms: 1500,
 };
 
-export default function ReportDownloaderPage() {
+interface ReportDownloaderPageProps {
+  initialSymbols?: string[];
+  onOpenCoverage?: () => void;
+  onNavigateHub?: (hub: 'coverage' | 'downloader' | 'system') => void;
+}
+
+export default function ReportDownloaderPage({
+  initialSymbols,
+  onOpenCoverage,
+  onNavigateHub,
+}: ReportDownloaderPageProps = {}) {
   const t = useThemeTokens();
   const [lookup, setLookup] = useState<DownloaderLookupResponse | null>(null);
-  const [config, setConfig] = useState<DownloadScopeConfig>(DEFAULT_CONFIG);
+  const [pipelineCounts, setPipelineCounts] = useState<PipelineReconciliation | null>(null);
+  const [config, setConfig] = useState<DownloadScopeConfig>(() =>
+    initialSymbols && initialSymbols.length > 0
+      ? { ...DEFAULT_CONFIG, who_mode: 'companies', symbols: initialSymbols }
+      : DEFAULT_CONFIG,
+  );
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [companySearch, setCompanySearch] = useState('');
   const [sectorSearch, setSectorSearch] = useState('');
@@ -104,11 +120,25 @@ export default function ReportDownloaderPage() {
   const ops = useOpsJobs({
     onJobCompleted: (j) => {
       setNotice(j.message || `${j.label} completed.`);
+      if (j.job_key === 'library_reorg_apply' || j.job_key === 'reevaluate_queue') {
+        void refreshMeta();
+      }
     },
     onJobFailed: (j) => {
       setError(j.error || j.message || `${j.label} failed.`);
     },
+    onPipelineJobFinished: (pj) => {
+      setNotice(`${pj.label} ${pj.state}. Refreshing pipeline counts.`);
+      void refreshMeta();
+    },
   });
+
+  useEffect(() => {
+    if (initialSymbols && initialSymbols.length > 0) {
+      setConfig((prev) => ({ ...prev, who_mode: 'companies', symbols: initialSymbols }));
+      setStep(1);
+    }
+  }, [initialSymbols]);
 
   const handleBgFeed = async (jobKey: string, url: string, label: string, body?: Record<string, unknown>) => {
     setError(null);
@@ -224,6 +254,7 @@ export default function ReportDownloaderPage() {
       setPresets(pRes.presets || []);
       setLibraryTree(tRes);
       if (sRes && typeof sRes.offline_mode === 'boolean') setOfflineMode(sRes.offline_mode);
+      if (jRes && jRes.pipeline_counts) setPipelineCounts(jRes.pipeline_counts);
       const jobs: DownloadJobRecord[] = jRes.jobs || [];
       setRecentJobs(jobs);
       if (!activeJobDetail && jobs.length > 0) {
@@ -653,13 +684,24 @@ export default function ReportDownloaderPage() {
         title="Report Downloader"
         subtitle="Select companies or sectors, preview filings with fiscal period labels, download with SHA-256 dedupe, and run deterministic extraction."
         actions={
-          <button
-            type="button"
-            onClick={() => handleOpenFolder(null)}
-            className={`px-3 py-1.5 ${t.secondaryBtn} text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5`}
-          >
-            <FolderOpen size={12} /> Open PDFs Folder
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenCoverage && (
+              <button
+                type="button"
+                onClick={onOpenCoverage}
+                className={`px-3 py-1.5 ${t.secondaryBtn} text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5`}
+              >
+                <FileCheck size={12} /> Open Data Coverage
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => handleOpenFolder(null)}
+              className={`px-3 py-1.5 ${t.secondaryBtn} text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5`}
+            >
+              <FolderOpen size={12} /> Open PDFs Folder
+            </button>
+          </div>
         }
       />
 
@@ -680,8 +722,58 @@ export default function ReportDownloaderPage() {
         </div>
       )}
 
-      {/* Top Live Active Processes Bar */}
-      <ActiveJobsBar jobsByKey={ops.jobsByKey} runtimeCount={Object.keys(ops.runtimeJobs).length} />
+      {/* Top Live Active Processes Bar (Unified across Downloader, Data Coverage & System) */}
+      <ActiveJobsBar
+        jobsByKey={ops.jobsByKey}
+        pipelineJobs={ops.pipelineJobs}
+        runtimeCount={Object.keys(ops.runtimeJobs).length}
+        onCancelJob={(jk) => void ops.cancelJob(jk).then((r) => {
+          if (r.message) setNotice(r.message);
+        })}
+        isCancelling={ops.isCancelling}
+        onNavigateHub={onNavigateHub}
+      />
+
+      {/* Shared Pipeline Health Strip (100% Unified with Data Coverage & AI Recovery) */}
+      {pipelineCounts && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 tabular-nums">
+          <KpiCard
+            label={<MetricLabel label="Total Universe" term="universe" customHelp="Common share classes (.N0000/.X0000) matching Data Coverage identically." />}
+            value={pipelineCounts.total_companies ?? lookup?.total_companies ?? 0}
+            subtext={`${pipelineCounts.covered_companies ?? 0} covered`}
+          />
+          <KpiCard
+            label={<MetricLabel label="Verified %" term="coverage pct" customHelp="Auto-verified unique fiscal periods matching Data Coverage." />}
+            value={`${(pipelineCounts.complete_pct ?? 0).toFixed(1)}%`}
+            subtext={`${(pipelineCounts.complete_reports ?? 0).toLocaleString()} / ${(pipelineCounts.total_unique_reports ?? 0).toLocaleString()}`}
+            tone={(pipelineCounts.complete_pct ?? 0) >= 80 ? 'emerald' : 'blue'}
+          />
+          <KpiCard
+            label={<MetricLabel label="Unlinked PDFs" term="unlinked pdfs" customHelp="Existing PDFs on disk in downloaded_files not yet extracted into reports." />}
+            value={pipelineCounts.unlinked_pdfs}
+            subtext={`${pipelineCounts.missing_companies ?? 0} company(s) w/ 0 reports`}
+            tone={pipelineCounts.unlinked_pdfs > 0 ? 'amber' : 'emerald'}
+          />
+          <KpiCard
+            label={<MetricLabel label="Needs Recovery" term="needs recovery" customHelp="Partial + unverified unique periods ready for extraction or AI recovery." />}
+            value={(pipelineCounts.partial_reports ?? 0) + (pipelineCounts.unverified_reports ?? 0)}
+            subtext={`${pipelineCounts.partial_reports ?? 0} partial · ${pipelineCounts.unverified_reports ?? 0} unv`}
+            tone={((pipelineCounts.partial_reports ?? 0) + (pipelineCounts.unverified_reports ?? 0)) > 0 ? 'amber' : 'emerald'}
+          />
+          <KpiCard
+            label={<MetricLabel label="AI-Recovered" term="ai verified" customHelp="Verified reports upgraded via 5-gate math-verified Tier-3 AI extraction." />}
+            value={pipelineCounts.ai_recovered_reports ?? 0}
+            subtext="5-gate verified"
+            tone="blue"
+          />
+          <KpiCard
+            label={<MetricLabel label="Actionable Queue" term="actionable queue" customHelp="Pending workload across partial, unverified, and unlinked PDFs." />}
+            value={pipelineCounts.actionable_queue ?? 0}
+            subtext={(pipelineCounts.paused_download_jobs ?? 0) > 0 ? `${pipelineCounts.paused_download_jobs} paused DL job` : `${pipelineCounts.tracked_downloaded_files.toLocaleString()} tracked`}
+            tone={(pipelineCounts.actionable_queue ?? 0) > 0 ? 'blue' : 'emerald'}
+          />
+        </div>
+      )}
 
       {/* SECTION 1 — Market Prices & Corporate Feeds (Non-Blocking) */}
       <SectionCard

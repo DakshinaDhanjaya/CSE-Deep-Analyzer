@@ -25,6 +25,12 @@ from .job_runtime import (
     register_job,
     unregister_job,
 )
+from .pipeline_counts import (
+    classify_report_row,
+    compute_pipeline_reconciliation,
+    load_deduplicated_classified_reports,
+    normalize_pdf_path,
+)
 from .recompute import recompute_all_scores
 
 AUTO_PAUSE_FAILURE_THRESHOLD = 5
@@ -51,6 +57,7 @@ _tier3_status: Dict[str, Any] = {
     'rejection_reasons': {},
     'active_provider': None,
     'active_key_label': None,
+    'current_symbol': None,
     'active_workers': 0,
     'started_at': None,
     'cooldown_message': None,
@@ -226,171 +233,15 @@ def stop_tier3_backfill() -> Dict[str, Any]:
 
 
 def _classify_report_row(r: Any) -> Dict[str, Any]:
-    top_line = r['revenue'] if r['revenue'] is not None else r['net_interest_income']
-    core_vals = (
-        top_line,
-        r['ebit'],
-        r['net_profit'],
-        r['eps'],
-        r['total_assets'],
-        r['total_equity'],
-        r['total_liabilities'],
-        r['operating_cash_flow'],
-    )
-    core_count = sum(1 for v in core_vals if v is not None)
-    checks_raw = r['extraction_checks_json'] or '[]'
-    try:
-        checks = json.loads(checks_raw)
-    except Exception:
-        checks = []
-
-    err_codes = [c.get('code') for c in checks if c.get('severity') == 'error' and c.get('code')]
-    gate_reason: Optional[str] = None
-    last_attempted_at: Optional[str] = None
-    method = 'Rule'
-    for c in checks:
-        code = c.get('code')
-        msg = str(c.get('message') or '')
-        if code == 'tier3_extraction_method' or 'ai_math_verified' in msg:
-            method = 'AI-Verified'
-        elif code == 'tier2_extraction_method' or 'extraction_method=pdfplumber' in msg:
-            if method != 'AI-Verified':
-                method = 'PDFPlumber'
-        elif code == 'tier3_gate_rejection':
-            parts = msg.split('|tier3_attempted:')
-            gate_reason = parts[0]
-            if len(parts) > 1:
-                last_attempted_at = parts[1]
-
-    if r['extraction_status'] == 'auto_verified':
-        bucket = 'complete'
-    elif (
-        core_count >= 4
-        and 'statement_not_found' not in err_codes
-        and 'scanned_pdf_unsupported' not in err_codes
-    ):
-        bucket = 'partial'
-    else:
-        bucket = 'unverified'
-
-    return {
-        'id': r['id'],
-        'symbol': r['symbol'],
-        'fiscal_year': r['fiscal_year'],
-        'period': r['period'],
-        'level': r['level'],
-        'pdf_path': r['pdf_path'],
-        'period_end_date': r['period_end_date'],
-        'fiscal_year_end_month': r['fiscal_year_end_month'],
-        'extraction_status': r['extraction_status'],
-        'units_source': r['units_source'] if 'units_source' in r.keys() else None,
-        'bucket': bucket,
-        'core_fields_count': core_count,
-        'extraction_method': method,
-        'error_codes': err_codes,
-        'ai_gate_reason': gate_reason,
-        'last_attempted_at': last_attempted_at,
-        'has_fcf_and_debt': (r['free_cash_flow'] is not None and r['total_debt'] is not None),
-        'extraction_checks_json': checks_raw,
-    }
+    return classify_report_row(r)
 
 
 def _load_deduplicated_classified_reports() -> List[Dict[str, Any]]:
-    db = get_db()
-    rows = db.execute(
-        """
-        SELECT id, symbol, fiscal_year, period, level, pdf_path, period_end_date,
-               fiscal_year_end_month, extraction_status, units_source, extraction_checks_json,
-               revenue, net_interest_income, ebit, net_profit, eps,
-               total_assets, total_equity, total_liabilities, operating_cash_flow,
-               free_cash_flow, total_debt
-        FROM reports
-        ORDER BY
-          CASE WHEN units_source = 'manual' THEN 0
-               WHEN extraction_status = 'auto_verified' THEN 1
-               ELSE 2 END ASC,
-          CASE WHEN level = 'Group' THEN 0 ELSE 1 END ASC,
-          fiscal_year DESC
-        """
-    ).fetchall()
-    seen_keys: set[tuple[str, int, str]] = set()
-    out: List[Dict[str, Any]] = []
-    for r in rows:
-        dedup_key = (str(r['symbol']), int(r['fiscal_year']), str(r['period']))
-        if dedup_key in seen_keys:
-            continue
-        seen_keys.add(dedup_key)
-        out.append(_classify_report_row(r))
-    return out
+    return load_deduplicated_classified_reports()
 
 
-def _compute_pipeline_reconciliation() -> Dict[str, int]:
-    db = get_db()
-    pdf_dir = Path.cwd() / 'data' / 'pdfs'
-    disk_pdfs = 0
-    if pdf_dir.exists():
-        for _root, _dirs, files in os.walk(pdf_dir):
-            for fn in files:
-                if fn.lower().endswith('.pdf'):
-                    disk_pdfs += 1
-    tracked = 0
-    unlinked = 0
-    try:
-        tracked = int(db.execute('SELECT COUNT(*) FROM downloaded_files').fetchone()[0] or 0)
-        rep_paths = {
-            str(Path(r[0]).resolve()).lower()
-            for r in db.execute("SELECT DISTINCT pdf_path FROM reports WHERE pdf_path IS NOT NULL AND TRIM(pdf_path) != ''").fetchall()
-        }
-        dl_paths = [
-            str(Path(r[0]).resolve()).lower()
-            for r in db.execute("SELECT local_path FROM downloaded_files WHERE local_path IS NOT NULL AND TRIM(local_path) != ''").fetchall()
-        ]
-        unlinked = sum(1 for p in dl_paths if p not in rep_paths)
-    except Exception:
-        pass
-    linked_reports = int(db.execute('SELECT COUNT(*) FROM reports').fetchone()[0] or 0)
-    unique_report_pdfs = len(rep_paths) if tracked or 'rep_paths' in locals() else 0
-    dual_class_siblings = 0
-    deduped_group_company = 0
-    try:
-        dual_class_siblings = int(
-            db.execute(
-                """
-                SELECT COUNT(*) FROM (
-                    SELECT pdf_path, COUNT(*) AS cnt
-                    FROM reports
-                    WHERE pdf_path IS NOT NULL AND TRIM(pdf_path) != ''
-                    GROUP BY pdf_path
-                    HAVING cnt > 1
-                )
-                """
-            ).fetchone()[0]
-            or 0
-        )
-        deduped_group_company = int(
-            db.execute(
-                """
-                SELECT COALESCE(SUM(cnt - 1), 0) FROM (
-                    SELECT symbol, fiscal_year, period, COUNT(*) AS cnt
-                    FROM reports
-                    GROUP BY symbol, fiscal_year, period
-                    HAVING cnt > 1
-                )
-                """
-            ).fetchone()[0]
-            or 0
-        )
-    except Exception:
-        pass
-    return {
-        'disk_pdfs': disk_pdfs,
-        'tracked_downloaded_files': tracked,
-        'unique_report_pdfs': unique_report_pdfs,
-        'linked_reports': linked_reports,
-        'unlinked_pdfs': unlinked,
-        'dual_class_sibling_rows': dual_class_siblings,
-        'deduped_group_company_rows': deduped_group_company,
-    }
+def _compute_pipeline_reconciliation() -> Dict[str, Any]:
+    return compute_pipeline_reconciliation()
 
 
 def get_verification_summary() -> Dict[str, Any]:
@@ -461,7 +312,7 @@ def get_verification_summary() -> Dict[str, Any]:
             'ai_gate_failed': unv_gate,
             'other': unv_other,
         },
-        'reconciliation': _compute_pipeline_reconciliation(),
+        'reconciliation': compute_pipeline_reconciliation(classified_items=items),
     }
 
 
@@ -786,6 +637,7 @@ def run_tier3_ai_backfill(
                 with _tier3_lock:
                     if _tier3_status['stop_requested']:
                         return
+                    _tier3_status['current_symbol'] = f"{sym} {cand['fiscal_year']} {cand['period']}"
                 try:
                     with AI_RECOVERY_SEM:
                         if _tier3_ctrl.is_stopped():
@@ -1000,6 +852,7 @@ def run_tier3_ai_backfill(
             _tier3_status['running'] = False
             _tier3_status['paused'] = False
             _tier3_status['active_workers'] = 0
+            _tier3_status['current_symbol'] = None
             _tier3_status['cooldown_message'] = None
             _tier3_status['state'] = (
                 'stopped'
@@ -1065,6 +918,7 @@ def start_tier3_backfill_async(
 
 
 _unlinked_lock = threading.Lock()
+_unlinked_started_mono: Optional[float] = None
 _unlinked_status: Dict[str, Any] = {
     'running': False,
     'total': 0,
@@ -1073,26 +927,62 @@ _unlinked_status: Dict[str, Any] = {
     'needs_review': 0,
     'errors': 0,
     'current_file': None,
+    'current_symbol': None,
     'last_error': None,
+    'started_at': None,
     'finished_at': None,
+    'elapsed_sec': 0.0,
+    'logs': [],
     'job_id': None,
 }
+
+
+def _append_unlinked_log(msg: str) -> None:
+    stamp = datetime.now(timezone.utc).strftime('%H:%M:%S')
+    with _unlinked_lock:
+        logs: List[str] = _unlinked_status.setdefault('logs', [])
+        logs.append(f'[{stamp}] {str(msg)[:240]}')
+        if len(logs) > 80:
+            del logs[:-80]
 
 
 def get_extract_unlinked_status() -> Dict[str, Any]:
     with _unlinked_lock:
         out = dict(_unlinked_status)
+        out['logs'] = list(_unlinked_status.get('logs') or [])
+        if out.get('running') and _unlinked_started_mono is not None:
+            out['elapsed_sec'] = round(max(0.0, time.monotonic() - _unlinked_started_mono), 1)
     out['state'] = _unlinked_ctrl.state
     out['pause_reason'] = _unlinked_ctrl.pause_reason
     return out
 
 
+def pause_extract_unlinked(reason: str = 'manual') -> Dict[str, Any]:
+    _unlinked_ctrl.request_pause(reason=reason)
+    _append_unlinked_log(f'Pause requested ({reason})')
+    return get_extract_unlinked_status()
+
+
+def resume_extract_unlinked() -> Dict[str, Any]:
+    _unlinked_ctrl.request_resume()
+    _append_unlinked_log('Resume requested')
+    return get_extract_unlinked_status()
+
+
+def stop_extract_unlinked() -> Dict[str, Any]:
+    _unlinked_ctrl.request_stop()
+    _append_unlinked_log('Stop requested (finishing active item)')
+    return get_extract_unlinked_status()
+
+
 def _run_extract_unlinked_worker(job_id: Optional[str] = None, limit: int = 1000) -> None:
+    global _unlinked_started_mono
     from ..extraction.pipeline import extract_and_save_pdf
     from ..db.prices import get_prices_by_symbol
 
     _unlinked_ctrl.reset(state='running')
     register_job('extract_unlinked', _unlinked_ctrl, threading.current_thread())
+    _append_unlinked_log('Scanning unlinked PDFs for rule-only extraction')
     try:
         db = get_db()
         comp_map = {c.symbol: c for c in list_companies()}
@@ -1105,10 +995,11 @@ def _run_extract_unlinked_worker(job_id: Optional[str] = None, limit: int = 1000
             if r['extraction_status'] == 'auto_verified' or (r['units_source'] or '').lower() == 'manual'
         }
         linked_paths = {
-            str(Path(r['pdf_path']).resolve()).lower()
+            normalize_pdf_path(r['pdf_path'])
             for r in rep_rows
             if r['pdf_path'] and str(r['pdf_path']).strip()
         }
+        linked_paths.discard('')
 
         candidates: List[Dict[str, Any]] = []
         if job_id:
@@ -1137,8 +1028,8 @@ def _run_extract_unlinked_worker(job_id: Optional[str] = None, limit: int = 1000
             lp = str(r['local_path'])
             if not Path(lp).exists():
                 continue
-            np = str(Path(lp).resolve()).lower()
-            if np in seen_paths or (not job_id and np in linked_paths):
+            np = normalize_pdf_path(lp)
+            if not np or np in seen_paths or (not job_id and np in linked_paths):
                 continue
             seen_paths.add(np)
             sym = str(r['symbol'])
@@ -1161,24 +1052,30 @@ def _run_extract_unlinked_worker(job_id: Optional[str] = None, limit: int = 1000
 
         with _unlinked_lock:
             _unlinked_status['total'] = len(candidates)
+        _append_unlinked_log(f'Queued {len(candidates)} unlinked PDF(s)')
 
         for idx, cand in enumerate(candidates, start=1):
             if _unlinked_ctrl.is_stopped() or not _unlinked_ctrl.wait_if_paused(poll_sec=0.2):
+                _unlinked_ctrl.mark_stopped()
                 break
             sym = cand['symbol']
             lp = cand['local_path']
+            label = f"{sym} {cand['fiscal_year'] or ''} {cand['period'] or ''}".strip()
             with _unlinked_lock:
-                _unlinked_status['current_file'] = f"{sym} {cand['fiscal_year'] or ''} {cand['period'] or ''}".strip()
+                _unlinked_status['current_file'] = label
+                _unlinked_status['current_symbol'] = sym
             comp = comp_map.get(sym)
             if comp is None:
                 with _unlinked_lock:
                     _unlinked_status['processed'] += 1
                     _unlinked_status['errors'] += 1
+                _append_unlinked_log(f'SKIP missing company record: {label}')
                 continue
             try:
                 prices = get_prices_by_symbol(sym, 120)
                 with PDF_EXTRACT_SEM:
                     if _unlinked_ctrl.is_stopped():
+                        _unlinked_ctrl.mark_stopped()
                         break
                     ext_res, _ = extract_and_save_pdf(
                         lp,
@@ -1190,38 +1087,58 @@ def _run_extract_unlinked_worker(job_id: Optional[str] = None, limit: int = 1000
                         gemini_fallback=False,
                     )
                 ext_st = ext_res.extraction_status
-                # Update matching download_items rows so Downloader reflects result immediately
+                # Update matching download_items rows inside a short explicit transaction
                 if cand['item_id']:
-                    db.execute(
-                        'UPDATE download_items SET extraction_status = ? WHERE id = ?',
-                        (ext_st, cand['item_id']),
-                    )
-                    db.commit()
+                    with transaction(db):
+                        db.execute(
+                            'UPDATE download_items SET extraction_status = ? WHERE id = ?',
+                            (ext_st, cand['item_id']),
+                        )
                 with _unlinked_lock:
                     if ext_st == 'auto_verified':
                         _unlinked_status['auto_verified'] += 1
                     else:
                         _unlinked_status['needs_review'] += 1
+                _append_unlinked_log(f'{label} -> {ext_st}')
             except Exception as exc:
                 with _unlinked_lock:
                     _unlinked_status['errors'] += 1
                     _unlinked_status['last_error'] = str(exc)[:200]
+                _append_unlinked_log(f'ERROR {label}: {str(exc)[:140]}')
             with _unlinked_lock:
                 _unlinked_status['processed'] += 1
             if idx % 15 == 0:
                 gc.collect()
+
+        if _unlinked_ctrl.is_stopped():
+            _unlinked_ctrl.mark_stopped()
+            _append_unlinked_log('Stopped cleanly between items')
+        else:
+            _unlinked_ctrl.mark_completed()
+            _append_unlinked_log('Completed unlinked extraction batch')
+    except Exception as exc:
+        _unlinked_ctrl.mark_failed(str(exc)[:200])
+        with _unlinked_lock:
+            _unlinked_status['last_error'] = str(exc)[:200]
+        _append_unlinked_log(f'FAILED: {str(exc)[:160]}')
     finally:
         unregister_job('extract_unlinked')
         with _unlinked_lock:
+            if _unlinked_started_mono is not None:
+                _unlinked_status['elapsed_sec'] = round(max(0.0, time.monotonic() - _unlinked_started_mono), 1)
+                _unlinked_started_mono = None
             _unlinked_status['running'] = False
             _unlinked_status['current_file'] = None
+            _unlinked_status['current_symbol'] = None
             _unlinked_status['finished_at'] = _now_iso()
 
 
 def start_extract_unlinked_async(job_id: Optional[str] = None, limit: int = 1000) -> bool:
+    global _unlinked_started_mono
     with _unlinked_lock:
         if _unlinked_status['running']:
             return False
+        _unlinked_started_mono = time.monotonic()
         _unlinked_status.update(
             {
                 'running': True,
@@ -1231,14 +1148,19 @@ def start_extract_unlinked_async(job_id: Optional[str] = None, limit: int = 1000
                 'needs_review': 0,
                 'errors': 0,
                 'current_file': None,
+                'current_symbol': None,
                 'last_error': None,
+                'started_at': _now_iso(),
                 'finished_at': None,
+                'elapsed_sec': 0.0,
+                'logs': [],
                 'job_id': job_id,
             }
         )
     t = threading.Thread(
         target=_run_extract_unlinked_worker,
         kwargs={'job_id': job_id, 'limit': limit},
+        name='extract-unlinked',
         daemon=True,
     )
     t.start()

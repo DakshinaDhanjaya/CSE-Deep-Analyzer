@@ -16,16 +16,20 @@ from ..extraction.key_pool import (
     test_api_key,
     update_api_key,
 )
+from ..services.ops_jobs import start_ops_job
 from ..services.tier3_backfill import (
     get_tier3_backfill_status,
     get_verification_summary,
     list_verification_reports,
+    pause_extract_unlinked,
     pause_tier3_backfill,
+    resume_extract_unlinked,
     resume_tier3_backfill,
     retry_single_report_tier3,
     start_extract_unlinked_async,
     get_extract_unlinked_status,
     start_tier3_backfill_async,
+    stop_extract_unlinked,
     stop_tier3_backfill,
 )
 
@@ -121,13 +125,34 @@ def reenable_exhausted():
 @router.post('/ai-keys/enable-and-verify-all')
 def bulk_enable_and_verify_keys(
     body: Optional[EnableAndVerifyAllBody] = Body(default=None),
+    background: bool = Query(default=False),
 ):
     opts = body or EnableAndVerifyAllBody()
-    summary = enable_and_verify_all_keys(
-        include_manual=opts.include_manual,
-        exhausted_only=opts.exhausted_only,
-    )
-    return {**summary, 'items': list_api_keys_masked()}
+
+    def _do_verify():
+        summary = enable_and_verify_all_keys(
+            include_manual=opts.include_manual,
+            exhausted_only=opts.exhausted_only,
+        )
+        msg = f"{summary.get('ready_count', 0)} / {summary.get('total_checked', 0)} keys enabled & READY"
+        return {**summary, 'items': list_api_keys_masked(), 'message': msg}
+
+    if background:
+        lbl = 'Re-check Exhausted AI Keys' if opts.exhausted_only else 'Enable & Verify All AI Keys'
+        started, job = start_ops_job(
+            'verify_all_keys',
+            lbl,
+            _do_verify,
+            stage='Testing provider API keys',
+            source_hub='coverage',
+            job_type='key_verify',
+        )
+        return JSONResponse(
+            status_code=202,
+            content={'started': started, 'already_running': not started, 'job_key': 'verify_all_keys', 'job': job},
+        )
+
+    return _do_verify()
 
 
 @router.get('/ai-keys/{key_id}/models')
@@ -197,7 +222,21 @@ def verification_reports(
 
 
 @router.post('/tier3-retry-single/{report_id}')
-def retry_single(report_id: str):
+def retry_single(report_id: str, background: bool = Query(default=False)):
+    if background:
+        job_key = f'tier3_single:{report_id}'
+        started, job = start_ops_job(
+            job_key,
+            f'AI Retry ({report_id[:8]})',
+            lambda: retry_single_report_tier3(report_id),
+            stage='Running Tier-3 math-verified extraction',
+            source_hub='coverage',
+            job_type='ai_retry_single',
+        )
+        return JSONResponse(
+            status_code=202,
+            content={'started': started, 'already_running': not started, 'job_key': job_key, 'job': job},
+        )
     return retry_single_report_tier3(report_id)
 
 
@@ -267,5 +306,21 @@ def extract_unlinked(payload: Optional[ExtractUnlinkedPayload] = Body(default=No
     started = start_extract_unlinked_async(job_id=job_id, limit=limit)
     return {
         'started': started,
+        'already_running': not started,
         'status': get_extract_unlinked_status(),
     }
+
+
+@router.post('/extract-unlinked/pause')
+def extract_unlinked_pause():
+    return {'status': pause_extract_unlinked()}
+
+
+@router.post('/extract-unlinked/resume')
+def extract_unlinked_resume():
+    return {'status': resume_extract_unlinked()}
+
+
+@router.post('/extract-unlinked/stop')
+def extract_unlinked_stop():
+    return {'status': stop_extract_unlinked()}

@@ -7,13 +7,13 @@ from ..db.reports import list_all_reports
 from ..db.scores import list_all_scores
 from ..db.settings import get_settings
 from ..models import CompanyCoverageRow, ReportRecord
+from .pipeline_counts import compute_pipeline_reconciliation
+from .sectors import is_common_company, normalize_sector
 from .validators import select_scoring_reports
-
-COMMON_SHARE_RE = re.compile(r'\.(N0000|X0000)$', re.IGNORECASE)
 
 
 def is_common_share_symbol(symbol: str) -> bool:
-    return bool(COMMON_SHARE_RE.search(symbol.strip()))
+    return is_common_company(symbol)
 
 
 def get_data_coverage_rows() -> List[CompanyCoverageRow]:
@@ -23,36 +23,52 @@ def get_data_coverage_rows() -> List[CompanyCoverageRow]:
 
     reports_by_sym: Dict[str, List[ReportRecord]] = {}
     for r in reports:
-        reports_by_sym.setdefault(r.symbol, []).append(r)
+        reports_by_sym.setdefault(r.symbol.upper(), []).append(r)
 
-    score_map = {s.symbol: s for s in scores}
+    score_map = {s.symbol.upper(): s for s in scores}
     rows: List[CompanyCoverageRow] = []
 
     for company in companies:
-        if not is_common_share_symbol(company.symbol):
+        sym_up = company.symbol.upper()
+        if not is_common_share_symbol(sym_up):
             continue
-        sym_reports = reports_by_sym.get(company.symbol, [])
-        annual_count = sum(1 for r in sym_reports if r.period == 'Annual')
-        quarterly_count = sum(1 for r in sym_reports if r.period in ('Q1', 'Q2', 'Q3', 'Q4'))
+        sym_reports = reports_by_sym.get(sym_up, [])
+        # Deduplicate Group vs Company rows per (fiscal_year, period) so counts align with verification summary
+        dedup_map: Dict[tuple, ReportRecord] = {}
+        for r in sorted(
+            sym_reports,
+            key=lambda x: (
+                0 if (x.units_source or '').lower() == 'manual' else (1 if x.extraction_status == 'auto_verified' else 2),
+                0 if x.level == 'Group' else 1,
+                -int(x.fiscal_year),
+            ),
+        ):
+            dk = (int(r.fiscal_year), str(r.period))
+            if dk not in dedup_map:
+                dedup_map[dk] = r
+        dedup_reports = list(dedup_map.values())
+
+        annual_count = sum(1 for r in dedup_reports if r.period == 'Annual')
+        quarterly_count = sum(1 for r in dedup_reports if r.period in ('Q1', 'Q2', 'Q3', 'Q4'))
         units_confirmed = sum(
             1
-            for r in sym_reports
+            for r in dedup_reports
             if r.needs_unit_confirmation == 0 and r.units_source != 'legacy_unverified'
         )
-        valid_count = sum(1 for r in sym_reports if r.status == 'valid')
-        review_count = sum(1 for r in sym_reports if r.status != 'valid')
+        valid_count = sum(1 for r in dedup_reports if r.status == 'valid' or r.extraction_status == 'auto_verified')
+        review_count = sum(1 for r in dedup_reports if not (r.status == 'valid' or r.extraction_status == 'auto_verified'))
         bundle = select_scoring_reports(sym_reports)
         ttm_available = bundle.is_ttm or (
             len(bundle.quarterly_history) >= 4
             and len({q.period for q in bundle.quarterly_history[:4]}) >= 4
         )
-        score = score_map.get(company.symbol)
+        score = score_map.get(sym_up)
 
         rows.append(
             CompanyCoverageRow(
                 symbol=company.symbol,
                 name=company.name,
-                sector=company.sector,
+                sector=normalize_sector(company.sector),
                 is_sp_sl20=company.is_sp_sl20 == 1,
                 market_cap=company.market_cap,
                 annual_reports_saved=annual_count,
@@ -79,6 +95,7 @@ def get_ingestion_status() -> Dict[str, Any]:
     coverage = get_data_coverage_rows()
     queue_counts = get_queue_counts()
     failed_jobs = list_failed_jobs(100)
+    reconciliation = compute_pipeline_reconciliation()
     today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
     requests_count = get_daily_usage(today)
 
@@ -105,6 +122,7 @@ def get_ingestion_status() -> Dict[str, Any]:
             'rating_eligible_companies': sum(1 for r in coverage if r.rating_eligible),
             'technical_only_companies': sum(1 for r in coverage if r.technical_only),
         },
+        'reconciliation': reconciliation,
         'coverage': [r.model_dump() for r in coverage],
         'failed_jobs': [j.model_dump() for j in failed_jobs],
     }

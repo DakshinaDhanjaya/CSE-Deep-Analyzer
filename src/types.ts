@@ -816,6 +816,30 @@ export interface AiControlSettings {
   concurrency?: number;
 }
 
+export interface PipelineReconciliation {
+  disk_pdfs: number;
+  tracked_downloaded_files: number;
+  unique_report_pdfs?: number;
+  linked_reports: number;
+  unlinked_pdfs: number;
+  unlinked_missing_on_disk?: number;
+  dual_class_sibling_rows: number;
+  deduped_group_company_rows?: number;
+  total_companies?: number;
+  covered_companies?: number;
+  missing_companies?: number;
+  total_unique_reports?: number;
+  complete_reports?: number;
+  complete_pct?: number;
+  partial_reports?: number;
+  unverified_reports?: number;
+  ai_recovered_reports?: number;
+  actionable_queue?: number;
+  active_download_jobs?: number;
+  paused_download_jobs?: number;
+  failed_download_items?: number;
+}
+
 export interface VerificationSummary {
   total_reports: number;
   goal_80_remaining: number;
@@ -840,13 +864,7 @@ export interface VerificationSummary {
     ai_gate_failed: number;
     other: number;
   };
-  reconciliation?: {
-    disk_pdfs: number;
-    tracked_downloaded_files: number;
-    linked_reports: number;
-    unlinked_pdfs: number;
-    dual_class_sibling_rows: number;
-  };
+  reconciliation?: PipelineReconciliation;
 }
 
 export interface VerificationReportItem {
@@ -927,6 +945,7 @@ export interface IngestionStatusResponse {
     rating_eligible_companies: number;
     technical_only_companies: number;
   };
+  reconciliation?: PipelineReconciliation;
   coverage: CompanyCoverageRow[];
   failed_jobs: IngestionJobItem[];
 }
