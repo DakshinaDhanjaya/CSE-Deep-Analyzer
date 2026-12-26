@@ -19,6 +19,7 @@ from .macro_sources import (
     compute_staleness_days,
     compute_top10_macro_score,
     enrich_indicator_freshness,
+    extract_missing_top10_from_evidence,
     fetch_all_official_indicators,
     fetch_live_sl_official_evidence,
     save_official_indicator,
@@ -190,26 +191,90 @@ def ensure_event_overlays_table(conn: sqlite3.Connection) -> None:
             confidence REAL NOT NULL DEFAULT 0.75,
             source_url TEXT,
             verified INTEGER NOT NULL DEFAULT 0,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            notes TEXT,
             created_at TEXT NOT NULL
         )
         '''
     )
+    cols = {r['name'] for r in conn.execute('PRAGMA table_info(macro_event_overlays)').fetchall()}
+    if 'is_active' not in cols:
+        conn.execute('ALTER TABLE macro_event_overlays ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1')
+    if 'notes' not in cols:
+        conn.execute('ALTER TABLE macro_event_overlays ADD COLUMN notes TEXT')
+
+
+def _event_row_to_dict(r: sqlite3.Row, now_dt: Optional[datetime] = None) -> Dict[str, Any]:
+    now = now_dt or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    keys = r.keys() if hasattr(r, 'keys') else ()
+    try:
+        sectors = json.loads(r['sectors_json'] or '[]')
+    except Exception:
+        sectors = []
+    try:
+        symbols = json.loads(r['symbols_json'] or '[]')
+    except Exception:
+        symbols = []
+    is_active = bool(r['is_active']) if 'is_active' in keys and r['is_active'] is not None else True
+    eff = _parse_event_date(str(r['effective_from']))
+    exp = _parse_event_date(str(r['expires_at']))
+    is_expired = exp is not None and now > exp
+    is_upcoming = eff is not None and now < eff
+    status = 'inactive' if not is_active else 'expired' if is_expired else 'upcoming' if is_upcoming else 'active'
+    return {
+        'id': str(r['id']),
+        'title': str(r['title']),
+        'category': str(r['category']),
+        'effective_from': str(r['effective_from']),
+        'expires_at': str(r['expires_at']),
+        'sectors': sectors if isinstance(sectors, list) else [],
+        'symbols': symbols if isinstance(symbols, list) else [],
+        'score_delta': round(clamp(float(r['score_delta'] or 0.0), -10.0, 10.0), 2),
+        'confidence': round(clamp(float(r['confidence'] if r['confidence'] is not None else 0.75), 0.1, 1.0), 2),
+        'source_url': str(r['source_url'] or ''),
+        'verified': bool(r['verified']),
+        'is_active': is_active,
+        'notes': str(r['notes'] or '') if 'notes' in keys and r['notes'] is not None else '',
+        'created_at': str(r['created_at'] or '') if 'created_at' in keys else '',
+        'status': status,
+    }
 
 
 def upsert_event_overlay(conn: sqlite3.Connection, event: Dict[str, Any]) -> Dict[str, Any]:
     ensure_event_overlays_table(conn)
-    eid = str(event['id']).strip()
+    title = str(event.get('title') or '').strip()[:160]
+    if not title:
+        raise ValueError('Event title is required.')
+    eff_raw = str(event.get('effective_from') or '').strip()[:32]
+    exp_raw = str(event.get('expires_at') or '').strip()[:32]
+    eff_dt = _parse_event_date(eff_raw)
+    exp_dt = _parse_event_date(exp_raw)
+    if eff_dt is None or exp_dt is None:
+        raise ValueError('effective_from and expires_at must be valid YYYY-MM-DD dates.')
+    if eff_dt > exp_dt:
+        raise ValueError('effective_from must be on or before expires_at.')
+    raw_id = str(event.get('id') or '').strip()
+    if not raw_id:
+        slug = re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')[:40] or 'macro-event'
+        raw_id = f'{slug}-{eff_raw[:10]}'
     now_iso = datetime.now(timezone.utc).isoformat()
-    score_delta = round(clamp(float(event.get('score_delta') or 0.0), -10.0, 10.0), 2)
+    raw_delta = event.get('score_delta') if event.get('score_delta') is not None else event.get('impact_score')
+    score_delta = round(clamp(float(raw_delta if raw_delta is not None else 0.0), -10.0, 10.0), 2)
     confidence = round(clamp(float(event.get('confidence') if event.get('confidence') is not None else 0.75), 0.1, 1.0), 2)
-    sectors = [normalize_sector(str(s)) for s in (event.get('sectors') or []) if str(s).strip()]
+    raw_sectors = event.get('sectors') if event.get('sectors') is not None else (event.get('affected_sectors') or [])
+    sectors = [normalize_sector(str(s)) for s in raw_sectors if str(s).strip()]
     symbols = [str(s).strip().upper() for s in (event.get('symbols') or []) if str(s).strip()]
+    category = str(event.get('category') or event.get('event_type') or 'political_stability').strip()[:60]
+    is_active = 1 if event.get('is_active', True) else 0
+    notes = str(event.get('notes') or '').strip()[:500]
     conn.execute(
         '''
         INSERT INTO macro_event_overlays (
             id, title, category, effective_from, expires_at, sectors_json, symbols_json,
-            score_delta, confidence, source_url, verified, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            score_delta, confidence, source_url, verified, is_active, notes, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             title = excluded.title,
             category = excluded.category,
@@ -220,37 +285,86 @@ def upsert_event_overlay(conn: sqlite3.Connection, event: Dict[str, Any]) -> Dic
             score_delta = excluded.score_delta,
             confidence = excluded.confidence,
             source_url = excluded.source_url,
-            verified = excluded.verified
+            verified = excluded.verified,
+            is_active = excluded.is_active,
+            notes = excluded.notes
         ''',
         (
-            eid,
-            str(event.get('title') or eid)[:160],
-            str(event.get('category') or 'political_stability'),
-            str(event['effective_from'])[:32],
-            str(event['expires_at'])[:32],
+            raw_id,
+            title,
+            category,
+            eff_raw,
+            exp_raw,
             json.dumps(sectors),
             json.dumps(symbols),
             score_delta,
             confidence,
             str(event.get('source_url') or '')[:280],
             1 if event.get('verified') else 0,
+            is_active,
+            notes,
             now_iso,
         ),
     )
     conn.commit()
-    return {
-        'id': eid,
-        'title': str(event.get('title') or eid)[:160],
-        'category': str(event.get('category') or 'political_stability'),
-        'effective_from': str(event['effective_from'])[:32],
-        'expires_at': str(event['expires_at'])[:32],
+    row = conn.execute('SELECT * FROM macro_event_overlays WHERE id = ?', (raw_id,)).fetchone()
+    return _event_row_to_dict(row) if row is not None else {
+        'id': raw_id,
+        'title': title,
+        'category': category,
+        'effective_from': eff_raw,
+        'expires_at': exp_raw,
         'sectors': sectors,
         'symbols': symbols,
         'score_delta': score_delta,
         'confidence': confidence,
         'source_url': str(event.get('source_url') or '')[:280],
         'verified': bool(event.get('verified')),
+        'is_active': bool(is_active),
+        'notes': notes,
+        'status': 'active' if is_active else 'inactive',
     }
+
+
+def list_all_event_overlays(
+    conn: Optional[sqlite3.Connection] = None,
+    now_dt: Optional[datetime] = None,
+) -> List[Dict[str, Any]]:
+    db = conn or get_db()
+    ensure_event_overlays_table(db)
+    rows = db.execute('SELECT * FROM macro_event_overlays ORDER BY created_at DESC, expires_at DESC').fetchall()
+    return [_event_row_to_dict(r, now_dt=now_dt) for r in rows]
+
+
+def update_event_overlay(
+    conn: sqlite3.Connection,
+    event_id: str,
+    patch: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    ensure_event_overlays_table(conn)
+    row = conn.execute('SELECT * FROM macro_event_overlays WHERE id = ?', (event_id,)).fetchone()
+    if row is None:
+        return None
+    cur = _event_row_to_dict(row)
+    merged = {**cur}
+    for k in ('title', 'category', 'effective_from', 'expires_at', 'sectors', 'symbols', 'score_delta', 'confidence', 'source_url', 'verified', 'is_active', 'notes'):
+        if k in patch and patch[k] is not None:
+            merged[k] = patch[k]
+    if 'impact_score' in patch and patch['impact_score'] is not None:
+        merged['score_delta'] = patch['impact_score']
+    if 'affected_sectors' in patch and patch['affected_sectors'] is not None:
+        merged['sectors'] = patch['affected_sectors']
+    if 'event_type' in patch and patch['event_type'] is not None:
+        merged['category'] = patch['event_type']
+    merged['id'] = event_id
+    return upsert_event_overlay(conn, merged)
+
+
+def delete_event_overlay(conn: sqlite3.Connection, event_id: str) -> bool:
+    ensure_event_overlays_table(conn)
+    cur = conn.execute('DELETE FROM macro_event_overlays WHERE id = ?', (event_id,))
+    conn.commit()
+    return cur.rowcount > 0
 
 
 def _parse_event_date(raw: Optional[str]) -> Optional[datetime]:
@@ -281,35 +395,16 @@ def list_active_event_overlays(
     rows = db.execute('SELECT * FROM macro_event_overlays ORDER BY expires_at ASC').fetchall()
     active: List[Dict[str, Any]] = []
     for r in rows:
-        eff = _parse_event_date(str(r['effective_from']))
-        exp = _parse_event_date(str(r['expires_at']))
+        item = _event_row_to_dict(r, now_dt=now)
+        if not item['is_active']:
+            continue
+        eff = _parse_event_date(item['effective_from'])
+        exp = _parse_event_date(item['expires_at'])
         if exp is None or now > exp:
             continue
         if eff is not None and now < eff:
             continue
-        try:
-            sectors = json.loads(r['sectors_json'] or '[]')
-        except Exception:
-            sectors = []
-        try:
-            symbols = json.loads(r['symbols_json'] or '[]')
-        except Exception:
-            symbols = []
-        active.append(
-            {
-                'id': str(r['id']),
-                'title': str(r['title']),
-                'category': str(r['category']),
-                'effective_from': str(r['effective_from']),
-                'expires_at': str(r['expires_at']),
-                'sectors': sectors if isinstance(sectors, list) else [],
-                'symbols': symbols if isinstance(symbols, list) else [],
-                'score_delta': round(clamp(float(r['score_delta'] or 0.0), -10.0, 10.0), 2),
-                'confidence': round(clamp(float(r['confidence'] if r['confidence'] is not None else 0.75), 0.1, 1.0), 2),
-                'source_url': str(r['source_url'] or ''),
-                'verified': bool(r['verified']),
-            }
-        )
+        active.append(item)
     return active
 
 
@@ -1111,6 +1206,57 @@ def ensure_macro_table(conn: sqlite3.Connection) -> None:
         conn.execute('ALTER TABLE macro_regime_snapshots ADD COLUMN forward_risks_json TEXT')
     if 'sector_catalysts_json' not in cols:
         conn.execute('ALTER TABLE macro_regime_snapshots ADD COLUMN sector_catalysts_json TEXT')
+
+
+def derive_political_regulatory_score(
+    indicators: Dict[str, Dict[str, Any]],
+    *,
+    c_fis_obj: Optional[Dict[str, Any]] = None,
+) -> Optional[Tuple[float, str, str, str]]:
+    """Deterministically derive bounded [-1.0, +1.0] political/regulatory score from grounded signals."""
+    parts: List[float] = []
+    src_org = 'IMF / Sovereign Assessment'
+    src_url = 'https://www.imf.org/external/datamapper/profile/LKA'
+    as_of = ''
+
+    imf_obj = indicators.get('imf_eff_review') if isinstance(indicators.get('imf_eff_review'), dict) else None
+    if imf_obj and imf_obj.get('text_value'):
+        txt = str(imf_obj['text_value']).lower()
+        if any(w in txt for w in ('stall', 'suspend', 'delay', 'miss', 'fail', 'cancel')):
+            parts.append(-0.45)
+        elif any(w in txt for w in ('complet', 'approv', 'board', 'staff-level', 'on track', 'review')):
+            parts.append(0.30)
+        as_of = str(imf_obj.get('as_of_date') or '')[:16]
+        src_org = str(imf_obj.get('source_org') or src_org)
+        src_url = str(imf_obj.get('source_url') or src_url)
+
+    sov_obj = indicators.get('sovereign_rating') if isinstance(indicators.get('sovereign_rating'), dict) else None
+    if sov_obj and sov_obj.get('text_value'):
+        stxt = str(sov_obj['text_value']).lower()
+        if any(w in stxt for w in ('upgrade', 'positive', 'ccc+', 'b-', 'b ', 'stable outlook')):
+            parts.append(0.35)
+        elif any(w in stxt for w in ('downgrade', 'negative', 'default', 'sd', 'rd', 'selective default')):
+            parts.append(-0.55)
+        elif 'affirm' in stxt:
+            parts.append(0.10)
+        if not as_of:
+            as_of = str(sov_obj.get('as_of_date') or '')[:16]
+        if sov_obj.get('source_url'):
+            src_url = str(sov_obj['source_url'])
+        if sov_obj.get('source_org'):
+            src_org = str(sov_obj['source_org'])
+
+    if c_fis_obj and isinstance(c_fis_obj.get('political_stability'), dict):
+        ps_raw = c_fis_obj['political_stability'].get('score')
+        if ps_raw is not None:
+            try:
+                parts.append(clamp(float(ps_raw), -1.0, 1.0))
+            except (TypeError, ValueError):
+                pass
+
+    if not parts:
+        return None
+    return (round(clamp(sum(parts) / len(parts), -1.0, 1.0), 3), src_org, src_url, as_of)
 
 
 def _derive_regime_metrics(factors: List[Dict[str, Any]]) -> Tuple[float, float, str]:
@@ -2139,15 +2285,8 @@ def refresh_macro_regime_with_ai(force: bool = False) -> Dict[str, Any]:
                 'snapshot': snap,
             }
 
-    if force:
-        try:
-            conn.execute(
-                "DELETE FROM macro_official_indicators WHERE indicator_key IN ('sovereign_rating','imf_eff_review','gross_reserves_usd_bn','remittances_yoy_pct','fuel_import_shock','cbsl_awpr_pct','tourism_revenue_yoy_pct','private_credit_growth_pct')"
-            )
-            conn.commit()
-        except Exception:
-            pass
-
+    # Non-destructive force refresh: NEVER delete cached macro_official_indicators before
+    # fresh data succeeds. Only atomic upserts overwrite keys when valid live values arrive.
     indicators, _ = fetch_all_official_indicators(force_live=True)
     all_keys = select_ordered_keys(is_image_only=False)
     gemini_keys = [k for k in all_keys if str(k.get('provider') or '').lower() == 'gemini']
@@ -2189,9 +2328,24 @@ def refresh_macro_regime_with_ai(force: bool = False) -> Dict[str, Any]:
 
     missing_idxs = [i for i in range(4) if parsed_slots[i] is None]
     ev_texts: Dict[int, str] = {}
-    if missing_idxs and other_keys:
-        ev_pack = fetch_live_sl_official_evidence()
-        evidence_items_fetched = int(ev_pack.get('total_items') or 0)
+    ev_pack: Optional[Dict[str, Any]] = None
+    _gap_keys = (
+        'remittances_yoy_pct',
+        'tourism_revenue_yoy_pct',
+        'fuel_import_shock',
+        'cbsl_awpr_pct',
+        'cbsl_tbill_364d_pct',
+        'gross_reserves_usd_bn',
+        'political_regulatory_score',
+    )
+    has_missing_top10 = any(not isinstance(indicators.get(k), dict) or indicators[k].get('value') is None for k in _gap_keys)
+    if (missing_idxs and other_keys) or has_missing_top10:
+        try:
+            ev_pack = fetch_live_sl_official_evidence()
+            evidence_items_fetched = int(ev_pack.get('total_items') or 0)
+        except Exception:
+            ev_pack = None
+    if missing_idxs and other_keys and ev_pack:
         buckets = ev_pack.get('buckets') or {}
         bucket_keys = ('monetary_inflation', 'fx_reserves', 'fiscal_political', 'sectors_external')
         for idx, b_key in enumerate(bucket_keys):
@@ -2353,6 +2507,62 @@ def refresh_macro_regime_with_ai(force: bool = False) -> Dict[str, Any]:
                     source_tier=tier4,
                     source_url=url4,
                 )
+
+    # Zero-hallucination deterministic extraction for any Top-10 keys still missing after Tier-0/AI
+    if ev_pack and isinstance(ev_pack.get('buckets'), dict):
+        flat_ev: List[Dict[str, Any]] = []
+        for b_list in (ev_pack.get('buckets') or {}).values():
+            if isinstance(b_list, list):
+                flat_ev.extend(b_list)
+        ev_extracted = extract_missing_top10_from_evidence(flat_ev)
+        ev_labels = {
+            'remittances_yoy_pct': ('Worker Remittances YoY', '%'),
+            'tourism_revenue_yoy_pct': ('Tourism Arrivals/Revenue YoY', '%'),
+            'cbsl_awpr_pct': ('CBSL AWPR', '%'),
+            'cbsl_tbill_364d_pct': ('CBSL 364D T-Bill', '%'),
+            'gross_reserves_usd_bn': ('Gross Official Reserves', 'USD Bn'),
+            'brent_crude_usd': ('Brent Crude Spot', 'USD/bbl'),
+            'fuel_import_shock': ('Fuel/Energy Import Shock', 'score'),
+            'political_regulatory_score': ('Political & Regulatory Score', 'score'),
+        }
+        for e_key, e_obj in ev_extracted.items():
+            if e_key in direct_live_keys:
+                continue
+            existing = indicators.get(e_key)
+            if isinstance(existing, dict) and existing.get('value') is not None and existing.get('as_of_date') == today_str:
+                continue
+            if e_obj.get('value') is None:
+                continue
+            e_lbl, e_unit = ev_labels.get(e_key, (e_key, ''))
+            e_src = str(e_obj.get('source_org') or 'Official Feed')
+            e_url = str(e_obj.get('source_url') or 'https://www.cbsl.gov.lk')
+            indicators[e_key] = save_official_indicator(
+                conn,
+                key=e_key,
+                label=e_lbl,
+                value=float(e_obj['value']),
+                unit=e_unit,
+                as_of_date=str(e_obj.get('as_of_date') or today_str)[:16],
+                source_org=e_src,
+                source_tier=classify_source_tier(e_url, e_src) or 'Tier 3',
+                source_url=e_url,
+            )
+
+    # Derive and persist deterministic political_regulatory_score from grounded IMF/sovereign/rubric signals
+    pol_derived = derive_political_regulatory_score(indicators, c_fis_obj=c_fis)
+    if pol_derived is not None:
+        pol_val, pol_src, pol_url, pol_dt = pol_derived
+        indicators['political_regulatory_score'] = save_official_indicator(
+            conn,
+            key='political_regulatory_score',
+            label='Political & Regulatory Score',
+            value=pol_val,
+            unit='score',
+            as_of_date=pol_dt or today_str,
+            source_org=pol_src,
+            source_tier=classify_source_tier(pol_url, pol_src) or 'Tier 2',
+            source_url=pol_url,
+        )
 
     conn.commit()
     det_factors = compute_deterministic_macro_factors(indicators)

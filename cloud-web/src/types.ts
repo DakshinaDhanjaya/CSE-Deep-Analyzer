@@ -254,6 +254,19 @@ export interface MacroRegimeSnapshot {
   sector_catalysts_json?: Record<string, string | string[]> | null;
 }
 
+export interface MacroEventOverlay {
+  id: string;
+  title: string;
+  category: string;
+  effective_from: string;
+  expires_at: string;
+  sectors: string[];
+  symbols: string[];
+  score_delta: number;
+  notes?: string;
+  is_active?: boolean;
+}
+
 export interface CalibrationRow {
   id: number;
   active_basis: string;

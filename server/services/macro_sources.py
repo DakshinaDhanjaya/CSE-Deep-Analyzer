@@ -11,7 +11,8 @@ import requests
 from ..db.connection import get_db
 from .math_utils import clamp
 
-# 6-category structural Sri Lankan Macro & Political Regime weights (sum = 1.00)
+# DEPRECATED (legacy 6-category compatibility only — do NOT use in Top-10 scoring or coverage).
+# Top-10 scoring & coverage strictly use TOP10_MACRO_WEIGHTS below.
 MACRO_CATEGORY_WEIGHTS: Dict[str, float] = {
     'interest_rates_cbsl': 0.25,          # Monetary Policy, Rates & Liquidity
     'fx_lkr_stability': 0.20,             # FX & External Buffers
@@ -349,9 +350,17 @@ def compute_top10_macro_score(
 
     # 9. commodities_freight
     fuel = _ind('fuel_import_shock')
+    brent = _ind('brent_crude_usd')
     if fuel:
         fv = float(fuel['value'])
-        cat_raw['commodities_freight'] = (round(clamp(fv, -1.0, 1.0), 3), 0.75, compute_staleness_days(fuel.get('as_of_date'), now), f'Fuel Shock {fv:+.2f}')
+        f_note = f'Fuel Shock {fv:+.2f}'
+        if brent:
+            f_note = f"Brent ${float(brent['value']):.2f} · {f_note}"
+        cat_raw['commodities_freight'] = (round(clamp(fv, -1.0, 1.0), 3), 0.78 if brent else 0.75, compute_staleness_days(fuel.get('as_of_date'), now), f_note)
+    elif brent:
+        bv = float(brent['value'])
+        fv = compute_fuel_import_shock_from_brent(bv)
+        cat_raw['commodities_freight'] = (fv, 0.72, compute_staleness_days(brent.get('as_of_date'), now), f'Brent ${bv:.2f} · Fuel Shock {fv:+.2f}')
     else:
         cat_raw['commodities_freight'] = (None, 0.0, None, 'Missing commodity/freight proxy')
 
@@ -480,10 +489,31 @@ def validate_ai_claim_against_evidence(
     return False
 
 
+def compute_fuel_import_shock_from_brent(
+    spot_usd: float,
+    pct_change_3m: Optional[float] = None,
+) -> float:
+    """Objective [-1.0, +1.0] fuel-import shock score for net oil importer Sri Lanka.
+
+    Higher Brent prices / surges produce negative shocks; lower Brent / drops produce positive relief.
+    """
+    level_sc = _piecewise_linear(
+        float(spot_usd),
+        [(55.0, 0.70), (70.0, 0.25), (82.0, -0.10), (95.0, -0.55), (115.0, -0.90)],
+    )
+    if pct_change_3m is not None and math.isfinite(pct_change_3m):
+        mom_sc = _piecewise_linear(
+            float(pct_change_3m),
+            [(-25.0, 0.75), (-10.0, 0.30), (0.0, 0.0), (15.0, -0.40), (35.0, -0.85)],
+        )
+        return round(clamp(0.60 * level_sc + 0.40 * mom_sc, -1.0, 1.0), 3)
+    return round(clamp(level_sc, -1.0, 1.0), 3)
+
+
 def extract_missing_top10_from_evidence(
     evidence_items: List[Dict[str, Any]],
 ) -> Dict[str, Dict[str, Any]]:
-    """Deterministically extract verified remittances/tourism/fuel/political signals from allowlisted items.
+    """Deterministically extract verified missing Top-10 macro signals from allowlisted items.
 
     Never invents numbers when evidence is absent.
     """
@@ -499,22 +529,51 @@ def extract_missing_top10_from_evidence(
         src = str(item.get('source_name') or 'Official Feed')
 
         if 'remittances_yoy_pct' not in extracted:
-            m = re.search(r'remittance[s]?[^.%]{0,40}?(?:up|rise[sn]?|grow[sn]?|increase[sd]?|drop[a-z]*|fall[a-z]*|decline[sd]?)[^0-9\-+]{0,15}([+\-]?\d{1,2}(?:\.\d{1,2})?)\s*%', blob, re.I)
+            m = re.search(r'remittance[s]?[^.%]{0,45}?(?:up|rise[sn]?|grow[sn]?|increase[sd]?|drop[a-z]*|fall[a-z]*|decline[sd]?)[^0-9\-+]{0,15}([+\-]?\d{1,3}(?:\.\d{1,2})?)\s*%', blob, re.I)
             if m:
                 val = float(m.group(1))
                 if re.search(r'drop|fall|decline', m.group(0), re.I) and val > 0:
                     val = -val
-                if -50.0 <= val <= 100.0:
+                if -60.0 <= val <= 200.0:
                     extracted['remittances_yoy_pct'] = {'value': round(val, 2), 'as_of_date': pub, 'source_org': src, 'source_url': url}
 
         if 'tourism_revenue_yoy_pct' not in extracted:
-            m = re.search(r'touris[mt][^.%]{0,40}?(?:up|rise[sn]?|grow[sn]?|increase[sd]?|drop[a-z]*|fall[a-z]*|decline[sd]?)[^0-9\-+]{0,15}([+\-]?\d{1,3}(?:\.\d{1,2})?)\s*%', blob, re.I)
+            m = re.search(r'touris[mt][^.%]{0,45}?(?:up|rise[sn]?|grow[sn]?|increase[sd]?|drop[a-z]*|fall[a-z]*|decline[sd]?)[^0-9\-+]{0,15}([+\-]?\d{1,3}(?:\.\d{1,2})?)\s*%', blob, re.I)
             if m:
                 val = float(m.group(1))
                 if re.search(r'drop|fall|decline', m.group(0), re.I) and val > 0:
                     val = -val
-                if -80.0 <= val <= 200.0:
+                if -80.0 <= val <= 300.0:
                     extracted['tourism_revenue_yoy_pct'] = {'value': round(val, 2), 'as_of_date': pub, 'source_org': src, 'source_url': url}
+
+        if 'cbsl_awpr_pct' not in extracted:
+            m = re.search(r'(?:AWPR|prime lending rate)[^0-9]{0,30}(\d{1,2}\.\d{1,2})\s*%', blob, re.I)
+            if m:
+                val = float(m.group(1))
+                if 4.0 <= val <= 35.0:
+                    extracted['cbsl_awpr_pct'] = {'value': round(val, 2), 'as_of_date': pub, 'source_org': src, 'source_url': url}
+
+        if 'cbsl_tbill_364d_pct' not in extracted:
+            m = re.search(r'(?:364[\-\s]?day|12[\-\s]?month|1[\-\s]?year)\s*(?:treasury\s*bill|t[\-\s]?bill)[^0-9]{0,35}(\d{1,2}\.\d{1,2})\s*%', blob, re.I)
+            if m:
+                val = float(m.group(1))
+                if 4.0 <= val <= 35.0:
+                    extracted['cbsl_tbill_364d_pct'] = {'value': round(val, 2), 'as_of_date': pub, 'source_org': src, 'source_url': url}
+
+        if 'gross_reserves_usd_bn' not in extracted:
+            m = re.search(r'(?:official|gross|foreign)\s*reserves?[^0-9$]{0,30}\$?\s*(\d{1,2}(?:\.\d{1,2})?)\s*(?:bn|billion)', blob, re.I)
+            if m:
+                val = float(m.group(1))
+                if 0.5 <= val <= 25.0:
+                    extracted['gross_reserves_usd_bn'] = {'value': round(val, 2), 'as_of_date': pub, 'source_org': src, 'source_url': url}
+
+        if 'fuel_import_shock' not in extracted:
+            m = re.search(r'brent[^0-9$]{0,25}\$?\s*(\d{2,3}(?:\.\d{1,2})?)', blob, re.I)
+            if m:
+                bv = float(m.group(1))
+                if 25.0 <= bv <= 250.0:
+                    extracted['brent_crude_usd'] = {'value': round(bv, 2), 'as_of_date': pub, 'source_org': src, 'source_url': url}
+                    extracted['fuel_import_shock'] = {'value': compute_fuel_import_shock_from_brent(bv), 'as_of_date': pub, 'source_org': src, 'source_url': url}
 
         if 'political_regulatory_score' not in extracted:
             if re.search(r'(?:fitch|moody|s&p|rating).{0,35}(?:upgrade|positive|affirm)', blob, re.I):
@@ -1063,6 +1122,206 @@ def _fetch_local_cse_context(conn: sqlite3.Connection) -> Dict[str, Tuple[float,
     return out
 
 
+def _fetch_brent_crude_fuel_shock() -> Dict[str, Dict[str, Any]]:
+    """Tier-0 zero-quota Brent crude spot & 3M momentum -> objective fuel_import_shock."""
+    out: Dict[str, Dict[str, Any]] = {}
+    today_iso = datetime.now(timezone.utc).date().isoformat()
+    # 1) Yahoo Finance public v8 chart endpoint (BZ=F)
+    try:
+        yf_url = 'https://query1.finance.yahoo.com/v8/finance/chart/BZ=F?range=3mo&interval=1d'
+        resp = requests.get(yf_url, headers=_BROWSER_HEADERS, timeout=6)
+        if resp.status_code == 200:
+            data = resp.json()
+            result = (((data or {}).get('chart') or {}).get('result') or [None])[0] or {}
+            closes_raw = (((result.get('indicators') or {}).get('quote') or [{}])[0]).get('close') or []
+            closes = [float(c) for c in closes_raw if isinstance(c, (int, float)) and math.isfinite(c) and 25.0 <= float(c) <= 250.0]
+            if closes:
+                spot = closes[-1]
+                pct_3m = ((spot / closes[0]) - 1.0) * 100.0 if len(closes) >= 2 and closes[0] > 0 else None
+                shock = compute_fuel_import_shock_from_brent(spot, pct_3m)
+                out['brent_crude_usd'] = {
+                    'label': 'Brent Crude Spot',
+                    'value': round(spot, 2),
+                    'unit': 'USD/bbl',
+                    'as_of_date': today_iso,
+                    'source_org': 'ICE Brent (Yahoo Finance)',
+                    'source_tier': 'Tier 3',
+                    'source_url': yf_url,
+                }
+                out['fuel_import_shock'] = {
+                    'label': 'Fuel/Energy Import Shock',
+                    'value': shock,
+                    'unit': 'score',
+                    'as_of_date': today_iso,
+                    'source_org': 'ICE Brent Objective Model',
+                    'source_tier': 'Tier 3',
+                    'source_url': yf_url,
+                }
+                return out
+    except Exception:
+        pass
+
+    # 2) Stooq public daily CSV fallback (cb.f = Brent Crude Futures)
+    try:
+        stq_url = 'https://stooq.com/q/d/l/?s=cb.f&i=d'
+        r2 = requests.get(stq_url, headers=_BROWSER_HEADERS, timeout=6)
+        if r2.status_code == 200 and 'Close' in r2.text:
+            lines = [ln.strip() for ln in r2.text.splitlines() if ln.strip() and not ln.startswith('Date')]
+            parsed_pts: List[Tuple[str, float]] = []
+            for ln in lines[-90:]:
+                cols = ln.split(',')
+                if len(cols) >= 5:
+                    try:
+                        cval = float(cols[4])
+                        if 25.0 <= cval <= 250.0:
+                            parsed_pts.append((cols[0][:10], cval))
+                    except ValueError:
+                        continue
+            if parsed_pts:
+                dt_last, spot = parsed_pts[-1]
+                base_idx = max(0, len(parsed_pts) - 63)
+                base_val = parsed_pts[base_idx][1]
+                pct_3m = ((spot / base_val) - 1.0) * 100.0 if base_val > 0 and len(parsed_pts) > 5 else None
+                shock = compute_fuel_import_shock_from_brent(spot, pct_3m)
+                out['brent_crude_usd'] = {
+                    'label': 'Brent Crude Spot',
+                    'value': round(spot, 2),
+                    'unit': 'USD/bbl',
+                    'as_of_date': dt_last,
+                    'source_org': 'ICE Brent (Stooq)',
+                    'source_tier': 'Tier 3',
+                    'source_url': stq_url,
+                }
+                out['fuel_import_shock'] = {
+                    'label': 'Fuel/Energy Import Shock',
+                    'value': shock,
+                    'unit': 'score',
+                    'as_of_date': dt_last,
+                    'source_org': 'ICE Brent Objective Model',
+                    'source_tier': 'Tier 3',
+                    'source_url': stq_url,
+                }
+    except Exception:
+        pass
+    return out
+
+
+def _fetch_cbsl_weekly_indicators() -> Dict[str, Dict[str, Any]]:
+    """Tier-0 resilient CBSL parser for AWPR, 364D T-Bill, Gross Reserves & Remittances YoY."""
+    parsed: Dict[str, Dict[str, Any]] = {}
+    today_iso = datetime.now(timezone.utc).date().isoformat()
+    urls = (
+        'https://www.cbsl.gov.lk/en/rates-and-indicators',
+        'https://www.cbsl.gov.lk/en/statistics/economic-indicators/daily-indicators',
+        'https://www.cbsl.gov.lk/en/statistics/economic-indicators/weekly-indicators',
+    )
+    for url in urls:
+        try:
+            resp = requests.get(url, headers=_BROWSER_HEADERS, timeout=7)
+            if resp.status_code != 200 or len(resp.text) < 200:
+                continue
+            txt = _strip_html(resp.text)
+            if 'cbsl_awpr_pct' not in parsed:
+                m = re.search(r'(?:AWPR|Average Weighted Prime Lending Rate)[^0-9]{0,45}(\d{1,2}\.\d{1,2})\s*%?', txt, re.I)
+                if m:
+                    v = float(m.group(1))
+                    if 4.0 <= v <= 35.0:
+                        parsed['cbsl_awpr_pct'] = {
+                            'label': 'CBSL AWPR',
+                            'value': round(v, 2),
+                            'unit': '%',
+                            'as_of_date': today_iso,
+                            'source_org': 'Central Bank of Sri Lanka',
+                            'source_tier': 'Tier 1',
+                            'source_url': url,
+                        }
+            if 'cbsl_tbill_364d_pct' not in parsed:
+                m = re.search(r'(?:364[\-\s]?day|12[\-\s]?month)[^0-9]{0,55}(\d{1,2}\.\d{1,2})\s*%?', txt, re.I)
+                if m:
+                    v = float(m.group(1))
+                    if 4.0 <= v <= 35.0:
+                        parsed['cbsl_tbill_364d_pct'] = {
+                            'label': 'CBSL 364D T-Bill',
+                            'value': round(v, 2),
+                            'unit': '%',
+                            'as_of_date': today_iso,
+                            'source_org': 'Central Bank of Sri Lanka',
+                            'source_tier': 'Tier 1',
+                            'source_url': url,
+                        }
+            if 'gross_reserves_usd_bn' not in parsed:
+                m = re.search(r'(?:Gross Official Reserves|Official Reserves)[^0-9$]{0,45}\$?\s*(\d{1,2}(?:\.\d{1,2})?)\s*(?:bn|billion)', txt, re.I)
+                if m:
+                    v = float(m.group(1))
+                    if 0.5 <= v <= 25.0:
+                        parsed['gross_reserves_usd_bn'] = {
+                            'label': 'Gross Official Reserves',
+                            'value': round(v, 2),
+                            'unit': 'USD Bn',
+                            'as_of_date': today_iso,
+                            'source_org': 'Central Bank of Sri Lanka',
+                            'source_tier': 'Tier 1',
+                            'source_url': url,
+                        }
+            if 'remittances_yoy_pct' not in parsed:
+                m = re.search(r'remittance[s]?[^.%]{0,50}?(?:up|rise[sn]?|grow[sn]?|increase[sd]?|drop[a-z]*|fall[a-z]*|decline[sd]?)[^0-9\-+]{0,15}([+\-]?\d{1,3}(?:\.\d{1,2})?)\s*%', txt, re.I)
+                if m:
+                    v = float(m.group(1))
+                    if re.search(r'drop|fall|decline', m.group(0), re.I) and v > 0:
+                        v = -v
+                    if -60.0 <= v <= 200.0:
+                        parsed['remittances_yoy_pct'] = {
+                            'label': 'Worker Remittances YoY',
+                            'value': round(v, 2),
+                            'unit': '%',
+                            'as_of_date': today_iso,
+                            'source_org': 'Central Bank of Sri Lanka',
+                            'source_tier': 'Tier 1',
+                            'source_url': url,
+                        }
+        except Exception:
+            continue
+    return parsed
+
+
+def _fetch_sltda_tourism_indicator() -> Dict[str, Dict[str, Any]]:
+    """Tier-0 resilient SLTDA tourism arrivals/earnings YoY % parser."""
+    parsed: Dict[str, Dict[str, Any]] = {}
+    today_iso = datetime.now(timezone.utc).date().isoformat()
+    for url in (
+        'https://www.sltda.gov.lk/en/statistics',
+        'https://www.sltda.gov.lk/en',
+    ):
+        try:
+            resp = requests.get(url, headers=_BROWSER_HEADERS, timeout=7)
+            if resp.status_code != 200 or len(resp.text) < 200:
+                continue
+            txt = _strip_html(resp.text)
+            m = re.search(
+                r'(?:tourist arrivals|tourism earnings|tourism revenue)[^.%]{0,55}?(?:up|rise[sn]?|grow[sn]?|increase[sd]?|drop[a-z]*|fall[a-z]*|decline[sd]?)[^0-9\-+]{0,15}([+\-]?\d{1,3}(?:\.\d{1,2})?)\s*%',
+                txt,
+                re.I,
+            )
+            if m:
+                v = float(m.group(1))
+                if re.search(r'drop|fall|decline', m.group(0), re.I) and v > 0:
+                    v = -v
+                if -80.0 <= v <= 300.0:
+                    parsed['tourism_revenue_yoy_pct'] = {
+                        'label': 'Tourism Arrivals/Revenue YoY',
+                        'value': round(v, 2),
+                        'unit': '%',
+                        'as_of_date': today_iso,
+                        'source_org': 'SLTDA',
+                        'source_tier': 'Tier 1',
+                        'source_url': url,
+                    }
+                    break
+        except Exception:
+            continue
+    return parsed
+
+
 def fetch_all_official_indicators(force_live: bool = True) -> Tuple[Dict[str, Dict[str, Any]], List[Dict[str, str]]]:
     conn = get_db()
     ensure_official_indicators_table(conn)
@@ -1070,11 +1329,17 @@ def fetch_all_official_indicators(force_live: bool = True) -> Tuple[Dict[str, Di
     if not force_live and cached:
         return cached, build_source_badges(cached)
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with ThreadPoolExecutor(max_workers=5) as pool:
         fut_fx = pool.submit(_fetch_live_usd_lkr_spot)
         fut_cbsl = pool.submit(_fetch_cbsl_direct_indicators)
+        fut_cbsl_wk = pool.submit(_fetch_cbsl_weekly_indicators)
+        fut_sltda = pool.submit(_fetch_sltda_tourism_indicator)
+        fut_brent = pool.submit(_fetch_brent_crude_fuel_shock)
         fx_res = fut_fx.result()
         cbsl_direct, _ = fut_cbsl.result()
+        cbsl_weekly = fut_cbsl_wk.result()
+        sltda_data = fut_sltda.result()
+        brent_data = fut_brent.result()
 
     if fx_res is not None:
         fx_val, fx_dt, fx_org, fx_url = fx_res
@@ -1090,19 +1355,20 @@ def fetch_all_official_indicators(force_live: bool = True) -> Tuple[Dict[str, Di
             source_url=fx_url,
         )
 
-    for c_key, c_obj in cbsl_direct.items():
-        cached[c_key] = save_official_indicator(
-            conn,
-            key=c_key,
-            label=str(c_obj.get('label') or c_key),
-            value=c_obj.get('value'),
-            text_value=c_obj.get('text_value'),
-            unit=str(c_obj.get('unit') or ''),
-            as_of_date=str(c_obj.get('as_of_date') or ''),
-            source_org=str(c_obj.get('source_org') or 'Central Bank of Sri Lanka'),
-            source_tier='Tier 1',
-            source_url=str(c_obj.get('source_url') or 'https://www.cbsl.gov.lk'),
-        )
+    for bundle in (cbsl_direct, cbsl_weekly, sltda_data, brent_data):
+        for c_key, c_obj in bundle.items():
+            cached[c_key] = save_official_indicator(
+                conn,
+                key=c_key,
+                label=str(c_obj.get('label') or c_key),
+                value=c_obj.get('value'),
+                text_value=c_obj.get('text_value'),
+                unit=str(c_obj.get('unit') or ''),
+                as_of_date=str(c_obj.get('as_of_date') or ''),
+                source_org=str(c_obj.get('source_org') or 'Central Bank of Sri Lanka'),
+                source_tier=str(c_obj.get('source_tier') or 'Tier 1'),
+                source_url=str(c_obj.get('source_url') or 'https://www.cbsl.gov.lk'),
+            )
 
     wb_specs = [
         ('wb_gdp_growth_pct', 'World Bank Real GDP Growth', 'NY.GDP.MKTP.KD.ZG', '%'),

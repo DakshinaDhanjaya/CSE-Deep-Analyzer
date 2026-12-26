@@ -14,13 +14,13 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
-import type { ScreenerItem } from '../types.ts';
+import type { MacroEventOverlay, ScreenerItem } from '../types.ts';
 import { DualConvictionBadges, QuantInsightsStrip } from '../components/QuantInsights.tsx';
 import { MetricLabel } from '../components/ui/MetricHelp.tsx';
 import { formatExactLkr } from '../lib/metricGlossary.ts';
 import { extractQuantInsights, extractScoreDrivers } from '../lib/quantInsights.ts';
 import { TagInfoButton } from '../components/TagExplainer.tsx';
-import { fetchScreenerData } from '../lib/data.ts';
+import { fetchActiveMacroEvents, fetchScreenerData } from '../lib/data.ts';
 import {
   actionBadgeClass,
   downloadCsv,
@@ -192,6 +192,7 @@ export default function ScreenerPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const [items, setItems] = useState<ScreenerItem[]>([]);
+  const [activeMacroEvents, setActiveMacroEvents] = useState<MacroEventOverlay[]>([]);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<ViewMode>(() => {
     const raw = searchParams.get('view');
@@ -233,8 +234,9 @@ export default function ScreenerPage() {
   const [compareTray, setCompareTray] = useState<string[]>([]);
 
   useEffect(() => {
-    void fetchScreenerData().then((d) => {
+    void Promise.all([fetchScreenerData(), fetchActiveMacroEvents()]).then(([d, evs]) => {
       setItems(d);
+      setActiveMacroEvents(evs);
       setLoading(false);
     });
   }, []);
@@ -657,6 +659,29 @@ export default function ScreenerPage() {
           <div className="text-lg leading-tight font-bold text-[var(--text-primary)] truncate">{fmtSigned(kpis.avgMos, 1, '%')}</div>
         </div>
       </div>
+
+      {/* Active SL Macro Events Strip (Investor-Friendly, Read-Only) */}
+      {activeMacroEvents.length > 0 && (
+        <div className="glass-card px-3.5 py-2 flex flex-wrap items-center gap-2 text-[11px]">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] shrink-0">
+            Active SL Macro Events:
+          </span>
+          {activeMacroEvents.slice(0, 4).map((ev) => (
+            <span
+              key={ev.id}
+              title={[ev.sectors.length > 0 ? `Sectors: ${ev.sectors.join(', ')}` : 'Market-wide', ev.notes].filter(Boolean).join(' — ')}
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-medium ${
+                ev.score_delta >= 0
+                  ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                  : 'border-rose-500/35 bg-rose-500/15 text-rose-700 dark:text-rose-300'
+              }`}
+            >
+              <span>{ev.title}</span>
+              <span className="opacity-80">{ev.score_delta >= 0 ? 'Tailwind' : 'Headwind'}</span>
+            </span>
+          ))}
+        </div>
+      )}
 
       {/* Sector Macro Alignment Strip (Investor-Friendly, 20-Sector Parity) */}
       {sectorMacroSummary.allSectors.length > 0 && (

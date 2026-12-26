@@ -14,6 +14,7 @@ import {
 import type { AppSettings, PerformanceProfile, SystemStatusResponse } from '../types.js';
 import { getBadgeClass, useThemeTokens } from '../theme.js';
 import { PageHeader, PageShell, StatusBadge } from './ui/PagePrimitives.js';
+import MacroControlPanel from './MacroControlPanel.js';
 
 const CSE_DEFAULT_SETTINGS = {
   pillar_weights: { valuation: 0.30, quality: 0.30, growth: 0.20, momentum: 0.20, liquidity: 0 },
@@ -496,6 +497,8 @@ export default function SystemPage() {
           </div>
         </div>
       )}
+
+      <MacroControlPanel />
 
       <div className={`${t.card} p-4 space-y-3`}>
         <div>

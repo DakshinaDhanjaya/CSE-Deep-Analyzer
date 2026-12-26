@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Bell, Flame, Layers, ShieldAlert, TrendingUp } from 'lucide-react';
-import type { AnnouncementRow, MacroRegimeSnapshot, QualitativeScan, ScreenerItem, SyncMetadata } from '../types.ts';
+import type { AnnouncementRow, MacroEventOverlay, MacroRegimeSnapshot, QualitativeScan, ScreenerItem, SyncMetadata } from '../types.ts';
 import {
+  fetchActiveMacroEvents,
   fetchLatestMacroRegime,
   fetchLatestQualitativeScans,
   fetchRecentAnnouncements,
@@ -32,6 +33,7 @@ const RATING_DOT_COLORS: Record<string, string> = {
 export default function HomePage() {
   const [items, setItems] = useState<ScreenerItem[]>([]);
   const [macro, setMacro] = useState<MacroRegimeSnapshot | null>(null);
+  const [macroEvents, setMacroEvents] = useState<MacroEventOverlay[]>([]);
   const [anns, setAnns] = useState<AnnouncementRow[]>([]);
   const [scans, setScans] = useState<QualitativeScan[]>([]);
   const [meta, setMeta] = useState<SyncMetadata | null>(null);
@@ -41,12 +43,14 @@ export default function HomePage() {
     Promise.all([
       fetchScreenerData(),
       fetchLatestMacroRegime(),
+      fetchActiveMacroEvents(),
       fetchRecentAnnouncements(8),
       fetchLatestQualitativeScans(6),
       fetchSyncMetadata(),
-    ]).then(([sc, m, a, q, sm]) => {
+    ]).then(([sc, m, evs, a, q, sm]) => {
       setItems(sc);
       setMacro(m);
+      setMacroEvents(evs);
       setAnns(a);
       setScans(q);
       setMeta(sm);
@@ -286,6 +290,38 @@ export default function HomePage() {
                       {c.page != null ? ` (p. ${c.page})` : ''}
                     </span>
                   ))}
+                </div>
+              )}
+              {macroEvents.length > 0 && (
+                <div className="space-y-1.5 pt-1 border-t border-[var(--border-subtle)]">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Active SL Macro Catalysts
+                  </div>
+                  <div className="space-y-1">
+                    {macroEvents.slice(0, 3).map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="rounded-[var(--radius-chip)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2.5 py-1.5 text-[11px] flex items-start justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-medium text-[var(--text-primary)] truncate">{ev.title}</div>
+                          <div className="text-[10px] text-[var(--text-muted)] truncate">
+                            {ev.sectors.length > 0 ? ev.sectors.join(', ') : 'Market-wide'}
+                            {ev.notes ? ` · ${ev.notes}` : ''}
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 px-1.5 py-0.5 rounded border text-[9px] font-semibold ${
+                            ev.score_delta >= 0
+                              ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-rose-500/15 border-rose-500/35 text-rose-700 dark:text-rose-300'
+                          }`}
+                        >
+                          {ev.score_delta >= 0 ? 'Tailwind' : 'Headwind'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </section>

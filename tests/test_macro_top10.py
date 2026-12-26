@@ -679,5 +679,197 @@ def test_stage4_strong_buy_gate_specific_notes_and_conviction_curve():
     assert inv_a < inv_b < 100.0
 
 
+def test_brent_to_fuel_import_shock_objective_bounds():
+    from server.services.macro_sources import compute_fuel_import_shock_from_brent
+
+    relief = compute_fuel_import_shock_from_brent(60.0, pct_change_3m=-20.0)
+    neutral = compute_fuel_import_shock_from_brent(78.0, pct_change_3m=0.0)
+    shock = compute_fuel_import_shock_from_brent(105.0, pct_change_3m=30.0)
+    extreme_hi = compute_fuel_import_shock_from_brent(180.0, pct_change_3m=90.0)
+    extreme_lo = compute_fuel_import_shock_from_brent(35.0, pct_change_3m=-50.0)
+
+    assert relief > neutral > shock
+    assert shock < -0.5
+    assert relief > 0.3
+    assert -1.0 <= extreme_hi <= 1.0
+    assert -1.0 <= extreme_lo <= 1.0
+
+
+def test_force_refresh_non_destructive_and_wires_evidence_and_political(tmp_path, monkeypatch):
+    import sqlite3
+    from datetime import datetime, timezone
+    import server.services.macro_regime as mr
+    import server.services.macro_sources as ms
+
+    db_path = tmp_path / 'macro_test.db'
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    mr.ensure_macro_table(conn)
+    mr.ensure_event_overlays_table(conn)
+    ms.ensure_official_indicators_table(conn)
+    # Create minimal scores table so sync_scores_macro_impact does not error
+    conn.execute('CREATE TABLE IF NOT EXISTS scores (symbol TEXT PRIMARY KEY)')
+    conn.execute('CREATE TABLE IF NOT EXISTS companies (symbol TEXT PRIMARY KEY, sector TEXT)')
+
+    # Seed existing cached indicators (must NOT be wiped on force=True when live fetch returns nothing)
+    ms.save_official_indicator(
+        conn,
+        key='cbsl_awpr_pct',
+        label='CBSL AWPR',
+        value=9.85,
+        unit='%',
+        as_of_date='2026-12-20',
+        source_org='Central Bank of Sri Lanka',
+        source_url='https://www.cbsl.gov.lk',
+    )
+    ms.save_official_indicator(
+        conn,
+        key='imf_eff_review',
+        label='IMF EFF Review',
+        text_value='Fourth review approved by IMF board; on track',
+        as_of_date='2026-12-18',
+        source_org='IMF',
+        source_url='https://www.imf.org',
+    )
+    conn.commit()
+
+    monkeypatch.setattr(mr, 'get_db', lambda: conn)
+    monkeypatch.setattr(ms, 'get_db', lambda: conn)
+    monkeypatch.setattr(mr, 'select_ordered_keys', lambda is_image_only=False: [])
+    monkeypatch.setattr(mr, 'sync_scores_macro_impact', lambda snap: 0)
+
+    # Simulate failed Tier-0 network fetches returning only cached rows
+    monkeypatch.setattr(
+        mr,
+        'fetch_all_official_indicators',
+        lambda force_live=True: (ms.load_cached_official_indicators(conn), []),
+    )
+    # Provide allowlisted evidence items covering remittances, tourism, brent, and rating
+    today_iso = datetime.now(timezone.utc).date().isoformat()
+    monkeypatch.setattr(
+        mr,
+        'fetch_live_sl_official_evidence',
+        lambda: {
+            'total_items': 4,
+            'unique_urls': 4,
+            'buckets': {
+                'fx_reserves': [
+                    {
+                        'title': 'Sri Lanka remittances rise 18.4% YoY in November',
+                        'snippet': 'CBSL reports worker remittances up 18.4% while Brent crude stood at $71.50.',
+                        'url': 'https://www.cbsl.gov.lk/en/news/remittances-nov',
+                        'published_date': today_iso,
+                        'source_name': 'Central Bank of Sri Lanka',
+                    }
+                ],
+                'sectors_external': [
+                    {
+                        'title': 'Tourism revenue grows 24.5% YoY',
+                        'snippet': 'SLTDA confirms tourism earnings increased 24.5% YoY.',
+                        'url': 'https://www.sltda.gov.lk/en/statistics',
+                        'published_date': today_iso,
+                        'source_name': 'SLTDA',
+                    }
+                ],
+                'fiscal_political': [
+                    {
+                        'title': 'Fitch affirms Sri Lanka sovereign rating with positive outlook',
+                        'snippet': 'Rating upgrade momentum continues.',
+                        'url': 'https://www.fitchratings.com/research/sovereigns/sri-lanka',
+                        'published_date': today_iso,
+                        'source_name': 'Fitch Ratings',
+                    }
+                ],
+                'monetary_inflation': [],
+            },
+        },
+    )
+
+    out = mr.refresh_macro_regime_with_ai(force=True)
+    assert out['refreshed'] is True
+    cached_after = ms.load_cached_official_indicators(conn)
+    # Cached AWPR survived force=True!
+    assert cached_after['cbsl_awpr_pct']['value'] == 9.85
+    # Evidence extraction + political score derivation populated missing Top-10 keys!
+    assert cached_after['remittances_yoy_pct']['value'] == 18.4
+    assert cached_after['tourism_revenue_yoy_pct']['value'] == 24.5
+    assert cached_after['brent_crude_usd']['value'] == 71.5
+    assert cached_after['fuel_import_shock']['value'] is not None
+    assert cached_after['political_regulatory_score']['value'] > 0
+    conn.close()
+
+
+def test_macro_event_overlays_full_crud_and_validation(tmp_path, monkeypatch):
+    import sqlite3
+    from fastapi.testclient import TestClient
+    from server.app import create_app
+    import server.routes.macro_regime as mr_route
+    import server.services.macro_regime as mr_svc
+
+    db_path = tmp_path / 'events_test.db'
+    conn = sqlite3.connect(str(db_path), check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    mr_svc.ensure_event_overlays_table(conn)
+
+    monkeypatch.setattr(mr_route, 'get_db', lambda: conn)
+    monkeypatch.setattr(mr_svc, 'get_db', lambda: conn)
+
+    client = TestClient(create_app())
+
+    # Invalid date range rejected with 400
+    r_bad = client.post(
+        '/api/macro-regime/events',
+        json={
+            'title': 'Bad Window',
+            'effective_from': '2026-12-31',
+            'expires_at': '2026-01-01',
+            'score_delta': 2.0,
+        },
+    )
+    assert r_bad.status_code == 400
+
+    # Create valid event using alias fields (affected_sectors, impact_score)
+    r_create = client.post(
+        '/api/macro-regime/events',
+        json={
+            'title': 'IMF 4th Review Approval',
+            'event_type': 'imf_debt',
+            'impact_score': 4.0,
+            'affected_sectors': ['Banks'],
+            'effective_from': '2026-01-01',
+            'expires_at': '2027-12-31',
+            'notes': 'Tranche unlocked',
+        },
+    )
+    assert r_create.status_code == 200
+    ev_id = r_create.json()['event']['id']
+    assert r_create.json()['event']['score_delta'] == 4.0
+    assert r_create.json()['event']['is_active'] is True
+
+    # List all & active_only
+    r_list = client.get('/api/macro-regime/events')
+    assert r_list.status_code == 200
+    assert r_list.json()['count'] == 1
+    assert r_list.json()['active_count'] == 1
+
+    # PATCH deactivate
+    r_patch = client.patch(f'/api/macro-regime/events/{ev_id}', json={'is_active': False, 'score_delta': 2.5})
+    assert r_patch.status_code == 200
+    assert r_patch.json()['event']['is_active'] is False
+    assert r_patch.json()['event']['score_delta'] == 2.5
+
+    r_active = client.get('/api/macro-regime/events?active_only=true')
+    assert r_active.status_code == 200
+    assert r_active.json()['count'] == 0
+
+    # DELETE event + 404 on repeat
+    r_del = client.delete(f'/api/macro-regime/events/{ev_id}')
+    assert r_del.status_code == 200
+    r_del2 = client.delete(f'/api/macro-regime/events/{ev_id}')
+    assert r_del2.status_code == 404
+    conn.close()
+
+
+
 
 

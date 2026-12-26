@@ -3,6 +3,7 @@ import type {
   CalibrationRow,
   Company,
   ComputedRatio,
+  MacroEventOverlay,
   MacroRegimeSnapshot,
   MergedFundamental,
   OptimizerInput,
@@ -275,6 +276,63 @@ export async function fetchCalibration(): Promise<CalibrationRow | null> {
   if (!supabase) return null;
   const { data } = await supabase.from('calibration').select('*').order('id', { ascending: false }).limit(1).maybeSingle();
   return (data as CalibrationRow) || null;
+}
+
+export async function fetchActiveMacroEvents(): Promise<MacroEventOverlay[]> {
+  if (!supabase) return [];
+  try {
+    const { data, error } = await supabase
+      .from('macro_event_overlays')
+      .select('*')
+      .order('expires_at', { ascending: true });
+    if (error || !Array.isArray(data)) return [];
+    const today = new Date().toISOString().slice(0, 10);
+    const out: MacroEventOverlay[] = [];
+    for (const row of data as Record<string, unknown>[]) {
+      if (row.is_active === false || row.is_active === 0) continue;
+      const eff = String(row.effective_from || '').slice(0, 10);
+      const exp = String(row.expires_at || '').slice(0, 10);
+      if (!exp || today > exp) continue;
+      if (eff && today < eff) continue;
+      let sectors: string[] = [];
+      let symbols: string[] = [];
+      try {
+        const rawSec = row.sectors_json ?? row.sectors;
+        sectors = Array.isArray(rawSec)
+          ? rawSec.map(String)
+          : typeof rawSec === 'string' && rawSec.trim()
+            ? JSON.parse(rawSec)
+            : [];
+      } catch {
+        sectors = [];
+      }
+      try {
+        const rawSym = row.symbols_json ?? row.symbols;
+        symbols = Array.isArray(rawSym)
+          ? rawSym.map(String)
+          : typeof rawSym === 'string' && rawSym.trim()
+            ? JSON.parse(rawSym)
+            : [];
+      } catch {
+        symbols = [];
+      }
+      out.push({
+        id: String(row.id || ''),
+        title: String(row.title || ''),
+        category: String(row.category || ''),
+        effective_from: eff,
+        expires_at: exp,
+        sectors,
+        symbols,
+        score_delta: Number(row.score_delta ?? 0) || 0,
+        notes: typeof row.notes === 'string' ? row.notes : undefined,
+        is_active: true,
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 export async function fetchRecentAnnouncements(limit = 12): Promise<AnnouncementRow[]> {
