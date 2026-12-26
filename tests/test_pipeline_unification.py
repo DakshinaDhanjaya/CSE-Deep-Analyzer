@@ -213,3 +213,47 @@ def test_extract_unlinked_pause_resume_and_unified_cancel(monkeypatch, tmp_path)
     finally:
         t3_svc._unlinked_ctrl.reset('idle')
         set_db_for_tests(None)
+
+
+def test_retry_single_and_ops_job_surface_structured_outcome_summaries(monkeypatch, tmp_path):
+    _setup_temp_db(monkeypatch, tmp_path)
+    reset_ops_jobs_for_tests()
+    try:
+        # Mock AI extraction returning None -> clean structured failed outcome (never silent ok)
+        monkeypatch.setattr(
+            t3_svc,
+            'extract_with_tier3_ai',
+            lambda **kwargs: (None, {'error': 'quota_exhausted'}),
+        )
+        res_fail = t3_svc.retry_single_report_tier3('r2')
+        assert res_fail['ok'] is False
+        assert res_fail['outcome'] == 'failed'
+        assert res_fail['before_status'] == 'needs_review'
+        assert res_fail['after_status'] == 'needs_review'
+        assert 'quota_exhausted' in res_fail['summary']
+        assert res_fail['fields_updated'] == 0
+
+        # Non-existent report returns structured failed outcome cleanly
+        res_missing = t3_svc.retry_single_report_tier3('does_not_exist')
+        assert res_missing['ok'] is False
+        assert res_missing['outcome'] == 'failed'
+        assert res_missing['error_reason']
+
+        # When wrapped in background ops_jobs, ok=False must mark job state=failed and surface summary
+        client = TestClient(create_app())
+        r = client.post('/api/extraction/tier3-retry-single/r2?background=true')
+        assert r.status_code == 202
+        deadline = time.monotonic() + 3.0
+        snap = None
+        while time.monotonic() < deadline:
+            pjs = client.get('/api/ops/jobs').json()['pipeline_jobs']
+            snap = next((p for p in pjs if p['job_key'] == 'tier3_single:r2'), None)
+            if snap and not snap['running']:
+                break
+            time.sleep(0.03)
+        assert snap is not None
+        assert snap['state'] == 'failed'
+        assert snap['outcome'] == 'failed'
+        assert 'quota_exhausted' in (snap['summary'] or '')
+    finally:
+        set_db_for_tests(None)

@@ -99,6 +99,12 @@ def _collect_unified_pipeline_jobs() -> List[Dict[str, Any]]:
                 'failed': int(s.get('failed') or 0),
                 'progress_pct': float(s.get('progress_pct') or 0.0),
                 'message': s.get('message') or '',
+                'outcome': s.get('outcome'),
+                'summary': s.get('summary'),
+                'before_status': s.get('before_status'),
+                'after_status': s.get('after_status'),
+                'fields_updated': int(s.get('fields_updated') or 0),
+                'error_reason': s.get('error_reason'),
                 'error': s.get('error'),
                 'started_at': s.get('started_at'),
                 'updated_at': s.get('updated_at'),
@@ -362,19 +368,47 @@ def start_ops_job(
                 res = fn()
             elapsed = round(max(0.0, time.monotonic() - t0), 1)
             msg = f'{label} completed in {elapsed:.1f}s.'
+            outcome = 'updated'
+            summary = msg
+            before_status = None
+            after_status = None
+            fields_updated = 0
+            error_reason = None
             if isinstance(res, dict):
-                if res.get('message'):
+                if res.get('outcome') in ('verified', 'updated', 'no_change', 'failed'):
+                    outcome = str(res['outcome'])
+                if res.get('summary'):
+                    summary = str(res['summary'])[:280]
+                    msg = summary
+                elif res.get('message'):
                     msg = str(res['message'])[:280]
+                    summary = msg
+                elif res.get('ok') is False and res.get('error'):
+                    raise RuntimeError(str(res['error']))
                 elif res.get('error') and not res.get('success', True):
                     raise RuntimeError(str(res['error']))
+                before_status = res.get('before_status')
+                after_status = res.get('after_status')
+                if isinstance(res.get('fields_updated'), int):
+                    fields_updated = res['fields_updated']
+                error_reason = res.get('error_reason')
+                if res.get('ok') is False and outcome == 'failed':
+                    error_reason = error_reason or str(res.get('error') or res.get('message') or 'Failed')
             with _lock:
                 rec = _jobs.get(job_key)
                 if rec is not None:
-                    rec['state'] = 'completed'
+                    rec['state'] = 'failed' if (isinstance(res, dict) and res.get('ok') is False) else 'completed'
                     rec['running'] = False
-                    rec['stage'] = 'Completed'
+                    rec['stage'] = 'Failed' if rec['state'] == 'failed' else 'Completed'
                     rec['progress_pct'] = 100.0
                     rec['message'] = msg
+                    rec['outcome'] = 'failed' if rec['state'] == 'failed' else outcome
+                    rec['summary'] = summary
+                    rec['before_status'] = before_status
+                    rec['after_status'] = after_status
+                    rec['fields_updated'] = fields_updated
+                    rec['error_reason'] = error_reason
+                    rec['error'] = error_reason if rec['state'] == 'failed' else None
                     rec['result'] = res if isinstance(res, (dict, list, str, int, float, bool)) or res is None else str(res)
                     rec['finished_at'] = _utc_iso()
                     rec['updated_at'] = rec['finished_at']
@@ -395,6 +429,9 @@ def start_ops_job(
                     rec['running'] = False
                     rec['stage'] = 'Failed'
                     rec['error'] = err_msg
+                    rec['outcome'] = 'failed'
+                    rec['summary'] = f'Failed · {err_msg[:180]}'
+                    rec['error_reason'] = err_msg[:200]
                     rec['message'] = f'{label} failed: {err_msg}'
                     rec['finished_at'] = _utc_iso()
                     rec['updated_at'] = rec['finished_at']

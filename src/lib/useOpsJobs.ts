@@ -15,6 +15,12 @@ export interface OpsJobSnapshot {
   stage: string;
   progress_pct: number;
   message: string;
+  outcome?: 'verified' | 'updated' | 'no_change' | 'failed' | null;
+  summary?: string | null;
+  before_status?: string | null;
+  after_status?: string | null;
+  fields_updated?: number;
+  error_reason?: string | null;
   error: string | null;
   result: any;
   started_at: string | null;
@@ -40,6 +46,12 @@ export interface PipelineJobSnapshot {
   failed: number;
   progress_pct: number;
   message: string;
+  outcome?: 'verified' | 'updated' | 'no_change' | 'failed' | null;
+  summary?: string | null;
+  before_status?: string | null;
+  after_status?: string | null;
+  fields_updated?: number;
+  error_reason?: string | null;
   error: string | null;
   started_at: string | null;
   updated_at: string | null;
@@ -78,9 +90,9 @@ export function useOpsJobs(options?: UseOpsJobsOptions) {
       for (const j of list) {
         map[j.job_key] = j;
         const prev = prevStateRef.current[j.job_key];
-        if (prev === 'running' && j.state === 'completed') {
+        if (prev === 'running' && j.state === 'completed' && j.outcome !== 'failed') {
           cbRef.current?.onJobCompleted?.(j);
-        } else if (prev === 'running' && j.state === 'failed') {
+        } else if (prev === 'running' && (j.state === 'failed' || j.outcome === 'failed')) {
           cbRef.current?.onJobFailed?.(j);
         }
         prevStateRef.current[j.job_key] = j.state;

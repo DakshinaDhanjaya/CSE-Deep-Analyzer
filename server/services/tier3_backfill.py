@@ -374,17 +374,55 @@ def retry_single_report_tier3(report_id: str) -> Dict[str, Any]:
     row = db.execute(
         """
         SELECT id, symbol, fiscal_year, period, level, pdf_path,
-               period_end_date, fiscal_year_end_month
+               period_end_date, fiscal_year_end_month, extraction_status,
+               revenue, net_interest_income, ebit, net_profit, eps,
+               total_assets, total_equity, total_liabilities, operating_cash_flow
         FROM reports WHERE id = ?
         """,
         (report_id,),
     ).fetchone()
     if row is None or not row['pdf_path']:
-        return {'ok': False, 'error': 'Report or PDF path not found'}
+        err = 'Report or PDF path not found'
+        return {
+            'ok': False,
+            'error': err,
+            'outcome': 'failed',
+            'summary': err,
+            'before_status': None,
+            'after_status': None,
+            'fields_updated': 0,
+            'error_reason': err,
+        }
+    before_status = str(row['extraction_status'] or 'needs_review')
+    before_core = sum(
+        1
+        for k in (
+            'revenue',
+            'net_interest_income',
+            'ebit',
+            'net_profit',
+            'eps',
+            'total_assets',
+            'total_equity',
+            'total_liabilities',
+            'operating_cash_flow',
+        )
+        if row[k] is not None
+    )
     comp_map = {c.symbol: c for c in list_companies()}
     company = comp_map.get(row['symbol'])
     if company is None:
-        return {'ok': False, 'error': f"Company {row['symbol']} not found"}
+        err = f"Company {row['symbol']} not found"
+        return {
+            'ok': False,
+            'error': err,
+            'outcome': 'failed',
+            'summary': err,
+            'before_status': before_status,
+            'after_status': before_status,
+            'fields_updated': 0,
+            'error_reason': err,
+        }
 
     payload, meta = extract_with_tier3_ai(
         pdf_path=row['pdf_path'],
@@ -395,7 +433,16 @@ def retry_single_report_tier3(report_id: str) -> Dict[str, Any]:
     if payload is None:
         err_msg = str(meta.get('error') or 'provider_failed')
         _record_gate_rejection(row['id'], f'ai_gate_failed:{err_msg[:120]}')
-        return {'ok': False, 'error': err_msg}
+        return {
+            'ok': False,
+            'error': err_msg,
+            'outcome': 'failed',
+            'summary': f'Not verified · {err_msg[:120]}',
+            'before_status': before_status,
+            'after_status': before_status,
+            'fields_updated': 0,
+            'error_reason': err_msg[:200],
+        }
 
     ok, msg, saved_id = verify_and_persist_tier3(
         pdf_path=row['pdf_path'],
@@ -410,7 +457,69 @@ def retry_single_report_tier3(report_id: str) -> Dict[str, Any]:
     )
     if not ok:
         _record_gate_rejection(row['id'], msg)
-    return {'ok': ok, 'message': msg, 'provider': meta.get('provider'), 'report_id': saved_id}
+        return {
+            'ok': False,
+            'message': msg,
+            'provider': meta.get('provider'),
+            'report_id': saved_id,
+            'outcome': 'failed',
+            'summary': f'Not verified · {msg[:120]}',
+            'before_status': before_status,
+            'after_status': before_status,
+            'fields_updated': 0,
+            'error_reason': msg[:200],
+        }
+
+    after_row = db.execute(
+        """
+        SELECT extraction_status,
+               revenue, net_interest_income, ebit, net_profit, eps,
+               total_assets, total_equity, total_liabilities, operating_cash_flow
+        FROM reports WHERE id = ?
+        """,
+        (saved_id or row['id'],),
+    ).fetchone()
+    after_status = str(after_row['extraction_status'] or 'auto_verified') if after_row else 'auto_verified'
+    after_core = (
+        sum(
+            1
+            for k in (
+                'revenue',
+                'net_interest_income',
+                'ebit',
+                'net_profit',
+                'eps',
+                'total_assets',
+                'total_equity',
+                'total_liabilities',
+                'operating_cash_flow',
+            )
+            if after_row[k] is not None
+        )
+        if after_row
+        else before_core
+    )
+    fields_updated = max(0, after_core - before_core)
+    status_transition = f'{before_status} → {after_status}' if before_status != after_status else after_status
+    summary = (
+        f'Verified · {status_transition} (+{fields_updated} core field(s))'
+        if fields_updated > 0
+        else (f'Verified · {status_transition}' if before_status != after_status else 'Checked · Already verified')
+    )
+    outcome = 'verified' if (before_status != after_status or fields_updated > 0 or after_status == 'auto_verified') else 'no_change'
+    return {
+        'ok': ok,
+        'message': summary,
+        'detail_message': msg,
+        'provider': meta.get('provider'),
+        'report_id': saved_id,
+        'outcome': outcome,
+        'summary': summary,
+        'before_status': before_status,
+        'after_status': after_status,
+        'fields_updated': fields_updated,
+        'error_reason': None,
+    }
 
 
 def select_priority_needs_review_candidates(

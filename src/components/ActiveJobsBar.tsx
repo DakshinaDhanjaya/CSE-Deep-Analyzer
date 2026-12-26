@@ -22,10 +22,13 @@ export function ActiveJobsBar({
   jobsByKey,
   pipelineJobs,
   runtimeCount = 0,
-  title = 'Active Background Pipeline Jobs',
+  title = 'Active Background Jobs',
   onCancelJob,
   isCancelling,
   onNavigateHub,
+  hideJobKeys = [],
+  hideJobKeyPrefixes = [],
+  quietRowPrefixes = ['tier3_single:', 'fetch_symbol:'],
 }: {
   jobsByKey: Record<string, OpsJobSnapshot>;
   pipelineJobs?: PipelineJobSnapshot[];
@@ -34,6 +37,9 @@ export function ActiveJobsBar({
   onCancelJob?: (jobKey: string) => void;
   isCancelling?: (jobKey: string) => boolean;
   onNavigateHub?: (hub: 'coverage' | 'downloader' | 'system') => void;
+  hideJobKeys?: string[];
+  hideJobKeyPrefixes?: string[];
+  quietRowPrefixes?: string[];
 }) {
   const t = useThemeTokens();
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
@@ -65,18 +71,36 @@ export function ActiveJobsBar({
           cancellable: j.cancellable ?? j.running,
         }));
 
+  const isHidden = (jk: string) =>
+    hideJobKeys.includes(jk) || hideJobKeyPrefixes.some((p) => jk.startsWith(p));
+  const isQuietRow = (jk: string) =>
+    quietRowPrefixes.some((p) => jk.startsWith(p));
+
   const sorted = [...normalizedList].sort((a, b) => {
     const rank = (x: PipelineJobSnapshot) => (x.running ? 0 : x.state === 'paused' ? 1 : 2);
     if (rank(a) !== rank(b)) return rank(a) - rank(b);
     return (b.updated_at || '').localeCompare(a.updated_at || '');
   });
-  const runningJobs = sorted.filter((j) => j.running);
-  const pausedJobs = sorted.filter((j) => j.state === 'paused');
-  const visibleJobs = runningJobs.length > 0 || pausedJobs.length > 0
-    ? [...runningJobs, ...pausedJobs]
-    : sorted.slice(0, 2);
+  const runningAll = sorted.filter((j) => j.running && !isHidden(j.job_key));
+  const quietRowRunningCount = runningAll.filter((j) => isQuietRow(j.job_key)).length;
+  const visibleRunning = runningAll.filter((j) => !isQuietRow(j.job_key));
+  const visiblePaused = sorted.filter((j) => j.state === 'paused' && !isHidden(j.job_key) && !isQuietRow(j.job_key));
+  const visibleJobs = [...visibleRunning, ...visiblePaused];
 
-  if (visibleJobs.length === 0 && runtimeCount === 0) return null;
+  // Quiet when idle: hide completely when no active/paused global jobs exist
+  if (visibleJobs.length === 0 && quietRowRunningCount === 0 && runtimeCount === 0) return null;
+  if (visibleJobs.length === 0 && quietRowRunningCount > 0) {
+    return (
+      <div className={`${t.subCard} px-3 py-1.5 flex items-center justify-between gap-2 text-[10px] font-mono`}>
+        <span className={`flex items-center gap-1.5 ${t.muted}`}>
+          <Activity size={11} className="text-blue-500 animate-pulse" />
+          <strong className={t.heading}>{quietRowRunningCount} row action{quietRowRunningCount > 1 ? 's' : ''} running</strong>
+          <span>· live status shown directly on each row below</span>
+        </span>
+      </div>
+    );
+  }
+  if (visibleJobs.length === 0) return null;
 
   const handleCopyLogs = async (jobKey: string, logs: string[]) => {
     try {
@@ -94,21 +118,22 @@ export function ActiveJobsBar({
         <div className="flex flex-wrap items-center gap-2">
           <Activity
             size={13}
-            className={runningJobs.length > 0 ? 'text-blue-500 animate-pulse' : t.muted}
+            className={visibleRunning.length > 0 ? 'text-blue-500 animate-pulse' : t.muted}
           />
           <span className={`font-bold uppercase tracking-wider ${t.heading}`}>{title}</span>
-          <StatusBadge variant={runningJobs.length > 0 ? 'blue' : pausedJobs.length > 0 ? 'amber' : 'emerald'}>
-            {runningJobs.length > 0
-              ? `${runningJobs.length} Running`
-              : pausedJobs.length > 0
-                ? `${pausedJobs.length} Paused`
-                : runtimeCount > 0
-                  ? `${runtimeCount} Worker Active`
-                  : 'Idle'}
+          <StatusBadge variant={visibleRunning.length > 0 ? 'blue' : visiblePaused.length > 0 ? 'amber' : 'emerald'}>
+            {visibleRunning.length > 0
+              ? `${visibleRunning.length} Running`
+              : `${visiblePaused.length} Paused`}
           </StatusBadge>
+          {quietRowRunningCount > 0 && (
+            <StatusBadge variant="slate" className="text-[9px]">
+              +{quietRowRunningCount} row action{quietRowRunningCount > 1 ? 's' : ''}
+            </StatusBadge>
+          )}
         </div>
         <span className={`text-[10px] ${t.muted}`}>
-          Unified across Downloader, Data Coverage &amp; System · persists across tab switches
+          Live progress persists across tabs
         </span>
       </div>
 

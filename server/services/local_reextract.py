@@ -69,6 +69,9 @@ _status: Dict[str, Any] = {
     'started_at': None,
     'finished_at': None,
     'elapsed_sec': 0.0,
+    'outcome': None,
+    'summary': None,
+    'target_symbols': [],
     'logs': [],
 }
 _started_mono: Optional[float] = None
@@ -272,6 +275,9 @@ def run_local_reextract(
                 'started_at': _now_iso(),
                 'finished_at': None,
                 'elapsed_sec': 0.0,
+                'outcome': None,
+                'summary': None,
+                'target_symbols': [s.strip().upper() for s in (symbols or []) if s and s.strip()],
                 'logs': [],
             }
         )
@@ -417,6 +423,32 @@ def run_local_reextract(
             _status['current_symbol'] = None
             _status['current_file'] = None
             _status['finished_at'] = _now_iso()
+            v_cnt = int(_status.get('valid_count') or 0)
+            f_cnt = int(_status.get('fields_filled') or 0)
+            nr_cnt = int(_status.get('needs_review_count') or 0)
+            e_cnt = int(_status.get('errors') or 0)
+            tot_cnt = int(_status.get('total') or 0)
+            if _control.state == 'failed' or (e_cnt > 0 and v_cnt == 0 and f_cnt == 0 and nr_cnt == 0):
+                _status['outcome'] = 'failed'
+                _status['summary'] = f"Failed · {_status.get('last_error') or f'{e_cnt} error(s)'}"
+            elif v_cnt > 0 or f_cnt > 0:
+                _status['outcome'] = 'verified' if (v_cnt > 0 and nr_cnt == 0 and e_cnt == 0) else 'updated'
+                parts = []
+                if v_cnt > 0:
+                    parts.append(f'{v_cnt} valid')
+                if f_cnt > 0:
+                    parts.append(f'+{f_cnt} field(s)')
+                if nr_cnt > 0:
+                    parts.append(f'{nr_cnt} review')
+                if e_cnt > 0:
+                    parts.append(f'{e_cnt} err')
+                _status['summary'] = ' · '.join(parts)
+            elif tot_cnt == 0:
+                _status['outcome'] = 'no_change'
+                _status['summary'] = 'Completed · No pending PDFs to extract'
+            else:
+                _status['outcome'] = 'no_change'
+                _status['summary'] = f'Completed · {nr_cnt} still review, {_status.get("skipped", 0)} unchanged'
 
     return get_local_reextract_status()
 

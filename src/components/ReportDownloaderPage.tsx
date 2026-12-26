@@ -37,7 +37,8 @@ import { getBadgeClass, useThemeTokens } from '../theme.js';
 import CompanySearchInput from './CompanySearchInput.js';
 import { KpiCard, PageHeader, PageShell, StatusBadge } from './ui/PagePrimitives.js';
 import { AuditDrawer, MetricLabel, SectionCard } from './ui/MetricHelp.js';
-import { useOpsJobs } from '../lib/useOpsJobs.js';
+import { InlineActionFeedback, type InlineFeedbackItem } from './ui/InlineActionFeedback.js';
+import { useOpsJobs, type OpsJobSnapshot } from '../lib/useOpsJobs.js';
 import { ActiveJobsBar, JobStatusPill } from './ActiveJobsBar.js';
 
 const DEFAULT_CONFIG: DownloadScopeConfig = {
@@ -109,6 +110,14 @@ export default function ReportDownloaderPage({
   const [offlineMode, setOfflineMode] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [cardFeedback, setCardFeedback] = useState<Record<string, InlineFeedbackItem>>({});
+
+  const clearCardFb = (key: string) =>
+    setCardFeedback((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
 
   // Standalone 0-API Local Python Re-Extraction state
   const [localExtMode, setLocalExtMode] = useState<'pending_and_review' | 'backfill_missing_fields' | 'force_all'>('pending_and_review');
@@ -119,19 +128,81 @@ export default function ReportDownloaderPage({
 
   const ops = useOpsJobs({
     onJobCompleted: (j) => {
-      setNotice(j.message || `${j.label} completed.`);
-      if (j.job_key === 'library_reorg_apply' || j.job_key === 'reevaluate_queue') {
+      const isNoChange = j.outcome === 'no_change';
+      setCardFeedback((prev) => ({
+        ...prev,
+        [j.job_key]: {
+          state: isNoChange ? 'no_change' : 'success',
+          summary: j.summary || j.message || `${j.label} completed.`,
+          updatedAt: Date.now(),
+        },
+      }));
+      if (j.job_key === 'library_reorg_apply' || j.job_key === 'reevaluate_queue' || j.job_key === 'sync_prices') {
         void refreshMeta();
       }
     },
     onJobFailed: (j) => {
-      setError(j.error || j.message || `${j.label} failed.`);
+      setCardFeedback((prev) => ({
+        ...prev,
+        [j.job_key]: {
+          state: 'error',
+          summary: j.summary || j.error || j.message || `${j.label} failed.`,
+          detail: j.error || j.error_reason || null,
+          updatedAt: Date.now(),
+        },
+      }));
     },
     onPipelineJobFinished: (pj) => {
-      setNotice(`${pj.label} ${pj.state}. Refreshing pipeline counts.`);
+      if (pj.job_key === 'extract_unlinked') {
+        setCardFeedback((prev) => ({
+          ...prev,
+          extract_unlinked:
+            pj.state === 'failed'
+              ? { state: 'error', summary: pj.error || pj.message || 'Unlinked extraction failed', updatedAt: Date.now() }
+              : pj.succeeded > 0 || pj.processed > 0
+                ? { state: 'success', summary: pj.message || `Extracted ${pj.processed} PDF(s)`, updatedAt: Date.now() }
+                : { state: 'no_change', summary: 'Completed · No unlinked PDFs left', updatedAt: Date.now() },
+        }));
+      }
       void refreshMeta();
     },
   });
+
+  // Stream live elapsed/stage directly into each Downloader card while running
+  useEffect(() => {
+    for (const j of Object.values(ops.jobsByKey) as OpsJobSnapshot[]) {
+      if (!j.running) continue;
+      if (
+        j.job_key === 'sync_prices' ||
+        j.job_key === 'sync_tv' ||
+        j.job_key === 'compute_technical' ||
+        j.job_key === 'sync_announcements' ||
+        j.job_key === 'reevaluate_queue'
+      ) {
+        setCardFeedback((prev) => ({
+          ...prev,
+          [j.job_key]: {
+            state: 'running',
+            action: 'Running…',
+            stage: j.stage || 'Working in background',
+            elapsedSec: j.elapsed_sec,
+          },
+        }));
+      }
+    }
+    const ul = ops.pipelineJobs.find((p) => p.job_key === 'extract_unlinked');
+    if (ul && ul.running) {
+      setCardFeedback((prev) => ({
+        ...prev,
+        extract_unlinked: {
+          state: 'running',
+          action: 'Extracting…',
+          stage: `${ul.processed}/${ul.total || '…'}${ul.current_symbol ? ` · ${ul.current_symbol}` : ''}`,
+          elapsedSec: ul.elapsed_sec,
+        },
+      }));
+    }
+  }, [ops.jobsByKey, ops.pipelineJobs]);
 
   useEffect(() => {
     if (initialSymbols && initialSymbols.length > 0) {
@@ -141,8 +212,10 @@ export default function ReportDownloaderPage({
   }, [initialSymbols]);
 
   const handleBgFeed = async (jobKey: string, url: string, label: string, body?: Record<string, unknown>) => {
-    setError(null);
-    setNotice(null);
+    setCardFeedback((prev) => ({
+      ...prev,
+      [jobKey]: { state: 'running', action: 'Starting…', stage: `Queueing ${label}` },
+    }));
     const res = await ops.triggerJob(
       jobKey,
       url,
@@ -150,9 +223,12 @@ export default function ReportDownloaderPage({
         ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
         : undefined,
     );
-    if (!res.ok) setError(res.error || `${label} failed to start`);
-    else if (res.alreadyRunning) setNotice(`${label} is already running in the background.`);
-    else setNotice(`Started ${label} in background — other tabs remain responsive.`);
+    if (!res.ok) {
+      setCardFeedback((prev) => ({
+        ...prev,
+        [jobKey]: { state: 'error', summary: res.error || `${label} failed to start`, updatedAt: Date.now() },
+      }));
+    }
   };
 
   const fetchLocalExtStatus = async () => {
@@ -722,14 +798,14 @@ export default function ReportDownloaderPage({
         </div>
       )}
 
-      {/* Top Live Active Processes Bar (Unified across Downloader, Data Coverage & System) */}
+      {/* Quiet Top Bar — hides download jobs, local extraction & feed cards already rendered inline on this page */}
       <ActiveJobsBar
         jobsByKey={ops.jobsByKey}
         pipelineJobs={ops.pipelineJobs}
         runtimeCount={Object.keys(ops.runtimeJobs).length}
-        onCancelJob={(jk) => void ops.cancelJob(jk).then((r) => {
-          if (r.message) setNotice(r.message);
-        })}
+        hideJobKeys={['local_reextract', 'extract_unlinked', 'sync_prices', 'sync_tv', 'compute_technical', 'sync_announcements', 'reevaluate_queue']}
+        hideJobKeyPrefixes={['download:']}
+        onCancelJob={(jk) => void ops.cancelJob(jk)}
         isCancelling={ops.isCancelling}
         onNavigateHub={onNavigateHub}
       />
@@ -820,14 +896,22 @@ export default function ReportDownloaderPage({
                 </div>
                 <p className={`text-[10px] font-mono mt-1 leading-relaxed ${t.textMuted}`}>{feed.desc}</p>
               </div>
-              <button
-                type="button"
-                disabled={ops.isJobBusy(feed.key)}
-                onClick={() => void handleBgFeed(feed.key, feed.url, feed.label)}
-                className={`w-full px-3 py-1.5 text-[10px] uppercase font-bold disabled:opacity-50 ${feed.primary ? t.primaryBtn : t.secondaryBtn}`}
-              >
-                {ops.isJobBusy(feed.key) ? 'Running…' : feed.label}
-              </button>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  disabled={ops.isJobBusy(feed.key)}
+                  onClick={() => void handleBgFeed(feed.key, feed.url, feed.label)}
+                  className={`w-full px-3 py-1.5 text-[10px] uppercase font-bold disabled:opacity-50 ${feed.primary ? t.primaryBtn : t.secondaryBtn}`}
+                >
+                  {ops.isJobBusy(feed.key) ? 'Running…' : feed.label}
+                </button>
+                {cardFeedback[feed.key] && (
+                  <InlineActionFeedback
+                    item={cardFeedback[feed.key]}
+                    onDismiss={cardFeedback[feed.key]?.state === 'running' ? undefined : () => clearCardFb(feed.key)}
+                  />
+                )}
+              </div>
             </div>
           ))}
         </div>
@@ -1981,53 +2065,75 @@ export default function ReportDownloaderPage({
           </div>
         )}
         <div className={`grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-2 border-t ${t.divider}`}>
-          <div className={`${t.subCard} p-2.5 flex items-center justify-between gap-2`}>
-            <div className="min-w-0">
-              <div className={`text-[11px] font-bold ${t.textHeading}`}>Extract All Unlinked PDFs</div>
-              <div className={`text-[10px] font-mono ${t.textMuted}`}>
-                Runs deterministic rule-only extraction on downloaded PDFs missing a linked report row.
+          <div className={`${t.subCard} p-2.5 space-y-2`}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className={`text-[11px] font-bold ${t.textHeading}`}>Extract All Unlinked PDFs</div>
+                <div className={`text-[10px] font-mono ${t.textMuted}`}>
+                  Runs deterministic rule-only extraction on downloaded PDFs missing a linked report row.
+                </div>
               </div>
+              <button
+                type="button"
+                disabled={busy === 'extract-all-unlinked' || cardFeedback['extract_unlinked']?.state === 'running'}
+                onClick={async () => {
+                  setBusy('extract-all-unlinked');
+                  setCardFeedback((prev) => ({
+                    ...prev,
+                    extract_unlinked: { state: 'running', action: 'Starting…', stage: 'Scanning unlinked PDFs' },
+                  }));
+                  try {
+                    const res = await fetch('/api/extraction/extract-unlinked', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ limit: 1000 }),
+                    });
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    void ops.refreshJobs();
+                  } catch (err: any) {
+                    setCardFeedback((prev) => ({
+                      ...prev,
+                      extract_unlinked: { state: 'error', summary: `Failed · ${err?.message || 'error'}`, updatedAt: Date.now() },
+                    }));
+                  } finally {
+                    setBusy(null);
+                  }
+                }}
+                className={`px-2.5 py-1.5 text-[10px] uppercase font-bold shrink-0 disabled:opacity-50 ${t.secondaryBtn}`}
+              >
+                {cardFeedback['extract_unlinked']?.state === 'running' ? 'Running…' : 'Extract Unlinked'}
+              </button>
             </div>
-            <button
-              type="button"
-              disabled={busy === 'extract-all-unlinked'}
-              onClick={async () => {
-                setBusy('extract-all-unlinked');
-                setError(null);
-                try {
-                  const res = await fetch('/api/extraction/extract-unlinked', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ limit: 1000 }),
-                  });
-                  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                  setNotice('Started background extraction for all unlinked local PDFs.');
-                } catch (err: any) {
-                  setError(`Failed to start unlinked extraction: ${err?.message || 'error'}`);
-                } finally {
-                  setBusy(null);
-                }
-              }}
-              className={`px-2.5 py-1.5 text-[10px] uppercase font-bold shrink-0 disabled:opacity-50 ${t.secondaryBtn}`}
-            >
-              Extract Unlinked
-            </button>
+            {cardFeedback['extract_unlinked'] && (
+              <InlineActionFeedback
+                item={cardFeedback['extract_unlinked']}
+                onDismiss={cardFeedback['extract_unlinked']?.state === 'running' ? undefined : () => clearCardFb('extract_unlinked')}
+              />
+            )}
           </div>
-          <div className={`${t.subCard} p-2.5 flex items-center justify-between gap-2`}>
-            <div className="min-w-0">
-              <div className={`text-[11px] font-bold ${t.textHeading}`}>Re-evaluate Review Queue</div>
-              <div className={`text-[10px] font-mono ${t.textMuted}`}>
-                Re-runs updated SLFRS validation guards across needs_review rows in background.
+          <div className={`${t.subCard} p-2.5 space-y-2`}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className={`text-[11px] font-bold ${t.textHeading}`}>Re-evaluate Review Queue</div>
+                <div className={`text-[10px] font-mono ${t.textMuted}`}>
+                  Re-runs updated SLFRS validation guards across needs_review rows in background.
+                </div>
               </div>
+              <button
+                type="button"
+                disabled={ops.isJobBusy('reevaluate_queue')}
+                onClick={() => void handleBgFeed('reevaluate_queue', '/api/label-review/reevaluate?background=true', 'Re-evaluate Review Queue')}
+                className={`px-2.5 py-1.5 text-[10px] uppercase font-bold shrink-0 disabled:opacity-50 ${t.secondaryBtn}`}
+              >
+                {ops.isJobBusy('reevaluate_queue') ? 'Running…' : 'Re-evaluate'}
+              </button>
             </div>
-            <button
-              type="button"
-              disabled={ops.isJobBusy('reevaluate_queue')}
-              onClick={() => void handleBgFeed('reevaluate_queue', '/api/label-review/reevaluate?background=true', 'Re-evaluate Review Queue')}
-              className={`px-2.5 py-1.5 text-[10px] uppercase font-bold shrink-0 disabled:opacity-50 ${t.secondaryBtn}`}
-            >
-              {ops.isJobBusy('reevaluate_queue') ? 'Running…' : 'Re-evaluate'}
-            </button>
+            {cardFeedback['reevaluate_queue'] && (
+              <InlineActionFeedback
+                item={cardFeedback['reevaluate_queue']}
+                onDismiss={cardFeedback['reevaluate_queue']?.state === 'running' ? undefined : () => clearCardFb('reevaluate_queue')}
+              />
+            )}
           </div>
         </div>
       </div>

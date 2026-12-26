@@ -1336,6 +1336,12 @@ async def fetch_and_extract_latest_for_symbol(
             'stale_filing_warning': cur_stale,
             'extraction_complete': cur_stale is None,
             'recomputed': False,
+            'outcome': 'no_change',
+            'summary': f'No new filings found ({lookback_days}d)',
+            'before_status': 'current' if cur_stale is None else 'stale',
+            'after_status': 'current' if cur_stale is None else 'stale',
+            'fields_updated': 0,
+            'error_reason': None,
             'message': f'No new financial filings found on CSE for {clean} in the last {lookback_days} days.',
         }
 
@@ -1437,15 +1443,23 @@ async def fetch_and_extract_latest_for_symbol(
     )
 
     if auto_verified_count > 0 and needs_review_count == 0:
+        outcome = 'verified'
+        summary = f'Verified {auto_verified_count} filing(s) · {downloaded_count} downloaded'
         if stale_warning_after is None:
             msg = f'Verified {latest_verified_period or clean} — filing is now current.'
         else:
             msg = f'Verified {auto_verified_count} filing(s) for {clean}; latest verified period remains stale.'
     elif needs_review_count > 0:
+        outcome = 'updated'
+        summary = f'Downloaded {downloaded_count} · {extracted_count} extracted ({needs_review_count} need review)'
         msg = f'Extracted {extracted_count} filing(s) for {clean}, but {needs_review_count} still require manual review (incomplete/unverified).'
     elif extracted_count > 0:
+        outcome = 'updated'
+        summary = f'Extracted {extracted_count} filing(s) · review needed'
         msg = f'Processed {extracted_count} filing(s) for {clean}; review required before verification.'
     else:
+        outcome = 'no_change'
+        summary = f'Checked · {downloaded_count} downloaded, no new extraction'
         msg = f'No valid new PDFs extracted for {clean}.'
 
     return {
@@ -1465,5 +1479,11 @@ async def fetch_and_extract_latest_for_symbol(
         'stale_filing_warning': stale_warning_after,
         'extraction_complete': extraction_complete,
         'recomputed': recomputed,
+        'outcome': outcome,
+        'summary': summary,
+        'before_status': 'stale_or_missing' if prior_latest_verified_date is None else 'has_prior',
+        'after_status': 'auto_verified' if outcome == 'verified' else ('needs_review' if needs_review_count > 0 else 'unchanged'),
+        'fields_updated': extracted_count,
+        'error_reason': None,
         'message': msg,
     }
