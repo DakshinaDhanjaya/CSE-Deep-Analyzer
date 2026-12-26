@@ -377,3 +377,33 @@ def test_model_shift_on_primary_exhaustion_is_immediately_ready(monkeypatch, tmp
         assert avail['next_ready_in_sec'] is None
     finally:
         set_db_for_tests(None)
+
+
+def test_custom_batch_limits_10_200_and_all_are_respected(monkeypatch, tmp_path):
+    db = _setup_db(monkeypatch, tmp_path)
+    try:
+        pdf = tmp_path / 'bulk.pdf'
+        pdf.write_bytes(b'%PDF-1.4\nbulk\n')
+        with transaction(db):
+            # Insert 215 extra needs_review reports (total 218 > 200 > 50 > 10)
+            for idx in range(215):
+                db.execute(
+                    """INSERT INTO reports (id, symbol, fiscal_year, period, level, status, extraction_status, pdf_path, created_at)
+                       VALUES (?, 'AAA.N0000', ?, 'Q1', 'Group', 'needs_review', 'needs_review', ?, '2026-01-01T00:00:00Z')""",
+                    (f'bulk_{idx}', 1800 + idx, str(pdf)),
+                )
+            # Insert 1 verified report for bucket='complete' test
+            db.execute(
+                """INSERT INTO reports (id, symbol, fiscal_year, period, level, status, extraction_status, pdf_path, created_at)
+                   VALUES ('ver_ok_1', 'BBB.N0000', 2026, 'Annual', 'Group', 'valid', 'auto_verified', ?, '2026-01-01T00:00:00Z')""",
+                (str(pdf),),
+            )
+
+        assert len(sr._select_waterfall_candidates(limit=10)) == 10
+        assert len(sr._select_waterfall_candidates(limit=200)) == 200
+        assert len(sr._select_waterfall_candidates(limit=0)) == 218
+        assert len(sr._select_waterfall_candidates(limit=None)) == 218
+        ver_cands = sr._select_waterfall_candidates(bucket='complete', limit=10, include_verified=True)
+        assert [c['id'] for c in ver_cands] == ['ver_ok_1']
+    finally:
+        set_db_for_tests(None)

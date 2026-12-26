@@ -61,7 +61,7 @@ def _select_waterfall_candidates(
     bucket: Optional[str] = None,
     error_code: Optional[str] = None,
     search: Optional[str] = None,
-    limit: int = 50,
+    limit: Optional[int] = 50,
     include_verified: bool = False,
 ) -> List[Dict[str, Any]]:
     items = load_deduplicated_classified_reports()
@@ -99,7 +99,9 @@ def _select_waterfall_candidates(
             str(x.get('symbol') or ''),
         )
     )
-    eff_limit = max(1, min(500, int(limit or 50)))
+    if limit is None or int(limit) <= 0:
+        return filtered[:5000]
+    eff_limit = max(1, min(5000, int(limit)))
     return filtered[:eff_limit]
 
 
@@ -424,7 +426,7 @@ def run_smart_recover_waterfall(
     bucket: Optional[str] = None,
     error_code: Optional[str] = None,
     search: Optional[str] = None,
-    limit: int = 50,
+    limit: Optional[int] = 50,
     auto_recompute: bool = True,
     ctrl: Optional[JobControl] = None,
 ) -> Dict[str, Any]:
@@ -442,7 +444,7 @@ def run_smart_recover_waterfall(
         error_code=error_code,
         search=search,
         limit=limit,
-        include_verified=bool(report_ids),
+        include_verified=bool(report_ids) or (bucket == 'complete'),
     )
     comp_map = {c.symbol.upper(): c for c in list_companies()}
     total = len(candidates)

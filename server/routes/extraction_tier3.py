@@ -288,7 +288,7 @@ def tier3_backfill_status():
 
 @router.post('/tier3-backfill')
 def trigger_tier3_backfill(
-    limit: int = Query(default=100, ge=1, le=2000),
+    limit: int = Query(default=100, ge=1, le=5000),
     retry_failed: bool = Query(default=False),
     target: str = Query(default='partial_first'),
     symbol: Optional[str] = Query(default=None),
@@ -376,7 +376,7 @@ class SmartRecoverBody(BaseModel):
     bucket: Optional[str] = None
     error_code: Optional[str] = None
     search: Optional[str] = None
-    limit: int = 50
+    limit: Optional[int] = 50
     auto_recompute: bool = True
 
 

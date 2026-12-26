@@ -189,12 +189,38 @@ export default function DataCoveragePage({
   const [errTicker, setErrTicker] = useState('');
   const [expandedErrId, setExpandedErrId] = useState<number | null>(null);
 
-  // Batch recovery controls
+  // Batch recovery controls (persisted across reloads; 0 = All)
   const [batchTarget, setBatchTarget] = useState<'partial_first' | 'newest_stale_first' | 'unverified_only' | 'all_needs_review' | 'symbol'>('partial_first');
-  const [batchLimit, setBatchLimit] = useState(50);
+  const [batchLimit, setBatchLimit] = useState<number>(() => {
+    try {
+      const saved = window.localStorage.getItem('cse_coverage_batch_limit');
+      if (saved !== null) {
+        const n = Number(saved);
+        if (Number.isFinite(n) && n >= 0 && n <= 5000) return Math.floor(n);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return 50;
+  });
+  const [batchCustomInput, setBatchCustomInput] = useState(false);
   const [batchSymbol, setBatchSymbol] = useState('');
   const [batchRetryFailed, setBatchRetryFailed] = useState(false);
   const [batchAutoRecompute, setBatchAutoRecompute] = useState(true);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('cse_coverage_batch_limit', String(batchLimit));
+    } catch {
+      // ignore storage errors
+    }
+  }, [batchLimit]);
+
+  const BATCH_PRESETS = [10, 25, 50, 100, 200] as const;
+  const formatBatchLabel = (tabTotal?: number) => {
+    if (batchLimit === 0) return tabTotal && tabTotal > 0 ? `All · ${tabTotal}` : 'All';
+    return String(batchLimit);
+  };
 
   const fetchTier3Status = useCallback(async (signal?: AbortSignal) => {
     const reqEpoch = controlEpochRef.current;
@@ -669,7 +695,8 @@ export default function DataCoveragePage({
   const handleRunTier3 = async (overrideTarget?: { target: typeof batchTarget; symbol?: string; limit?: number }) => {
     setTier3Triggering(true);
     const effTarget = overrideTarget?.target ?? batchTarget;
-    const effLimit = overrideTarget?.limit ?? batchLimit;
+    const rawLim = overrideTarget?.limit ?? batchLimit;
+    const effLimit = rawLim <= 0 ? 5000 : Math.max(1, Math.min(5000, Math.floor(rawLim)));
     const effSym = overrideTarget?.symbol ?? batchSymbol;
     if (effTarget === 'symbol' && effSym.trim()) {
       const cleanSym = effSym.trim().toUpperCase();
@@ -854,7 +881,7 @@ export default function DataCoveragePage({
     if (opts.symbols && opts.symbols.length > 0) payload.symbols = opts.symbols;
     if (opts.reportIds && opts.reportIds.length > 0) payload.report_ids = opts.reportIds;
     if (!singleRep && !singleSym && opts.scope === 'verification') {
-      if (verBucket !== 'complete') payload.bucket = verBucket;
+      payload.bucket = verBucket;
       if (verErrorCode.trim()) payload.error_code = verErrorCode.trim();
       if (verSearch.trim()) payload.search = verSearch.trim();
     }
@@ -1326,10 +1353,10 @@ export default function DataCoveragePage({
                   type="button"
                   disabled={tier3Triggering || needsRecoveryCount === 0}
                   onClick={() => void handleRunTier3({ target: 'partial_first', limit: batchLimit })}
-                  className={`px-3 py-1.5 text-[10px] font-bold uppercase disabled:opacity-50 ${t.secondaryBtn} flex items-center gap-1.5`}
+                  className={`px-3 py-1.5 text-[10px] font-bold uppercase disabled:opacity-50 ${t.secondaryBtn} flex items-center gap-1.5 tabular-nums`}
                   title="Run Tier-3 AI recovery directly on needs_review filings"
                 >
-                  <Sparkles size={11} /> AI Recover ({batchLimit})
+                  <Sparkles size={11} /> AI Recover ({formatBatchLabel(needsRecoveryCount)})
                 </button>
               )}
 
@@ -1347,10 +1374,10 @@ export default function DataCoveragePage({
                   type="button"
                   disabled={needsRecoveryCount === 0}
                   onClick={() => void handleSmartRecover({ scope: 'coverage', label: 'Smart Recover (Python → AI)' })}
-                  className={`px-3 py-1.5 text-[10px] font-bold uppercase disabled:opacity-50 ${t.primaryBtn} flex items-center gap-1.5`}
+                  className={`px-3 py-1.5 text-[10px] font-bold uppercase disabled:opacity-50 ${t.primaryBtn} flex items-center gap-1.5 tabular-nums`}
                   title="Runs fast Local Python first (0 API); falls back to AI only if needed."
                 >
-                  <Zap size={11} /> Smart Recover (Python → AI)
+                  <Zap size={11} /> Smart Recover ({formatBatchLabel(needsRecoveryCount)})
                 </button>
               )}
             </div>
@@ -1636,23 +1663,71 @@ export default function DataCoveragePage({
                 ))}
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {/* Customizable Batch Size Selector (persisted; synced with top bar) */}
+                <div className="inline-flex items-center gap-1 text-[10px] font-mono">
+                  <span className={`font-bold uppercase ${t.textMuted}`}>Batch:</span>
+                  {batchCustomInput ? (
+                    <div className="inline-flex items-center gap-1">
+                      <input
+                        type="number"
+                        min={1}
+                        max={5000}
+                        value={batchLimit || ''}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v) && v >= 1 && v <= 5000) setBatchLimit(Math.floor(v));
+                        }}
+                        aria-label="Custom batch size"
+                        className={`${t.input} w-16 px-1.5 py-0.5 text-[10px] tabular-nums`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setBatchCustomInput(false)}
+                        className={`px-1.5 py-0.5 text-[9.5px] ${t.secondaryBtn}`}
+                      >
+                        Done
+                      </button>
+                    </div>
+                  ) : (
+                    <select
+                      aria-label="Batch size"
+                      value={batchLimit === 0 ? 'all' : (BATCH_PRESETS as readonly number[]).includes(batchLimit) ? String(batchLimit) : 'custom_cur'}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === 'all') setBatchLimit(0);
+                        else if (val === 'custom') setBatchCustomInput(true);
+                        else if (val !== 'custom_cur') setBatchLimit(Number(val));
+                      }}
+                      className={`${t.input} px-1.5 py-1 text-[10px] font-bold tabular-nums`}
+                    >
+                      {BATCH_PRESETS.map((n) => (
+                        <option key={n} value={String(n)}>{n}</option>
+                      ))}
+                      <option value="all">All ({verTotal})</option>
+                      {batchLimit > 0 && !(BATCH_PRESETS as readonly number[]).includes(batchLimit) && (
+                        <option value="custom_cur">Custom ({batchLimit})</option>
+                      )}
+                      <option value="custom">Custom…</option>
+                    </select>
+                  )}
+                </div>
                 <button
                   type="button"
                   disabled={ops.isJobBusy('reevaluate_queue')}
                   onClick={() => void handleReevaluateQueue()}
                   className={`px-2.5 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase disabled:opacity-50`}
-                  title="Re-evaluate needs_review rows with updated SLFRS rules (0 API)"
+                  title="Re-evaluate all needs_review rows with updated SLFRS rules (0 API)"
                 >
                   {ops.isJobBusy('reevaluate_queue') ? 'Re-evaluating…' : 'Re-evaluate (0 API)'}
                 </button>
                 <button
                   type="button"
-                  disabled={tier3Triggering || isBatchActive || needsRecoveryCount === 0}
+                  disabled={tier3Triggering || isBatchActive || (verBucket !== 'complete' && needsRecoveryCount === 0)}
                   onClick={() => void handleRunTier3({ target: verBucket === 'unverified' ? 'unverified_only' : 'partial_first', limit: batchLimit })}
-                  className={`px-2.5 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase disabled:opacity-50`}
+                  className={`px-2.5 py-1 ${t.secondaryBtn} text-[10px] font-bold uppercase disabled:opacity-50 tabular-nums`}
                   title="Run AI Recovery directly on this queue"
                 >
-                  AI Recover Batch
+                  AI Recover Batch ({formatBatchLabel(verTotal)})
                 </button>
                 <JobStatusPill job={ops.jobsByKey['smart_recover_verification']} />
                 {ops.isJobBusy('smart_recover_verification') ? (
@@ -1668,10 +1743,10 @@ export default function DataCoveragePage({
                     type="button"
                     disabled={verReports.length === 0 && verBucket !== 'complete'}
                     onClick={() => void handleSmartRecover({ scope: 'verification', label: 'Smart Retry Batch (Python → AI)' })}
-                    className={`px-3 py-1 ${t.primaryBtn} text-[10px] font-bold uppercase disabled:opacity-50 inline-flex items-center gap-1`}
+                    className={`px-3 py-1 ${t.primaryBtn} text-[10px] font-bold uppercase disabled:opacity-50 inline-flex items-center gap-1 tabular-nums`}
                     title="Runs Local Python first (0 API); escalates to AI Retry only if still failing verification"
                   >
-                    <Zap size={10} /> Smart Retry (Python → AI)
+                    <Zap size={10} /> Smart Retry ({formatBatchLabel(verTotal)})
                   </button>
                 )}
               </div>
@@ -1960,12 +2035,21 @@ export default function DataCoveragePage({
               ) : (
                 <div>
                   <label className={`block text-[10px] font-bold uppercase ${t.textMuted} mb-1`}>Batch Size</label>
-                  <select value={batchLimit} onChange={(e) => setBatchLimit(Number(e.target.value))} className={`w-full ${t.input} px-2 py-1.5`}>
-                    <option value={25}>25 PDFs</option>
-                    <option value={50}>50 PDFs</option>
-                    <option value={100}>100 PDFs</option>
-                    <option value={250}>250 PDFs</option>
-                    <option value={1500}>All Remaining</option>
+                  <select
+                    value={batchLimit === 0 ? 'all' : String(batchLimit)}
+                    onChange={(e) => setBatchLimit(e.target.value === 'all' ? 0 : Number(e.target.value))}
+                    className={`w-full ${t.input} px-2 py-1.5 tabular-nums`}
+                  >
+                    <option value="10">10 PDFs</option>
+                    <option value="25">25 PDFs</option>
+                    <option value="50">50 PDFs</option>
+                    <option value="100">100 PDFs</option>
+                    <option value="200">200 PDFs</option>
+                    <option value="500">500 PDFs</option>
+                    <option value="all">All Remaining</option>
+                    {batchLimit > 0 && ![10, 25, 50, 100, 200, 500].includes(batchLimit) && (
+                      <option value={String(batchLimit)}>Custom ({batchLimit} PDFs)</option>
+                    )}
                   </select>
                 </div>
               )}
