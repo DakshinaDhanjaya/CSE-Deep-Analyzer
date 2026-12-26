@@ -79,6 +79,14 @@ export interface FinancialData {
   verified_at?: string | null;
   created_at?: string;
   has_pdf?: boolean;
+  source_filename?: string | null;
+  original_values_json?: string | null;
+  cumulative_values_json?: string | null;
+  extraction_checks_json?: string | null;
+  llm_assisted?: boolean | null;
+  sync_status?: string | null;
+  last_synced_at?: string | null;
+  updated_at?: string | null;
   verification_method?: 'manual' | 'ai_verified' | 'pdfplumber' | 'rule';
   has_derived_component?: boolean;
   has_ytd_adjustment?: boolean;
@@ -95,6 +103,8 @@ export interface RatiosNewsResponse {
     report_id?: string | null;
     symbol: string;
     scanned_at: string;
+    provider_model?: string | null;
+    status?: string | null;
     overall_risk_level: string;
     summary_short?: string | null;
     total_one_off_net_lkr?: number | null;
@@ -239,6 +249,13 @@ export interface ScoreRecord {
   symbol: string;
   composite: number | null;
   rating: Rating;
+  rating_note?: string | null;
+  base_composite?: number | null;
+  base_rating?: string | null;
+  base_mos_pct?: number | null;
+  fair_value?: number | null;
+  mos_pct?: number | null;
+  fair_value_source?: string | null;
   confidence: ConfidenceLevel;
   pillars: Record<PillarKey, PillarScore>;
   drivers: {
@@ -258,6 +275,7 @@ export interface ScoreRecord {
     safety_grade?: 'Safe' | 'Moderate' | 'Caution' | 'High Risk' | null;
     red_flags?: string[];
     green_flags?: string[];
+    [key: string]: any;
     sector_model?:
       | 'bank'
       | 'finance_lfc'
@@ -327,6 +345,49 @@ export interface TraderRadarSummary {
   net_rr_ratio: number | null;
   net_upside_pct: number | null;
   net_risk_pct: number | null;
+  net_rr_block_reason?: string | null;
+}
+
+export interface MacroImpactSummary {
+  macro_impact_score: number;
+  macro_stance: string;
+  macro_return_adj_pct?: number | null;
+  macro_drivers: string;
+  regime_label?: string | null;
+  overall_macro_score?: number | null;
+  as_of_date?: string | null;
+  source?: string | null;
+  sector?: string | null;
+  macro_regime_version?: string | null;
+  macro_coverage?: number | null;
+  macro_adjustment_pts?: number | null;
+  macro_return_shift_pct?: number | null;
+  macro_price_bear?: number | null;
+  macro_price_base?: number | null;
+  macro_price_bull?: number | null;
+  macro_upside_pct?: number | null;
+  macro_downside_pct?: number | null;
+  macro_downside_risk_pct?: number | null;
+  macro_risk_level?: string | null;
+  macro_risk_reward_ratio?: number | null;
+}
+
+export interface ExplorerValuationInputs {
+  risk_free_rate?: number | null;
+  market_risk_premium?: number | null;
+  tbill_rf_used?: number | null;
+  cost_of_equity?: number | null;
+  bank_justified_pb?: number | null;
+  normalized_roe?: number | null;
+  ey_spread_vs_tbill?: number | null;
+  beta?: number | null;
+  total_one_off_net_lkr?: number | null;
+  base_mos_pct?: number | null;
+  authoritative_fair_value?: number | null;
+  authoritative_mos_pct?: number | null;
+  authoritative_fv_source?: string | null;
+  is_non_voting_discount?: boolean;
+  voting_discount_factor?: number | null;
 }
 
 export interface ScoreExplanation {
@@ -581,6 +642,8 @@ export interface FairValueSummary {
     ncavps: ValuationModelEstimate;
     lynch: ValuationModelEstimate;
     ddm: ValuationModelEstimate;
+    justified_pb?: ValuationModelEstimate;
+    sector_pe?: ValuationModelEstimate;
   };
   implied_eps?: number | null;
   implied_eps_source?: 'DB' | 'TV Est.' | null;

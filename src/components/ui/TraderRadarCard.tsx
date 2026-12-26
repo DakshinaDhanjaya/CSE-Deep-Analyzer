@@ -141,7 +141,24 @@ export default function TraderRadarCard({ radar, price }: TraderRadarCardProps) 
           >
             {radar.net_rr_ratio != null && radar.net_rr_ratio > 0 ? `1 : ${radar.net_rr_ratio.toFixed(2)}` : '-'}
           </div>
-          <div className={`text-[10px] font-mono ${t.muted}`}>CSE fee-adjusted</div>
+          <div className={`text-[10px] font-mono ${t.muted}`}>
+            {radar.net_rr_ratio != null && radar.net_rr_ratio > 0
+              ? 'CSE fee-adjusted'
+              : radar.net_rr_block_reason
+                ? (
+                  <span
+                    title={radar.net_rr_block_reason}
+                    className={`inline-block mt-0.5 px-1.5 py-0.5 rounded border text-[9px] font-sans font-semibold ${
+                      isDark
+                        ? 'border-amber-500/35 bg-amber-500/12 text-amber-300'
+                        : 'border-amber-500/40 bg-amber-50 text-amber-800'
+                    }`}
+                  >
+                    {radar.net_rr_block_reason}
+                  </span>
+                )
+                : 'CSE fee-adjusted'}
+          </div>
         </div>
       </div>
 

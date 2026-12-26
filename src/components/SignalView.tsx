@@ -1,4 +1,5 @@
 import { QuantLongitudinalCard } from './QuantInsights.js';
+import { ExplorerMacroCard } from './explorer/ExplorerOverviewSections.js';
 import { useEffect, useState } from 'react';
 import { formatColomboDateTime } from '../lib/utils';
 import {
@@ -6,6 +7,8 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   BookOpen,
+  ChevronDown,
+  ChevronRight,
   Loader2,
   RefreshCw,
   ShieldAlert,
@@ -24,6 +27,7 @@ import type {
   AnnouncementItem,
   CalibrationRecord,
   FairValueSummary,
+  MacroImpactSummary,
   PillarScore,
   ScoreExplanation,
   ScoreRecord,
@@ -32,6 +36,7 @@ import type {
 } from '../types.js';
 import DisclaimerBanner from './DisclaimerBanner.js';
 import TraderRadarCard from './ui/TraderRadarCard.js';
+import { extractQuantInsights, fmtMult } from '../lib/quantInsights.js';
 import { getChartTheme } from '../lib/theme.js';
 import { getBadgeClass, useThemeTokens } from '../theme.js';
 import {
@@ -56,21 +61,10 @@ export default function SignalView({ symbol, onOpenMethodology }: SignalViewProp
   const [tvReference, setTvReference] = useState<TvSignalReference | null>(null);
   const [fairValueSummary, setFairValueSummary] = useState<FairValueSummary | null>(null);
   const [traderRadar, setTraderRadar] = useState<TraderRadarSummary | null>(null);
-  const [macroImpact, setMacroImpact] = useState<{
-    macro_impact_score: number;
-    macro_stance: string;
-    macro_return_adj_pct: number;
-    macro_drivers: string;
-    regime_label?: string;
-    overall_macro_score?: number;
-    macro_price_bear?: number | null;
-    macro_price_base?: number | null;
-    macro_price_bull?: number | null;
-    macro_downside_risk_pct?: number | null;
-    macro_risk_level?: string | null;
-    macro_risk_reward_ratio?: number | null;
-    macro_adjustment_pts?: number | null;
-  } | null>(null);
+  const [macroImpact, setMacroImpact] = useState<MacroImpactSummary | null>(null);
+  const [optimizerEligible, setOptimizerEligible] = useState<boolean | null>(null);
+  const [optimizerExclusionReason, setOptimizerExclusionReason] = useState<string | null>(null);
+  const [metricsOpen, setMetricsOpen] = useState<boolean>(true);
   const [reportsCount, setReportsCount] = useState<number>(0);
   const [hasNeedsReviewReports, setHasNeedsReviewReports] = useState<boolean>(false);
   const [stale, setStale] = useState(false);
@@ -95,7 +89,9 @@ export default function SignalView({ symbol, onOpenMethodology }: SignalViewProp
       setTvReference(data.tv_reference ?? null);
       setFairValueSummary(data.fair_value_summary ?? null);
       setTraderRadar(data.trader_radar ?? null);
-      setMacroImpact(data.macro_impact ?? null);
+      setMacroImpact(data.macro_impact ? { ...data.macro_impact, sector: data?.company?.sector } : null);
+      setOptimizerEligible(typeof data.optimizer_eligible === 'boolean' ? data.optimizer_eligible : null);
+      setOptimizerExclusionReason(data.optimizer_exclusion_reason ?? null);
       setReportsCount(Number(data.reports_count ?? 0));
       setHasNeedsReviewReports(Boolean(data.has_needs_review_reports));
       setStale(Boolean(data.stale));
@@ -210,90 +206,109 @@ export default function SignalView({ symbol, onOpenMethodology }: SignalViewProp
         </div>
       )}
 
-      {macroImpact && (
-        <div className={`${t.card} px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono`}>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={`text-[10px] font-bold uppercase ${t.textMuted}`}>SL Macro &amp; Political Impact:</span>
-            <StatusBadge variant={getMacroBadgeVariant(macroImpact.macro_stance)}>
-              {macroImpact.macro_stance} ({macroImpact.macro_impact_score >= 0 ? '+' : ''}
-              {macroImpact.macro_impact_score.toFixed(1)})
-            </StatusBadge>
-            <span className={`text-[10px] ${t.textSecondary}`}>
-              Return Tilt:{' '}
-              <strong
-                className={
-                  macroImpact.macro_return_adj_pct >= 0
-                    ? t.isDark
-                      ? 'text-emerald-400'
-                      : 'text-emerald-700'
-                    : t.isDark
-                      ? 'text-rose-400'
-                      : 'text-red-700'
-                }
-              >
-                {macroImpact.macro_return_adj_pct >= 0 ? '+' : ''}
-                {Number(macroImpact.macro_return_adj_pct ?? 0).toFixed(2)}%
-              </strong>
-            </span>
-            {macroImpact.regime_label && (
-              <span className={`text-[10px] ${t.textMuted}`}>
-                Regime: {macroImpact.regime_label} ({(macroImpact.overall_macro_score ?? 0) >= 0 ? '+' : ''}
-                {macroImpact.overall_macro_score ?? 0}/100)
-              </span>
-            )}
-          </div>
-          <span className={`text-[11px] ${t.textSecondary}`}>{macroImpact.macro_drivers}</span>
-          {(macroImpact.macro_price_bear != null || macroImpact.macro_price_base != null || macroImpact.macro_price_bull != null || macroImpact.macro_risk_level) && (
-            <div className={`w-full pt-2 mt-1 border-t ${t.divider} flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums`}>
+      <ExplorerMacroCard macroImpact={macroImpact} score={score} compact />
+
+      {(() => {
+        const q = extractQuantInsights(score as any);
+        const drvM = (score.drivers?.metrics || {}) as Record<string, any>;
+        const altmanZ = drvM.altman_z_prime ?? drvM.altman_z ?? score.pillars?.quality?.metrics?.altman_z ?? null;
+        const piotroskiF = drvM.piotroski_f ?? score.pillars?.quality?.metrics?.piotroski_f ?? null;
+        const isIlliquid = (score.flags || []).includes('Illiquid') || (score.drivers?.liquidity_penalty ?? 0) >= 12;
+        const shields = [
+          {
+            label: 'Beneish M-Score',
+            val: q.beneishM5 != null ? q.beneishM5.toFixed(2) : q.beneishFlag ? 'Flagged' : 'Clear',
+            bad: q.beneishFlag,
+          },
+          {
+            label: "Altman Z''",
+            val: altmanZ != null && Number.isFinite(Number(altmanZ)) ? Number(altmanZ).toFixed(2) : '—',
+            bad: altmanZ != null && Number.isFinite(Number(altmanZ)) && Number(altmanZ) < 1.81,
+          },
+          {
+            label: 'Piotroski F',
+            val: piotroskiF != null && Number.isFinite(Number(piotroskiF)) ? `${Number(piotroskiF).toFixed(0)} / 9` : '—',
+            bad: piotroskiF != null && Number.isFinite(Number(piotroskiF)) && Number(piotroskiF) <= 3,
+          },
+          {
+            label: 'Value Trap',
+            val: q.valueTrapFlag ? 'ACTIVE' : 'Clear',
+            bad: q.valueTrapFlag,
+          },
+          {
+            label: 'Stale >18m',
+            val: q.severelyStale ? 'ACTIVE' : 'Fresh',
+            bad: q.severelyStale,
+          },
+          {
+            label: 'Q-Drop',
+            val: q.quarterlyDeterioration ? 'ACTIVE' : 'Clear',
+            bad: q.quarterlyDeterioration,
+          },
+          {
+            label: '5Y Cash Conv',
+            val: q.ccr5yCum != null ? fmtMult(q.ccr5yCum, 2) : '—',
+            bad: q.ccr5yCum != null && q.ccr5yCum < 0.6,
+          },
+          {
+            label: 'Liquidity',
+            val: isIlliquid ? 'Illiquid' : `Pen -${(score.drivers?.liquidity_penalty ?? 0).toFixed(1)}`,
+            bad: isIlliquid,
+          },
+        ];
+
+        return (
+          <div className={`${t.card} p-4 space-y-3`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className={`font-sans font-bold uppercase tracking-wider ${t.textMuted}`}>
-                  1Y Macro-Conditioned Range <span className="font-normal normal-case opacity-75">(≠ Intrinsic FV)</span>
-                </span>
-                <span className={t.isDark ? 'text-rose-400 font-semibold' : 'text-rose-700 font-semibold'}>
-                  Bear {macroImpact.macro_price_bear != null ? `Rs. ${macroImpact.macro_price_bear.toFixed(2)}` : '-'}
-                </span>
-                <span className={`font-bold ${t.textHeading}`}>
-                  Base {macroImpact.macro_price_base != null ? `Rs. ${macroImpact.macro_price_base.toFixed(2)}` : '-'}
-                </span>
-                <span className={t.isDark ? 'text-emerald-400 font-semibold' : 'text-emerald-700 font-semibold'}>
-                  Bull {macroImpact.macro_price_bull != null ? `Rs. ${macroImpact.macro_price_bull.toFixed(2)}` : '-'}
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {macroImpact.macro_downside_risk_pct != null && (
-                  <span className={t.textMuted}>
-                    95% Risk:{' '}
-                    <strong className={t.isDark ? 'text-rose-400' : 'text-rose-700'}>
-                      -{macroImpact.macro_downside_risk_pct.toFixed(1)}%
-                    </strong>
-                  </span>
+                <h3 className={`text-xs font-bold uppercase tracking-wider ${t.textHeading}`}>
+                  Institutional Verdict &amp; Gate Audit
+                </h3>
+                {score.base_composite != null && score.composite != null && (
+                  <StatusBadge variant="slate" className="text-[10px] font-mono">
+                    Score: {score.base_composite.toFixed(1)} → {score.composite.toFixed(1)}
+                  </StatusBadge>
                 )}
-                {macroImpact.macro_risk_reward_ratio != null && (
-                  <span className={t.textMuted}>
-                    Macro 1Y R:R:{' '}
-                    <strong className={t.textHeading}>{macroImpact.macro_risk_reward_ratio.toFixed(2)}x</strong>
-                  </span>
-                )}
-                {macroImpact.macro_risk_level && (
-                  <StatusBadge
-                    variant={
-                      macroImpact.macro_risk_level === 'Low'
-                        ? 'emerald'
-                        : macroImpact.macro_risk_level === 'Moderate'
-                          ? 'blue'
-                          : macroImpact.macro_risk_level === 'Elevated'
-                            ? 'amber'
-                            : 'rose'
-                    }
-                  >
-                    Risk: {macroImpact.macro_risk_level}
+                {score.base_rating && (
+                  <StatusBadge variant={score.base_rating !== score.rating ? 'amber' : 'slate'} className="text-[10px]">
+                    Rating: {score.base_rating} → {score.rating}
                   </StatusBadge>
                 )}
               </div>
+              {optimizerEligible != null && (
+                <StatusBadge
+                  variant={optimizerEligible ? 'emerald' : 'rose'}
+                  title={optimizerExclusionReason || 'Eligible for Portfolio Optimizer'}
+                >
+                  {optimizerEligible ? 'Optimizer Eligible' : `Optimizer Excluded${optimizerExclusionReason ? `: ${optimizerExclusionReason}` : ''}`}
+                </StatusBadge>
+              )}
             </div>
-          )}
-        </div>
-      )}
+            {score.rating_note && (
+              <div className={`${t.subCard} px-3 py-2 text-[11px] font-mono ${t.textSecondary}`}>
+                <strong className="uppercase">Rating / Gate Note:</strong> {score.rating_note}
+              </div>
+            )}
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 text-[10px] font-mono">
+              {shields.map((s) => (
+                <div
+                  key={s.label}
+                  className={`rounded-lg border p-2 ${
+                    s.bad
+                      ? t.isDark
+                        ? 'border-rose-500/35 bg-rose-500/10 text-rose-300'
+                        : 'border-rose-300 bg-rose-50 text-rose-800'
+                      : `${t.subCard} ${t.textPrimary}`
+                  }`}
+                >
+                  <span className="block text-[9px] font-sans uppercase opacity-75">{s.label}</span>
+                  <strong className="tabular-nums">{s.val}</strong>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       <TraderRadarCard radar={traderRadar} />
 
@@ -989,6 +1004,70 @@ export default function SignalView({ symbol, onOpenMethodology }: SignalViewProp
       </div>
 
       <QuantLongitudinalCard row={score as any} cardClass={t.card} />
+
+      <div className={`${t.card} overflow-hidden`}>
+        <button
+          type="button"
+          onClick={() => setMetricsOpen((v) => !v)}
+          className={`w-full p-3 ${t.cardHeader} flex items-center justify-between text-xs font-bold uppercase ${t.textHeading}`}
+        >
+          <span className="flex items-center gap-1.5">
+            {metricsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            Complete Pillar Sub-Metric Inspector
+          </span>
+          <span className={`text-[10px] font-mono font-normal ${t.textMuted}`}>
+            {pillarList.reduce((acc, p) => acc + Object.keys(p.metrics || {}).length, 0)} pillar metrics · {Object.keys(score.drivers?.metrics || {}).length} driver metrics
+          </span>
+        </button>
+        {metricsOpen && (
+          <div className="p-4 space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {pillarList.map((p) => {
+                const entries = Object.entries(p.metrics || {});
+                return (
+                  <div key={`pm-${p.key}`} className={`${t.subCard} p-3 space-y-1.5`}>
+                    <div className="flex justify-between items-center text-[10px] font-bold uppercase tracking-wider">
+                      <span className={t.textHeading}>{p.label}</span>
+                      <span className={`font-mono ${t.textMuted}`}>
+                        {p.score != null ? p.score.toFixed(1) : 'N/A'} ({p.usable_count ?? 0}/{p.total_count ?? entries.length})
+                      </span>
+                    </div>
+                    <div className="space-y-1 text-[10px] font-mono">
+                      {entries.length > 0 ? entries.map(([mk, mv]) => (
+                        <div key={mk} className={`flex justify-between gap-2 border-b ${t.divider} pb-0.5 last:border-b-0`}>
+                          <span className={`${t.textMuted} break-all`}>{mk}</span>
+                          <span className={`${t.textPrimary} tabular-nums shrink-0`}>
+                            {mv == null ? '—' : typeof mv === 'number' ? (Number.isInteger(mv) ? mv.toString() : mv.toFixed(3)) : String(mv)}
+                          </span>
+                        </div>
+                      )) : (
+                        <div className={t.textMuted}>No sub-metrics stored.</div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {Object.keys(score.drivers?.metrics || {}).length > 0 && (
+              <div className={`${t.subCard} p-3 space-y-2`}>
+                <div className={`text-[10px] font-bold uppercase tracking-wider ${t.textHeading}`}>
+                  All Raw Driver Metrics (drivers.metrics)
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5 text-[10px] font-mono">
+                  {Object.entries(score.drivers.metrics).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => (
+                    <div key={`dm-${k}`} className={`${t.card} px-2 py-1 break-all`}>
+                      <div className={t.textMuted}>{k}</div>
+                      <div className={t.textPrimary}>
+                        {v == null ? '—' : typeof v === 'number' ? (Number.isInteger(v) ? v.toString() : v.toFixed(3)) : String(v)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       {announcements.length > 0 && (
         <div className={`${t.card} overflow-hidden`}>

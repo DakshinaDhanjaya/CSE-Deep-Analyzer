@@ -183,6 +183,10 @@ def _map_report_to_legacy_shape(r: ReportRecord) -> Dict[str, Any]:
         'is_future_period': check_implausible_period(r) is not None,
         'validation_issues': validation.reasons,
         'has_pdf': has_pdf,
+        'source_filename': os.path.basename(r.pdf_path) if r.pdf_path else None,
+        'original_values_json': r.original_values_json,
+        'cumulative_values_json': r.cumulative_values_json,
+        'extraction_checks_json': r.extraction_checks_json,
         'verification_method': vflags['verification_method'],
         'has_derived_component': vflags['has_derived_component'],
         'has_ytd_adjustment': vflags['has_ytd_adjustment'],
@@ -316,7 +320,23 @@ async def get_financials_by_symbol(
             for r in rows
             if r.needs_unit_confirmation == 1 or r.units_source == 'legacy_unverified'
         ]
-    return [_map_report_to_legacy_shape(r) for r in rows]
+    mapped = [_map_report_to_legacy_shape(r) for r in rows]
+    if mapped:
+        db = get_db()
+        existing_cols = {
+            row['name'] for row in db.execute('PRAGMA table_info(reports)').fetchall()
+        }
+        extra_cols = [c for c in ('llm_assisted', 'sync_status', 'last_synced_at', 'updated_at') if c in existing_cols]
+        if extra_cols:
+            sel = ', '.join(['id', *extra_cols])
+            meta_rows = db.execute(f'SELECT {sel} FROM reports WHERE symbol = ?', (canon,)).fetchall()
+            meta_map = {mr['id']: dict(mr) for mr in meta_rows}
+            for item in mapped:
+                m = meta_map.get(item.get('_id'))
+                if m:
+                    for c in extra_cols:
+                        item[c] = bool(m[c]) if c == 'llm_assisted' and m[c] is not None else m[c]
+    return mapped
 
 
 @router.post('/financials')
@@ -801,9 +821,10 @@ def get_company_ratios_and_news(symbol: str):
     ).fetchone()
     ratio = dict(ratio_row) if ratio_row else None
 
+    std_sym = (ratio.get('std_symbol') if ratio else None) or canon.split('.')[0]
     merged_row = db.execute(
-        'SELECT * FROM merged_fundamentals WHERE std_symbol = ?',
-        (canon,),
+        'SELECT * FROM merged_fundamentals WHERE std_symbol = ? OR UPPER(cse_symbol) = ? OR UPPER(std_symbol) = ? LIMIT 1',
+        (std_sym, canon, canon),
     ).fetchone()
     merged = dict(merged_row) if merged_row else None
 
@@ -814,7 +835,7 @@ def get_company_ratios_and_news(symbol: str):
 
     scan_rows = db.execute(
         """
-        SELECT id, report_id, ticker AS symbol, scanned_at, overall_risk_level, summary_short,
+        SELECT id, report_id, ticker AS symbol, scanned_at, provider_model, status, overall_risk_level, summary_short,
                total_one_off_net_lkr, one_off_items_json, red_flags_json, catalysts_json
         FROM report_qualitative_scans
         WHERE ticker = ?

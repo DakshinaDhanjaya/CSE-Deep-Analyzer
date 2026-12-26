@@ -34,6 +34,7 @@ from ..services.macro_regime import (
     normalize_sector,
 )
 from ..services.recompute import get_recompute_status, recompute_score_for_symbol
+from ..services.portfolio_optimizer import evaluate_optimizer_eligibility
 from ..services.symbols import canonicalize_symbol
 from ..services.trader_radar import compute_net_rr_block_reason, score_to_radar_dict
 
@@ -298,6 +299,32 @@ async def get_signal(symbol: str):
     company_payload = company.model_dump() if company else {'symbol': clean, 'name': clean, 'sector': 'Unknown'}
     company_payload['sector'] = canon_sector
 
+    opt_elig = evaluate_optimizer_eligibility(score)
+    score_drv = score.drivers.model_dump() if score else {}
+    valuation_inputs = {
+        'risk_free_rate': app_settings.risk_free_rate,
+        'market_risk_premium': app_settings.market_risk_premium,
+        'tbill_rf_used': score_drv.get('tbill_rf_used'),
+        'cost_of_equity': score_drv.get('cost_of_equity'),
+        'bank_justified_pb': score_drv.get('bank_justified_pb'),
+        'normalized_roe': score_drv.get('roe_5y_median'),
+        'ey_spread_vs_tbill': score_drv.get('earnings_yield_spread_vs_tbill'),
+        'beta': tv.get('beta') if isinstance(tv, dict) else None,
+        'total_one_off_net_lkr': (
+            qual_sum.get('total_one_off_net_lkr') if isinstance(qual_sum, dict) else None
+        ),
+        'base_mos_pct': score.base_mos_pct if score else None,
+        'authoritative_fair_value': score.fair_value if score else None,
+        'authoritative_mos_pct': score.mos_pct if score else None,
+        'authoritative_fv_source': (
+            fair_value_summary.get('fair_value_source')
+            if isinstance(fair_value_summary, dict) and fair_value_summary.get('fair_value_source')
+            else ('DB' if score and score.data_source == 'db' else ('TV Est.' if score and score.data_source == 'tv_estimate' else None))
+        ),
+        'is_non_voting_discount': bool(clean.endswith('.X0000')),
+        'voting_discount_factor': 0.85 if clean.endswith('.X0000') else None,
+    }
+
     return {
         'score': score.model_dump() if score else None,
         'company': company_payload,
@@ -308,6 +335,10 @@ async def get_signal(symbol: str):
         'has_needs_review_reports': any(r.extraction_status == 'needs_review' for r in reports),
         'tv_reference': tv_reference,
         'fair_value_summary': fair_value_summary,
+        'valuation_inputs': valuation_inputs,
+        'qual_summary': qual_sum,
+        'optimizer_eligible': opt_elig['optimizer_eligible'],
+        'optimizer_exclusion_reason': opt_elig['optimizer_exclusion_reason'],
         'latest_price': (
             {'close': latest_px.close, 'date': latest_px.date}
             if latest_px
