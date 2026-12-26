@@ -173,7 +173,7 @@ def test_portfolio_fee_adjusted_pnl_concentration_and_tx_crud(tmp_path, monkeypa
         lambda: {'regime_label': 'Neutral', 'overall_macro_score': -8.0, 'as_of_date': '2026-12-25'},
     )
 
-    drivers_obj = ScoreDriversPayload(metrics={'pe': 6.0, 'dividend_yield': 0.05})
+    drivers_obj = ScoreDriversPayload(metrics={'pe': 6.0, 'dividend_yield': 5.0})
     monkeypatch.setattr(
         port_route,
         'get_score_by_symbol',
@@ -235,6 +235,23 @@ def test_portfolio_fee_adjusted_pnl_concentration_and_tx_crud(tmp_path, monkeypa
     assert sm['weighted_pe'] == pytest.approx(6.0, abs=0.1)
     assert sm['weighted_div_yield_pct'] == pytest.approx(5.0, abs=0.1)
     assert sm['weighted_macro_impact'] == pytest.approx(-10.0, abs=0.1)
+    # Regression guard: sub-1% yields stored as percentage points must NOT be multiplied by 100
+    sub_pct = port_route._enrich_score_fields(
+        ScoreRecord(
+            symbol='ACL.N0000',
+            composite=60.0,
+            rating='Hold',
+            confidence='High',
+            pillars={},
+            drivers=ScoreDriversPayload(metrics={'pe': 12.0, 'dividend_yield': 0.63}),
+            flags=[],
+            computed_at=datetime.now(timezone.utc).isoformat(),
+        ),
+        96.0,
+        'Capital Goods',
+        {},
+    )
+    assert sub_pct['dividend_yield_pct'] == pytest.approx(0.63, abs=0.01)
     assert len(body['alerts']) == 1  # HNB changed Hold -> Buy
     assert any('Single-stock concentration' in w for w in body['concentration_warnings'])
     assert any('Sector concentration: Banks' in w for w in body['concentration_warnings'])

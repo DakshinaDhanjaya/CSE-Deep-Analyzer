@@ -124,7 +124,8 @@ def _enrich_score_fields(score: Any, current_price: Optional[float], sector: str
     metrics = score.drivers.metrics if (score and score.drivers and score.drivers.metrics) else None
     pe_val = getattr(metrics, 'pe', None) if metrics else None
     div_val = getattr(metrics, 'dividend_yield', None) if metrics else None
-    div_pct = (float(div_val) * 100.0 if abs(float(div_val)) <= 1.0 else float(div_val)) if div_val is not None else None
+    # scoring.py already persists drivers.metrics.dividend_yield in percentage points (e.g. 0.63 = 0.63%).
+    div_pct = float(div_val) if div_val is not None else None
     return {
         'current_rating': score.rating if score else 'Insufficient data',
         'rating': score.rating if score else 'Insufficient data',
