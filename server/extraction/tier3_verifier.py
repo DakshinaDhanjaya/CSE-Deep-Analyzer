@@ -35,6 +35,47 @@ CORE_GROUNDING_FIELDS = (
 
 PER_SHARE_FIELDS = {'eps_basic', 'eps_diluted', 'dps', 'dividends_per_share', 'nav_per_share'}
 
+_INVESTMENT_TRUST_NAME_TOKENS = (
+    'investment trust',
+    'equity fund',
+    'unit trust',
+    'fort investments',
+    'guardian investment',
+    'closed-end fund',
+    'investment company',
+)
+
+
+def is_investment_trust_or_holding(company: CompanyRecord) -> bool:
+    """Identify CSE Investment Trusts / Equity Funds under Diversified Financials (no bank NII)."""
+    nm = (company.name or '').lower()
+    sec = (company.sector or '').lower()
+    if 'bank' in sec or 'bank' in nm:
+        return False
+    if any(tok in nm for tok in _INVESTMENT_TRUST_NAME_TOKENS):
+        return True
+    if 'diversified financial' in sec and nm.endswith('investments plc'):
+        return True
+    return False
+
+
+def required_core_fields_for_company(
+    company: CompanyRecord,
+    profile_name: str,
+    scaled_vals: Dict[str, Any],
+) -> List[str]:
+    """Return sector-accurate required core fields without loosening Bank/Finance NII."""
+    base = ['revenue', 'profit_for_period', 'total_assets', 'total_equity', 'total_liabilities', 'eps_basic', 'operating_cash_flow']
+    if profile_name == 'bank':
+        return ['net_interest_income', 'profit_for_period', 'total_assets', 'total_equity', 'total_liabilities', 'eps_basic', 'operating_cash_flow']
+    if profile_name == 'finance':
+        if is_investment_trust_or_holding(company):
+            return base
+        if scaled_vals.get('net_interest_income') is None and scaled_vals.get('revenue') is not None:
+            return base
+        return ['net_interest_income', 'profit_for_period', 'total_assets', 'total_equity', 'total_liabilities', 'eps_basic', 'operating_cash_flow']
+    return base
+
 
 def _strip_num_token(raw: str) -> str:
     s = (raw or '').strip()
@@ -453,6 +494,9 @@ def verify_and_persist_tier3(
         prev_keys = set(prev_row.keys())
         for skey, col in merge_map:
             if skey in payload.fields and _is_dash_zero(payload.fields[skey]) and col in prev_keys and prev_row[col] is not None:
+                # Preserve explicit genuine zero-revenue rows (e.g. ALHP/YORK renovation/dormant periods)
+                if skey == 'revenue' and float(prev_row[col]) == 0.0:
+                    continue
                 del payload.fields[skey]
         if profile_name not in ('bank', 'finance', 'finance_lfc') and 'net_interest_income' in payload.fields:
             del payload.fields['net_interest_income']
@@ -647,13 +691,7 @@ def verify_and_persist_tier3(
         mult=mult,
     )
 
-    req_fields = ['revenue', 'profit_for_period', 'total_assets', 'total_equity', 'total_liabilities', 'eps_basic', 'operating_cash_flow']
-    if profile_name == 'bank':
-        req_fields = ['net_interest_income', 'profit_for_period', 'total_assets', 'total_equity', 'total_liabilities', 'eps_basic', 'operating_cash_flow']
-    elif profile_name == 'finance' and scaled_vals.get('net_interest_income') is None and scaled_vals.get('revenue') is not None:
-        req_fields = ['revenue', 'profit_for_period', 'total_assets', 'total_equity', 'total_liabilities', 'eps_basic', 'operating_cash_flow']
-    elif profile_name == 'finance':
-        req_fields = ['net_interest_income', 'profit_for_period', 'total_assets', 'total_equity', 'total_liabilities', 'eps_basic', 'operating_cash_flow']
+    req_fields = required_core_fields_for_company(company, profile_name, scaled_vals)
 
     missing_req = [f for f in req_fields if scaled_vals.get(f) is None]
 

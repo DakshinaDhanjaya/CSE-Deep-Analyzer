@@ -293,7 +293,96 @@ def get_available_providers() -> Dict[str, Any]:
     }
 
 
+def _has_real_stmt_signature(txt_lower: str) -> bool:
+    """True when a page is a real financial statement table (not TOC/highlights/prose)."""
+    has_title = any(
+        kw in txt_lower
+        for kw in (
+            'statement of profit or loss',
+            'statement of comprehensive income',
+            'income statement',
+            'statement of financial position',
+            'balance sheet',
+            'statement of cash flow',
+            'cash flow statement',
+            'statement of cashflows',
+        )
+    )
+    if not has_title:
+        return False
+    has_anchor = any(
+        kw in txt_lower
+        for kw in (
+            'total assets',
+            'total equity',
+            'non-current assets',
+            'operating activities',
+            'net cash',
+            'cash generated from',
+            'profit before tax',
+            'profit for the',
+            'loss for the',
+            'net interest income',
+            'net financing income',
+            'gross profit',
+            'earnings per share',
+            'loss per share',
+        )
+    )
+    if not has_anchor:
+        return False
+    # Reject Table of Contents pages listing all statements with page numbers
+    if re.search(r'\b(?:contents|table of contents)\b', txt_lower[:400]):
+        return False
+    # Reject multi-statement TOC sidebars with no actual numeric statement rows
+    num_tokens = len(re.findall(r'\b\d{1,3}(?:,\d{3})+\b', txt_lower))
+    if num_tokens < 4:
+        return False
+    return True
+
+
+def _is_non_statement_trap_page(txt_lower: str) -> bool:
+    """Identify TOC, highlights, chairman/MD review, board report, and multi-year summary pages."""
+    head = '\n'.join((txt_lower or '').splitlines()[:10])
+    if any(
+        kw in head
+        for kw in (
+            'table of contents',
+            'financial highlights',
+            'performance highlights',
+            'at a glance',
+            'key performance indicators',
+            'five year summary',
+            'ten year summary',
+            'five-year summary',
+            'ten-year summary',
+            'ratio summary',
+            "chairman's",
+            'chairman’s',
+            "managing director's",
+            'managing director’s',
+            'annual report of the board',
+        )
+    ):
+        return True
+    if any(
+        kw in txt_lower[:500]
+        for kw in (
+            'five year summary',
+            'ten year summary',
+            'five-year summary',
+            'ten-year summary',
+            'financial highlights',
+            'at a glance',
+        )
+    ):
+        return True
+    return False
+
+
 def _score_page_for_statements(txt_lower: str) -> int:
+    if _is_highlights_page(txt_lower) or _is_non_statement_trap_page(txt_lower):
+        return -12
     score = 0
     for kw in (
         'statement of profit or loss',
@@ -302,27 +391,63 @@ def _score_page_for_statements(txt_lower: str) -> int:
         'statement of financial position',
         'financial position',
         'balance sheet',
-        'statement of cash flows',
+        'statement of cash flow',
         'cash flow statement',
+        'statement of cashflows',
     ):
         if kw in txt_lower:
             score += 5
-    for kw in ('revenue', 'total assets', 'total equity', 'operating activities', 'earnings per share'):
+    for kw in ('revenue', 'total assets', 'total equity', 'operating activities', 'net cash generated from', 'net cash used in', 'earnings per share', 'loss per share', 'net financing income'):
         if kw in txt_lower:
             score += 2
-    if _is_highlights_page(txt_lower):
-        score -= 8
     return score
 
 
 def _is_highlights_page(txt_lower: str) -> bool:
-    head = '\n'.join((txt_lower or '').splitlines()[:8])
-    if any(kw in txt_lower for kw in ('financial highlights', 'at a glance', 'key performance indicators', 'five year summary')):
+    # Real financial statements frequently carry a bottom footnote like
+    # "The notes to the Financial Statements from pages (32) to ... form an integral part"
+    # which PDF text extraction can place near the top of the buffer.
+    if _has_real_stmt_signature(txt_lower):
+        return False
+    head_lines = [ln.strip() for ln in (txt_lower or '').splitlines()[:10] if ln.strip()]
+    head = '\n'.join(head_lines)
+    if any(
+        kw in txt_lower
+        for kw in (
+            'financial highlights',
+            'performance highlights',
+            'at a glance',
+            'key performance indicators',
+            'five year summary',
+            'ten year summary',
+            'five-year summary',
+            'ten-year summary',
+            'ratio summary',
+        )
+    ):
         return True
-    return any(
+    if any(
         kw in head
-        for kw in ('explanatory notes', 'notes to the financial statements', 'notes to the interim', 'notes to the condensed')
-    )
+        for kw in (
+            'table of contents',
+            "chairman's",
+            'chairman’s',
+            "managing director's",
+            'managing director’s',
+            'annual report of the board',
+        )
+    ):
+        return True
+    # Only treat "notes to the financial statements" as a notes page when it is a heading,
+    # NOT inside boilerplate cross-reference prose ("the notes to the financial statements...").
+    for ln in head_lines:
+        if any(
+            kw in ln
+            for kw in ('explanatory notes', 'notes to the financial statements', 'notes to the interim', 'notes to the condensed')
+        ):
+            if not re.search(r'\b(?:the\s+notes\s+to|see\s+notes\s+to|refer\s+notes?\s+to|integral\s+part|from\s+pages?)\b', ln):
+                return True
+    return False
 
 
 def _compact_statement_text(raw: str) -> str:
@@ -425,13 +550,13 @@ def _score_page_for_focus(txt_lower: str, focus_fields: Optional[List[str]] = No
 
 
 def _score_annual_note_page(txt_lower: str) -> int:
-    """Score key supplementary annual report pages (highlights, EPS/dividends, bank CAR/Stage 3)."""
+    """Score key supplementary annual report pages (EPS/dividends, bank CAR/Stage 3), de-prioritizing highlights/TOC traps."""
+    if _is_highlights_page(txt_lower) or _is_non_statement_trap_page(txt_lower):
+        return -5
     score = 0
     for kw in (
-        'financial highlights',
-        'five year summary',
-        'at a glance',
         'earnings per share',
+        'loss per share',
         'dividends per share',
         'capital adequacy',
         'stage 3',
@@ -445,19 +570,30 @@ def _score_annual_note_page(txt_lower: str) -> int:
 
 
 def _distribute_scanned_pages(num_pages: int, cap: int, exclude_pages: Optional[set[int]] = None) -> List[int]:
-    """Distribute page selections across front, middle, and back clusters for scanned PDFs."""
+    """Distribute page selections across front, middle-back financial statements band (45-85%), and back clusters for scanned PDFs."""
     excl = exclude_pages or set()
     avail = [p for p in range(num_pages) if p not in excl]
     if len(avail) <= cap:
         return avail
     if cap <= 0:
         return []
-    front_n = max(1, cap // 3)
-    back_n = max(1, cap // 3)
-    mid_n = max(0, cap - front_n - back_n)
-    front = avail[:front_n]
-    back = avail[-back_n:]
-    mid_pool = avail[front_n : len(avail) - back_n]
+    if num_pages > 20:
+        # Large scanned annual reports typically place primary statements at ~45%-85% of the PDF
+        front_n = max(1, cap // 6)
+        back_n = max(1, cap // 6)
+        mid_n = max(1, cap - front_n - back_n)
+        front = avail[:front_n]
+        back = avail[-back_n:]
+        band_start = max(front_n, int(len(avail) * 0.45))
+        band_end = min(len(avail) - back_n, max(band_start + 1, int(len(avail) * 0.85)))
+        mid_pool = avail[band_start:band_end]
+    else:
+        front_n = max(1, cap // 3)
+        back_n = max(1, cap // 3)
+        mid_n = max(0, cap - front_n - back_n)
+        front = avail[:front_n]
+        back = avail[-back_n:]
+        mid_pool = avail[front_n : len(avail) - back_n]
     mid: List[int] = []
     if mid_n > 0 and mid_pool:
         if len(mid_pool) <= mid_n:
@@ -554,6 +690,7 @@ def select_statement_pages(
             return sorted(
                 valid,
                 key=lambda p: (
+                    0 if _has_real_stmt_signature(_page_low(p)) else 1,
                     1 if _is_highlights_page(_page_low(p)) else 0,
                     0 if ('group' in _page_low(p) or 'consolidated' in _page_low(p)) else 1,
                     p,
@@ -577,12 +714,18 @@ def select_statement_pages(
         bs_candidates = _prefer_group(located.financial_position)
         cf_candidates = _prefer_group(located.cash_flows)
 
-        if inc_candidates and all(_is_highlights_page(_page_low(p)) for p in inc_candidates):
-            inc_candidates = []
-        if bs_candidates and all(_is_highlights_page(_page_low(p)) for p in bs_candidates):
-            bs_candidates = []
-        if cf_candidates and all(_is_highlights_page(_page_low(p)) for p in cf_candidates):
-            cf_candidates = []
+        # Reject located pages that fail real financial statement checks (e.g. TOC/notes false hits)
+        inc_candidates = [p for p in inc_candidates if not _is_highlights_page(_page_low(p))]
+        bs_candidates = [
+            p for p in bs_candidates
+            if not _is_highlights_page(_page_low(p))
+            and any(anc in _page_low(p) for anc in ('total assets', 'non-current assets', 'current assets', 'total equity'))
+        ]
+        cf_candidates = [
+            p for p in cf_candidates
+            if not _is_highlights_page(_page_low(p))
+            and any(anc in _page_low(p) for anc in ('operating activities', 'net cash', 'cash generated from'))
+        ]
 
         if not inc_candidates or not bs_candidates or not cf_candidates:
             for pidx in range(num_pages):
@@ -593,28 +736,58 @@ def select_statement_pages(
                     continue
                 if not inc_candidates and any(
                     k in low for k in ('statement of profit or loss', 'income statement', 'statement of comprehensive income', 'comprehensive income statement')
+                ) and any(
+                    anc in low for anc in ('revenue', 'turnover', 'net interest income', 'net financing income', 'profit before tax', 'profit for the', 'loss for the', 'gross profit')
                 ):
                     inc_candidates.append(pidx)
                 if not bs_candidates and any(
                     k in low for k in ('statement of financial position', 'financial position', 'balance sheet')
                 ) and any(
-                    anc in low for anc in ('total assets', 'non-current assets', 'current assets', 'total equity', 'stated capital', 'assets')
+                    anc in low for anc in ('total assets', 'non-current assets', 'current assets', 'total equity', 'stated capital')
                 ):
                     bs_candidates.append(pidx)
                 if not cf_candidates and any(
                     k in low
                     for k in (
-                        'statement of cash flows',
+                        'statement of cash flow',
                         'cash flow statement',
                         'statement of cashflows',
-                        'cash generated from operations',
-                        'cash flows from operating activities',
-                        'cash used in operating activities',
+                    )
+                ) and any(
+                    anc in low
+                    for anc in (
+                        'operating activities',
+                        'net cash',
+                        'cash generated from',
+                        'cash used in',
                     )
                 ):
                     cf_candidates.append(pidx)
 
-        inc_pages = _with_continuation(inc_candidates, ('earnings per share', 'basic eps', 'profit attributable', 'profit for the period'))
+        # Secondary Cash Flow fallback for compact/untitled Cash Flow pages (only if no titled CF statement exists)
+        if not cf_candidates:
+            for pidx in range(num_pages):
+                if pidx in excl:
+                    continue
+                low = _page_low(pidx)
+                if _is_highlights_page(low) or _is_non_statement_trap_page(low):
+                    continue
+                if any(
+                    k in low
+                    for k in (
+                        'cash generated from operations',
+                        'cash flows from operating activities',
+                        'cash used in operating activities',
+                        'net cash from operating activities',
+                    )
+                ) and 'operating activities' in low:
+                    cf_candidates.append(pidx)
+
+        inc_candidates = _prefer_group([p + 1 for p in inc_candidates]) if inc_candidates else []
+        bs_candidates = _prefer_group([p + 1 for p in bs_candidates]) if bs_candidates else []
+        cf_candidates = _prefer_group([p + 1 for p in cf_candidates]) if cf_candidates else []
+
+        inc_pages = _with_continuation(inc_candidates, ('earnings per share', 'loss per share', 'basic eps', 'basic / diluted', 'basic/diluted', 'profit attributable', 'profit for the period'))
         bs_pages = _with_continuation(bs_candidates, ('total equity', 'total liabilities', 'non-controlling'))
         cf_pages = _with_continuation(cf_candidates, ('operating activities', 'net cash', 'cash flows from'))
 
@@ -662,14 +835,14 @@ def select_statement_pages(
                 ordered = sorted((front + back)[:effective_max_pages])
                 low_text_pages.update(ordered)
         else:
-            # Selectable-text or hybrid PDF: reserve 1 primary page per statement FIRST
-            # so long annual reports (e.g. 168p) never drop the Statement of Cash Flows!
+            # Selectable-text or hybrid PDF: reserve primary pages AND P&L continuation FIRST
+            # so long annual reports (e.g. 168p GREG) never drop Cash Flow or bottom-of-P&L EPS!
             for grp in (inc_pages, bs_pages, cf_pages):
                 if grp:
                     first_p = grp[0]
                     if first_p not in ordered and first_p not in excl and len(ordered) < effective_max_pages:
                         ordered.append(first_p)
-            # Then add continuation pages
+            # Reserve immediate continuation pages (especially EPS on inc_page + 1)
             for grp in (inc_pages, bs_pages, cf_pages):
                 for p in grp[1:]:
                     if p not in ordered and p not in excl and len(ordered) < effective_max_pages:
@@ -864,7 +1037,8 @@ def _build_extraction_prompt(
         else ''
     )
     quarterly_note = (
-        f'\nCRITICAL FOR QUARTERLY FILING ({period}): Extract ONLY the 3-Month Standalone Period column ("3 Months Ended ..." / "Quarter Ended ...") for Income Statement P&L and NEVER the cumulative "6 Months", "9 Months", or "12 Months / Year Ended" YTD column when both appear side-by-side.\n'
+        f'\nCRITICAL FOR QUARTERLY FILING ({period}): Extract ONLY the 3-Month Standalone Period column ("3 Months Ended ..." / "Quarter Ended ...") for Income Statement P&L and NEVER the cumulative "6 Months", "9 Months", or "12 Months / Year Ended" YTD column when both appear side-by-side. '
+        'For interim CASH FLOWS (Q2/Q3/Q4), CSE filings normally print cumulative 6M/9M/12M Cash Flows (rarely standalone 3M): extract the reported period "Net cash generated from / (used in) operating activities" verbatim and record its month span in cf_months instead of returning null.\n'
         if period in ('Q1', 'Q2', 'Q3', 'Q4')
         else ''
     )
@@ -875,9 +1049,11 @@ def _build_extraction_prompt(
         '2. Extract the CURRENT reporting period column (for quarterly P&L use standalone 3-month column where present; note cash flow YTD months in cf_months).\n'
         '3. Report numbers AS PRINTED on the statement (do NOT multiply by 1000 or 1000000; put the statement scale 1, 1000, or 1000000 in unit_multiplier). '
         'In Sri Lankan / IFRS financial statements, ANY number enclosed in parentheses — including EPS such as (20.19) or (0.45) — is NEGATIVE (-20.19, -0.45). Never strip the minus sign from a parenthesized loss or negative EPS. When a row is labeled "Loss per share" / "Basic loss per share" even without parentheses, negate eps_basic so its sign matches profit_attributable_owners. '
+        'Capture CSE EPS aliases including "Basic Earnings/(Loss) per Share", "Basic / Diluted EPS", "Earnings per Ordinary Share", and "Loss per Share" — prefer non-annualized period Basic EPS. '
+        'For Shariah-compliant Islamic banks (e.g., "Net Financing Income"), map Net Financing Income to net_interest_income. For Investment Trusts / Holding companies whose top line is "Investment Income", "Dividend Income", "Net Gain/(Loss) on Financial Assets", or "Rental Income", map it cleanly to revenue. If an operating/hotel/holding company explicitly prints a "Revenue" or "Turnover" row as "-", "Nil", or "0" (genuine zero-revenue period), return value 0 with raw_verbatim "-" (or "0") and label_verbatim "Revenue". '
         'Strictly distinguish Group Total Profit (profit_for_period / net_profit) from Profit Attributable to Equity Holders of the Parent (profit_attributable_owners), and match eps_basic sign to profit_attributable_owners. Never sum continuing + discontinued EPS lines into an unprinted total — extract the printed total EPS line or continuing operations EPS line verbatim. '
         'total_liabilities MUST include ALL liability sections on the Balance Sheet (Non-current liabilities + Current liabilities + any Liabilities directly associated with assets classified as held for sale, Discontinued Operations liabilities, Deferred Grants, Capital Grants, or Insurance Contract Liabilities shown between Equity and Liabilities). If "Advance Received for Allotment of Shares" sits between Total Equity and Shareholders Funds, use Shareholders Funds as total_equity so total_equity + total_liabilities == total_assets reconciles cleanly. '
-        'Omit any field whose cell is "-", "–", or nil instead of returning 0, and omit net_interest_income for non-bank/non-finance companies.\n'
+        'Omit any non-revenue field whose cell is "-", "–", or nil instead of returning 0, and omit net_interest_income for non-bank/non-finance/investment-trust companies.\n'
         '4. BALANCE SHEET CHECK: Before returning JSON, verify total_equity + total_liabilities == total_assets and non_current_assets + current_assets == total_assets (non_current_liabilities + current_liabilities may be slightly below total_liabilities only when a 3rd liability section such as held-for-sale, discontinued operations, or deferred grants exists).\n'
         '5. For every extracted field, include raw_verbatim (exact printed number string on the page), label_verbatim (exact row label), and page (integer PAGE number from --- PAGE X ---).\n'
         f'6. Allowed field keys: {fields_csv}.\n'

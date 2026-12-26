@@ -8,14 +8,17 @@ remaining items in Python-only mode without crashing or aborting the batch.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..db.companies import list_companies
 from ..db.connection import get_db
 from ..db.prices import get_prices_by_symbol
+from ..db.reports import upsert_report
 from ..db.settings import get_settings
 from ..extraction.key_pool import get_pool_availability
 from ..extraction.pipeline import extract_and_save_pdf
@@ -54,6 +57,83 @@ def _is_resolved_status(status_val: Optional[str], ext_status_val: Optional[str]
     return st == 'valid' or est == 'auto_verified'
 
 
+def _sibling_base_symbol(symbol: str) -> Optional[str]:
+    s = (symbol or '').strip().upper()
+    if s.endswith('.N0000') or s.endswith('.X0000'):
+        return s[:-6]
+    return None
+
+
+def _is_voting_symbol(symbol: str) -> bool:
+    return (symbol or '').strip().upper().endswith('.N0000')
+
+
+def _norm_pdf_key(pdf_path: Optional[str]) -> str:
+    if not pdf_path:
+        return ''
+    try:
+        return os.path.normcase(os.path.abspath(str(pdf_path)))
+    except Exception:
+        return str(pdf_path).strip().lower()
+
+
+def _mirror_verified_voting_to_sibling(
+    *,
+    source_symbol: str,
+    target_cand: Dict[str, Any],
+    target_company: Any,
+) -> Tuple[bool, str]:
+    """Mirror verified .N0000 financial statement fields to .X0000 sibling at 0 API cost."""
+    db = get_db()
+    fy = int(target_cand['fiscal_year'])
+    period = str(target_cand['period'])
+    level = str(target_cand.get('level') or 'Group')
+    src_row = db.execute(
+        """
+        SELECT * FROM reports
+        WHERE symbol = ? AND fiscal_year = ? AND period = ? AND level = ?
+          AND (status = 'valid' OR extraction_status IN ('auto_verified', 'verified'))
+        ORDER BY verified_at DESC LIMIT 1
+        """,
+        (source_symbol, fy, period, level),
+    ).fetchone()
+    if src_row is None:
+        return False, 'verified_source_not_found'
+
+    skip_cols = {
+        'id', 'symbol', 'created_at', 'updated_at', 'last_synced_at', 'sync_status',
+        'shares_outstanding', 'extraction_checks_json',
+    }
+    payload: Dict[str, Any] = {
+        k: src_row[k]
+        for k in src_row.keys()
+        if k not in skip_cols
+    }
+    payload['symbol'] = str(target_cand['symbol']).upper()
+    payload['shares_outstanding'] = getattr(target_company, 'quantity_issued', None) or src_row['shares_outstanding']
+    payload['verified_at'] = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+    payload['status'] = 'valid'
+    payload['extraction_status'] = 'auto_verified'
+
+    existing_checks: List[Dict[str, Any]] = []
+    try:
+        raw_chk = src_row['extraction_checks_json']
+        if raw_chk:
+            parsed = json.loads(raw_chk)
+            if isinstance(parsed, list):
+                existing_checks = parsed
+    except Exception:
+        existing_checks = []
+    existing_checks.append({
+        'code': 'mirrored_from_voting',
+        'severity': 'warning',
+        'message': f'Mirrored verified financial statement fields from voting sibling {source_symbol} (0 extra API calls)',
+    })
+    payload['extraction_checks_json'] = json.dumps(existing_checks)
+    upsert_report(payload)
+    return True, f'Mirrored from {source_symbol} (0 API) [mirrored_from_voting]'
+
+
 def _select_waterfall_candidates(
     *,
     symbols: Optional[Sequence[str]] = None,
@@ -90,12 +170,15 @@ def _select_waterfall_candidates(
             continue
         filtered.append(x)
 
-    # Prioritize partial filings (closest to verified) and newest fiscal years
+    # Prioritize partial filings, newest fiscal years, and voting (.N0000) before non-voting (.X0000)
+    # so dual-class siblings sharing a PDF can mirror .N -> .X at 0 extra API cost.
     filtered.sort(
         key=lambda x: (
             0 if x['bucket'] == 'partial' else 1,
             -int(x.get('core_fields_count') or 0),
             -int(x.get('fiscal_year') or 0),
+            _sibling_base_symbol(str(x.get('symbol') or '')) or str(x.get('symbol') or ''),
+            0 if _is_voting_symbol(str(x.get('symbol') or '')) else 1,
             str(x.get('symbol') or ''),
         )
     )
@@ -458,6 +541,9 @@ def run_smart_recover_waterfall(
     vision_quota_exhausted = offline_mode
     cancelled = False
     last_item_res: Optional[Dict[str, Any]] = None
+    # Tracks voting (.N0000) outcomes keyed by (base_symbol, fy, period, level, norm_pdf_path)
+    # so .X0000 siblings sharing the exact same PDF mirror on success or skip redundant AI calls on failure.
+    voting_outcomes: Dict[Tuple[str, int, str, str, str], Tuple[str, str]] = {}
 
     if job_key:
         update_ops_job(
@@ -498,26 +584,83 @@ def run_smart_recover_waterfall(
             processed += 1
             continue
 
-        if job_key:
-            update_ops_job(
-                job_key,
-                stage='python',
-                current_symbol=period_lbl,
-                processed=processed,
-                total=total,
-                message=f'[{idx}/{total}] Stage 1 Python: {period_lbl}',
-                progress_pct=round((processed / max(1, total)) * 100.0, 1),
+        # Dual-class 0-API mirror / dedupe for .X0000 siblings sharing the exact same PDF as .N0000
+        base_sym = _sibling_base_symbol(sym)
+        sib_key: Optional[Tuple[str, int, str, str, str]] = None
+        if base_sym and cand.get('pdf_path'):
+            sib_key = (
+                base_sym,
+                int(cand.get('fiscal_year') or 0),
+                str(cand.get('period') or ''),
+                str(cand.get('level') or 'Group'),
+                _norm_pdf_key(cand.get('pdf_path')),
             )
 
-        res = recover_item_python_then_ai(
-            cand,
-            company,
-            ai_quota_exhausted=ai_quota_exhausted,
-            vision_quota_exhausted=vision_quota_exhausted,
-            offline_mode=offline_mode,
-            ctrl=active_ctrl,
-            job_key=job_key,
-        )
+        if sib_key is not None and not _is_voting_symbol(sym) and sib_key in voting_outcomes:
+            src_sym, src_outcome = voting_outcomes[sib_key]
+            if src_outcome == 'resolved':
+                mir_ok, mir_msg = _mirror_verified_voting_to_sibling(
+                    source_symbol=src_sym,
+                    target_cand=cand,
+                    target_company=company,
+                )
+                if mir_ok:
+                    res = {
+                        'outcome': 'fixed_by_python',
+                        'resolved': True,
+                        'trigger_quota_exhausted': False,
+                        'trigger_vision_exhausted': False,
+                        'before_status': str(cand.get('extraction_status') or 'needs_review'),
+                        'after_status': 'auto_verified',
+                        'fields_updated': 0,
+                        'summary': mir_msg,
+                        'error_reason': None,
+                    }
+                else:
+                    res = recover_item_python_then_ai(
+                        cand,
+                        company,
+                        ai_quota_exhausted=ai_quota_exhausted,
+                        vision_quota_exhausted=vision_quota_exhausted,
+                        offline_mode=offline_mode,
+                        ctrl=active_ctrl,
+                        job_key=job_key,
+                    )
+            else:
+                res = {
+                    'outcome': 'still_unresolved',
+                    'resolved': False,
+                    'trigger_quota_exhausted': False,
+                    'trigger_vision_exhausted': False,
+                    'before_status': str(cand.get('extraction_status') or 'needs_review'),
+                    'after_status': str(cand.get('extraction_status') or 'needs_review'),
+                    'fields_updated': 0,
+                    'summary': f'Same PDF already unresolved on {src_sym} — skipped duplicate AI call [deduped_sibling]',
+                    'error_reason': f'deduped_sibling:{src_sym}',
+                }
+        else:
+            if job_key:
+                update_ops_job(
+                    job_key,
+                    stage='python',
+                    current_symbol=period_lbl,
+                    processed=processed,
+                    total=total,
+                    message=f'[{idx}/{total}] Stage 1 Python: {period_lbl}',
+                    progress_pct=round((processed / max(1, total)) * 100.0, 1),
+                )
+
+            res = recover_item_python_then_ai(
+                cand,
+                company,
+                ai_quota_exhausted=ai_quota_exhausted,
+                vision_quota_exhausted=vision_quota_exhausted,
+                offline_mode=offline_mode,
+                ctrl=active_ctrl,
+                job_key=job_key,
+            )
+            if sib_key is not None and _is_voting_symbol(sym) and not res.get('cancelled'):
+                voting_outcomes[sib_key] = (sym, 'resolved' if res.get('resolved') else 'unresolved')
         last_item_res = res
         if res.get('cancelled'):
             cancelled = True
