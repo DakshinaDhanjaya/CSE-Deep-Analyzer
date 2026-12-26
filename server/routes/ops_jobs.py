@@ -1,10 +1,10 @@
 """FastAPI router exposing unified status polling for background operational jobs."""
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 
-from ..services.ops_jobs import cancel_pipeline_job, get_ops_job, list_ops_jobs
+from ..services.ops_jobs import cancel_pipeline_job, get_ops_job, get_ops_job_log, list_ops_jobs
 
 router = APIRouter(prefix='/api/ops', tags=['ops'])
 
@@ -12,6 +12,14 @@ router = APIRouter(prefix='/api/ops', tags=['ops'])
 @router.get('/jobs')
 def api_list_ops_jobs():
     return list_ops_jobs()
+
+
+@router.get('/jobs/{job_key}/log')
+def api_get_ops_job_log(job_key: str, errors_only: bool = Query(default=False)):
+    data = get_ops_job_log(job_key, errors_only=errors_only)
+    if data is None:
+        return JSONResponse(status_code=404, content={'error': f'Unknown ops job: {job_key}'})
+    return data
 
 
 @router.get('/jobs/{job_key}')

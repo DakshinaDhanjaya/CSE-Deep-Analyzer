@@ -569,12 +569,53 @@ def run_validation_suite(
                                     if _close(adj, ann_val, mult, rel=0.03):
                                         ytd_explanation = True
                                         break
+                            # Check if a DIFFERENT sibling quarter is a clear outlier poisoning the current quarter
+                            sibling_outlier_lbl: Optional[str] = None
+                            if period in ('Q1', 'Q2', 'Q3', 'Q4'):
+                                q_keys = ('Q1', 'Q2', 'Q3', 'Q4')
+                                cur_idx = q_keys.index(period)
+                                abs_vals = [abs(v) for v in qv]
+                                ann_q = abs(ann_val) / 4.0 if ann_val else 0.0
+                                if ann_q > 0 and 0.45 * ann_q <= abs_vals[cur_idx] <= 1.85 * ann_q:
+                                    # Look for a sibling quarter wildly off Annual/4 or marked needs_review
+                                    for si, sqk in enumerate(q_keys):
+                                        if si == cur_idx:
+                                            continue
+                                        s_rec = by_yr_period.get(sqk)
+                                        s_status = getattr(s_rec, 'extraction_status', None) if s_rec is not None else None
+                                        is_wild = abs_vals[si] > 1.85 * ann_q or abs_vals[si] < 0.40 * ann_q
+                                        if is_wild or (s_status == 'needs_review' and abs(q_sum - ann_val) > 0.05 * abs(ann_val)):
+                                            sibling_outlier_lbl = f'{sqk} ({qv[si]:,.0f})'
+                                            break
+                            rel_diff = abs(q_sum - ann_val) / max(abs(ann_val), 1.0)
                             if ytd_explanation:
                                 issues.append(
                                     ValidationIssue(
                                         code='q_sum_vs_annual_mismatch',
                                         severity='warning',
                                         message=f'Sum of Q1..Q4 {field_name} ({q_sum:,.0f}) != Annual ({ann_val:,.0f}); likely cumulative YTD vs standalone 3M reporting',
+                                    )
+                                )
+                            elif sibling_outlier_lbl is not None:
+                                issues.append(
+                                    ValidationIssue(
+                                        code='q_sum_vs_annual_mismatch',
+                                        severity='warning',
+                                        message=(
+                                            f'Sum of Q1..Q4 {field_name} ({q_sum:,.0f}) != Annual ({ann_val:,.0f}); '
+                                            f'sibling {sibling_outlier_lbl} appears to be the outlier vs current {period} ({qv[cur_idx]:,.0f})'
+                                        ),
+                                    )
+                                )
+                            elif rel_diff <= 0.05:
+                                issues.append(
+                                    ValidationIssue(
+                                        code='q_sum_vs_annual_mismatch',
+                                        severity='warning',
+                                        message=(
+                                            f'Sum of Q1..Q4 {field_name} ({q_sum:,.0f}) != Annual ({ann_val:,.0f}) '
+                                            f'({(q_sum - ann_val) / abs(ann_val) * 100:+.1f}% minor audited-vs-unaudited variance)'
+                                        ),
                                     )
                                 )
                             else:

@@ -25,6 +25,77 @@ _threads: Dict[str, threading.Thread] = {}
 _controls: Dict[str, JobControl] = {}
 
 MAX_LOG_LINES = 100
+MAX_FULL_LOG_LINES = 10000
+
+
+def _classify_log_level(text: str) -> str:
+    low = (text or '').lower()
+    if any(k in low for k in ('[error]', 'error:', 'failed', '[gate_rejected]', 'gate_rejected', 'exception', 'traceback', 'timeout')):
+        return 'error'
+    if any(k in low for k in ('skipped', 'cooldown', 'paused', 'stopped', 'warning', 'unresolved', 'exhausted')):
+        return 'warn'
+    if any(k in low for k in ('[auto_verified]', 'verified', 'fixed by', 'completed')):
+        return 'ok'
+    return 'info'
+
+
+def _append_job_log_unlocked(rec: Dict[str, Any], message: str, level: Optional[str] = None) -> None:
+    stamp = now_sl_hms()
+    clean_msg = str(message)[:2000]
+    line = f'[{stamp}] {clean_msg}'
+    lvl = level or _classify_log_level(clean_msg)
+
+    full_logs: List[Dict[str, str]] = rec.setdefault('full_logs', [])
+    full_logs.append({'ts': stamp, 'level': lvl, 'line': line})
+    if len(full_logs) > MAX_FULL_LOG_LINES:
+        del full_logs[: len(full_logs) - MAX_FULL_LOG_LINES]
+
+    logs: List[str] = rec.setdefault('logs', [])
+    logs.append(line)
+    if len(logs) > MAX_LOG_LINES:
+        del logs[:-MAX_LOG_LINES]
+
+    rec['total_log_lines'] = len(full_logs)
+    rec['error_log_count'] = sum(1 for e in full_logs if e.get('level') in ('error', 'warn'))
+
+
+def format_transcript_text(
+    *,
+    label: str,
+    started_at: Optional[str],
+    state: str,
+    processed: int,
+    total: int,
+    elapsed_sec: float,
+    summary: Optional[str],
+    entries: List[Dict[str, str]],
+    errors_only: bool = False,
+) -> Dict[str, Any]:
+    selected = [e for e in entries if e.get('level') in ('error', 'warn')] if errors_only else entries
+    filter_lbl = (
+        f'ERRORS & REJECTIONS ONLY ({len(selected)} lines)'
+        if errors_only
+        else f'ALL LINES ({len(selected)} lines)'
+    )
+    header = [
+        '=== CSE Batch Extraction Transcript ===',
+        f'Job      : {label}',
+        f'Started  : {started_at or "—"}',
+        f'Status   : {state} ({processed} / {total} processed · {elapsed_sec:.1f}s)',
+        f'Summary  : {summary or "—"}',
+        f'Filter   : {filter_lbl}',
+        '=======================================',
+    ]
+    body = [str(e.get('line') or '') for e in selected]
+    if not body and errors_only:
+        body = ['(No errors, rejections, or skips recorded in this run.)']
+    return {
+        'total_lines': len(entries),
+        'error_lines': sum(1 for e in entries if e.get('level') in ('error', 'warn')),
+        'returned_lines': len(selected),
+        'errors_only': bool(errors_only),
+        'text': '\n'.join(header + body),
+    }
 
 
 def _utc_iso() -> str:
@@ -36,11 +107,44 @@ def _snapshot_unlocked(job_key: str) -> Optional[Dict[str, Any]]:
     if rec is None:
         return None
     out = dict(rec)
+    full_logs = out.pop('full_logs', None) or []
     out['logs'] = list(rec.get('logs') or [])
+    out['total_log_lines'] = len(full_logs) if full_logs else len(out['logs'])
+    out['error_log_count'] = sum(1 for e in full_logs if e.get('level') in ('error', 'warn'))
     started_mono = out.pop('_started_mono', None)
     if out.get('running') and isinstance(started_mono, (int, float)):
         out['elapsed_sec'] = round(max(0.0, time.monotonic() - started_mono), 1)
     return out
+
+
+def get_ops_job_log(job_key: str, *, errors_only: bool = False) -> Optional[Dict[str, Any]]:
+    with _lock:
+        rec = _jobs.get(job_key)
+        if rec is None:
+            return None
+        full_logs = list(rec.get('full_logs') or [])
+        if not full_logs and rec.get('logs'):
+            full_logs = [{'ts': '', 'level': _classify_log_level(ln), 'line': ln} for ln in rec['logs']]
+        started_mono = rec.get('_started_mono')
+        elapsed = (
+            round(max(0.0, time.monotonic() - started_mono), 1)
+            if (rec.get('running') and isinstance(started_mono, (int, float)))
+            else float(rec.get('elapsed_sec') or 0.0)
+        )
+        return {
+            'job_key': job_key,
+            **format_transcript_text(
+                label=str(rec.get('label') or job_key),
+                started_at=rec.get('started_at'),
+                state=str(rec.get('state') or 'idle'),
+                processed=int(rec.get('processed') or 0),
+                total=int(rec.get('total') or 0),
+                elapsed_sec=elapsed,
+                summary=rec.get('summary') or rec.get('message'),
+                entries=full_logs,
+                errors_only=errors_only,
+            ),
+        }
 
 
 def update_ops_job(
@@ -81,11 +185,7 @@ def update_ops_job(
             for ek, ev in extra_fields.items():
                 rec[ek] = ev
         if log:
-            logs: List[str] = rec.setdefault('logs', [])
-            stamp = now_sl_hms()
-            logs.append(f'[{stamp}] {str(log)[:280]}')
-            if len(logs) > MAX_LOG_LINES:
-                del logs[:-MAX_LOG_LINES]
+            _append_job_log_unlocked(rec, str(log))
         rec['updated_at'] = _utc_iso()
 
 
@@ -140,6 +240,8 @@ def _collect_unified_pipeline_jobs() -> List[Dict[str, Any]]:
                 'updated_at': s.get('updated_at'),
                 'elapsed_sec': float(s.get('elapsed_sec') or 0.0),
                 'logs': s.get('logs') or [],
+                'total_log_lines': int(s.get('total_log_lines') or len(s.get('logs') or [])),
+                'error_log_count': int(s.get('error_log_count') or 0),
                 'cancellable': bool(s.get('running')),
             })
 
@@ -384,8 +486,12 @@ def start_ops_job(
             'updated_at': now_iso,
             'elapsed_sec': 0.0,
             '_started_mono': time.monotonic(),
-            'logs': [f'[{now_sl_hms()}] Started {label}'],
+            'logs': [],
+            'full_logs': [],
+            'total_log_lines': 0,
+            'error_log_count': 0,
         }
+        _append_job_log_unlocked(_jobs[job_key], f'Started {label}', level='info')
         initial_snap = _snapshot_unlocked(job_key) or {}
 
     def _worker() -> None:
@@ -453,10 +559,7 @@ def start_ops_job(
                     rec['finished_at'] = _utc_iso()
                     rec['updated_at'] = rec['finished_at']
                     rec['elapsed_sec'] = elapsed
-                    logs = rec.setdefault('logs', [])
-                    logs.append(f'[{now_sl_hms()}] Completed ({elapsed:.1f}s): {msg}')
-                    if len(logs) > MAX_LOG_LINES:
-                        del logs[:-MAX_LOG_LINES]
+                    _append_job_log_unlocked(rec, f'Completed ({elapsed:.1f}s): {msg}', level='ok' if rec['state'] == 'completed' else 'error')
             ctrl.mark_completed()
         except Exception as exc:
             elapsed = round(max(0.0, time.monotonic() - t0), 1)
@@ -476,10 +579,7 @@ def start_ops_job(
                     rec['finished_at'] = _utc_iso()
                     rec['updated_at'] = rec['finished_at']
                     rec['elapsed_sec'] = elapsed
-                    logs = rec.setdefault('logs', [])
-                    logs.append(f'[{now_sl_hms()}] ERROR: {err_msg}')
-                    if len(logs) > MAX_LOG_LINES:
-                        del logs[:-MAX_LOG_LINES]
+                    _append_job_log_unlocked(rec, f'ERROR: {err_msg}', level='error')
             ctrl.mark_failed(err_msg)
         finally:
             unregister_job(f'ops:{job_key}')

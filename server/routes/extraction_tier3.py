@@ -433,6 +433,19 @@ async def api_smart_recover(
     return await asyncio.to_thread(_run)
 
 
+@router.get('/bulk-log')
+def api_get_bulk_log(
+    source: str = Query(default='tier3'),
+    errors_only: bool = Query(default=False),
+):
+    src = (source or 'tier3').strip().lower()
+    if src == 'local_reextract':
+        from ..services.local_reextract import get_local_reextract_full_log
+        return get_local_reextract_full_log(errors_only=errors_only)
+    from ..services.tier3_backfill import get_tier3_full_log
+    return get_tier3_full_log(errors_only=errors_only)
+
+
 @router.post('/smart-retry-single/{report_id}')
 async def api_smart_retry_single(report_id: str, background: bool = Query(default=False)):
     job_key = f'smart_retry:{report_id}'

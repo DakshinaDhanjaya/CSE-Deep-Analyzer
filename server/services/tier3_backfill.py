@@ -144,7 +144,38 @@ def _push_event(ev: Dict[str, Any]) -> None:
     with _tier3_lock:
         events = list(_tier3_status['recent_events'])
         events.insert(0, ev)
-        _tier3_status['recent_events'] = events[:30]
+        _tier3_status['recent_events'] = events[:60]
+        full_events = list(_tier3_status.get('full_events') or [])
+        full_events.append(ev)
+        if len(full_events) > 10000:
+            del full_events[: len(full_events) - 10000]
+        _tier3_status['full_events'] = full_events
+
+
+def get_tier3_full_log(*, errors_only: bool = False) -> Dict[str, Any]:
+    from .ops_jobs import format_transcript_text
+    with _tier3_lock:
+        events = list(_tier3_status.get('full_events') or reversed(_tier3_status.get('recent_events') or []))
+        entries = []
+        for ev in events:
+            outcome = str(ev.get('outcome') or 'info')
+            lvl = 'error' if outcome in ('error', 'gate_rejected', 'failed') else ('ok' if outcome == 'auto_verified' else 'warn')
+            line = f"[{outcome}] {ev.get('symbol', '')} {ev.get('period', '')} ({ev.get('key_label', '')}) — {ev.get('detail', '')}"
+            entries.append({'ts': str(ev.get('ts') or ''), 'level': lvl, 'line': line})
+        return {
+            'job_key': 'tier3_backfill',
+            **format_transcript_text(
+                label='Tier-3 AI Recovery Batch',
+                started_at=_tier3_status.get('started_at'),
+                state=str(_tier3_status.get('state') or 'idle'),
+                processed=int(_tier3_status.get('processed') or 0),
+                total=int(_tier3_status.get('total') or 0),
+                elapsed_sec=float(_tier3_status.get('elapsed_seconds') or 0.0),
+                summary=f"{_tier3_status.get('upgraded', 0)} verified · {_tier3_status.get('gate_rejected', 0)} gate-rej · {_tier3_status.get('errors', 0)} err",
+                entries=entries,
+                errors_only=errors_only,
+            ),
+        }
 
 
 _providers_cache: Dict[str, Any] = {
@@ -435,16 +466,16 @@ def retry_single_report_tier3(report_id: str) -> Dict[str, Any]:
     if payload is None:
         err_msg = str(meta.get('error') or 'provider_failed')
         if err_msg not in ('no_eligible_api_keys', 'stopped_by_user'):
-            _record_gate_rejection(row['id'], f'ai_gate_failed:{err_msg[:120]}')
+            _record_gate_rejection(row['id'], f'ai_gate_failed:{err_msg}')
         return {
             'ok': False,
             'error': err_msg,
             'outcome': 'failed',
-            'summary': f'Not verified · {err_msg[:120]}',
+            'summary': f'Not verified · {err_msg}',
             'before_status': before_status,
             'after_status': before_status,
             'fields_updated': 0,
-            'error_reason': err_msg[:200],
+            'error_reason': err_msg[:2000],
             'requires_vision': bool(meta.get('requires_vision', False)),
             'pool_availability': meta.get('pool_availability'),
         }
@@ -468,11 +499,11 @@ def retry_single_report_tier3(report_id: str) -> Dict[str, Any]:
             'provider': meta.get('provider'),
             'report_id': saved_id,
             'outcome': 'failed',
-            'summary': f'Not verified · {msg[:120]}',
+            'summary': f'Not verified · {msg}',
             'before_status': before_status,
             'after_status': before_status,
             'fields_updated': 0,
-            'error_reason': msg[:200],
+            'error_reason': msg[:2000],
         }
 
     after_row = db.execute(

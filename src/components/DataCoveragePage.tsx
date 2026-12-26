@@ -147,7 +147,8 @@ export default function DataCoveragePage({
   const [tier3Triggering, setTier3Triggering] = useState(false);
   const [controlPending, setControlPending] = useState<'pause' | 'resume' | 'stop' | null>(null);
   const controlEpochRef = useRef(0);
-  const [copiedTier3Logs, setCopiedTier3Logs] = useState(false);
+  const [copiedTier3Logs, setCopiedTier3Logs] = useState<'all' | 'err' | null>(null);
+  const [copiedTier3Label, setCopiedTier3Label] = useState('');
 
   // Verification breakdown & Explorer
   const [verSummary, setVerSummary] = useState<VerificationSummary | null>(null);
@@ -916,14 +917,29 @@ export default function DataCoveragePage({
     }
   };
 
-  const handleCopyTier3Events = async () => {
-    const lines = (tier3Status?.recent_events || []).map(
-      (ev: any) => `[${ev.outcome}] ${ev.symbol} ${ev.period} (${ev.key_label}) — ${ev.detail}`,
-    );
+  const handleCopyTier3Events = async (errorsOnly: boolean) => {
     try {
-      await navigator.clipboard.writeText(lines.join('\n'));
-      setCopiedTier3Logs(true);
-      window.setTimeout(() => setCopiedTier3Logs(false), 1500);
+      const res = await fetch(`/api/extraction/bulk-log?source=tier3&errors_only=${errorsOnly}`);
+      let text = '';
+      let count = 0;
+      if (res.ok) {
+        const d = await res.json();
+        text = String(d.text || '');
+        count = Number(d.returned_lines ?? 0);
+      } else {
+        const raw = (tier3Status?.recent_events || []).filter((ev: any) =>
+          errorsOnly ? ev.outcome !== 'auto_verified' : true,
+        );
+        text = raw.map((ev: any) => `[${ev.outcome}] ${ev.symbol} ${ev.period} (${ev.key_label}) — ${ev.detail}`).join('\n');
+        count = raw.length;
+      }
+      await navigator.clipboard.writeText(text);
+      setCopiedTier3Logs(errorsOnly ? 'err' : 'all');
+      setCopiedTier3Label(errorsOnly ? `Copied ${count} error${count === 1 ? '' : 's'} ✓` : `Copied ${count} line${count === 1 ? '' : 's'} ✓`);
+      window.setTimeout(() => {
+        setCopiedTier3Logs(null);
+        setCopiedTier3Label('');
+      }, 2200);
     } catch {
       // Clipboard blocked
     }
@@ -2003,10 +2019,26 @@ export default function DataCoveragePage({
             )}
             {Array.isArray(tier3Status?.recent_events) && tier3Status.recent_events.length > 0 && (
               <div className="space-y-1">
-                <div className="flex justify-end">
-                  <button type="button" onClick={() => void handleCopyTier3Events()} className={`px-2 py-0.5 text-[9px] font-bold uppercase inline-flex items-center gap-1 ${t.secondaryBtn}`}>
-                    <Copy size={10} /> {copiedTier3Logs ? 'Copied' : 'Copy Log'}
-                  </button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className={`text-[9.5px] font-mono ${t.textMuted}`}>
+                    Showing latest {Math.min(25, tier3Status.recent_events.length)} of {tier3Status.processed || tier3Status.recent_events.length} processed
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button type="button" onClick={() => void handleCopyTier3Events(false)} className={`px-2 py-0.5 text-[9px] font-bold uppercase inline-flex items-center gap-1 ${t.secondaryBtn}`}>
+                      <Copy size={10} /> {copiedTier3Logs === 'all' ? copiedTier3Label : 'Copy Full Log'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Number(tier3Status.gate_rejected ?? tier3Status.rejected ?? 0) + Number(tier3Status.errors ?? 0) === 0}
+                      onClick={() => void handleCopyTier3Events(true)}
+                      className={`px-2 py-0.5 text-[9px] font-bold uppercase inline-flex items-center gap-1 disabled:opacity-50 ${t.secondaryBtn}`}
+                    >
+                      <Copy size={10} />{' '}
+                      {copiedTier3Logs === 'err'
+                        ? copiedTier3Label
+                        : `Copy Errors (${Number(tier3Status.gate_rejected ?? tier3Status.rejected ?? 0) + Number(tier3Status.errors ?? 0)})`}
+                    </button>
+                  </div>
                 </div>
                 <div className="bg-slate-950 text-slate-100 border border-slate-800 p-2 rounded-lg max-h-36 overflow-y-auto text-[10px] font-mono space-y-1">
                   {tier3Status.recent_events.slice(0, 25).map((ev: any, idx: number) => (

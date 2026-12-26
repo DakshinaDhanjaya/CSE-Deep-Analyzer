@@ -33,6 +33,8 @@ export interface OpsJobSnapshot {
   updated_at: string | null;
   elapsed_sec: number;
   logs: string[];
+  total_log_lines?: number;
+  error_log_count?: number;
   cancellable?: boolean;
 }
 
@@ -67,6 +69,8 @@ export interface PipelineJobSnapshot {
   updated_at: string | null;
   elapsed_sec: number;
   logs: string[];
+  total_log_lines?: number;
+  error_log_count?: number;
   cancellable: boolean;
 }
 

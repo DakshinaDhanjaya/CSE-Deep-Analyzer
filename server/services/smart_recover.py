@@ -286,8 +286,8 @@ def recover_item_python_then_ai(
                 'before_status': before_status,
                 'after_status': py_after_status or before_status,
                 'fields_updated': 0,
-                'summary': f'Unresolved after Python + AI · {ai_err[:100]}',
-                'error_reason': ai_err[:200],
+                'summary': f'Unresolved after Python + AI · {ai_err}',
+                'error_reason': ai_err[:2000],
             }
 
         req_vision = bool(ai_res.get('requires_vision', False))

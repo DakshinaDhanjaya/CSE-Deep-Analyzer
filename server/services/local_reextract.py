@@ -80,11 +80,37 @@ _started_mono: Optional[float] = None
 
 def _append_log(msg: str) -> None:
     stamp = now_sl_hms()
+    line = f'[{stamp}] {str(msg)[:2000]}'
     with _state_lock:
         logs: List[str] = _status.setdefault('logs', [])
-        logs.append(f'[{stamp}] {str(msg)[:240]}')
+        logs.append(line)
         if len(logs) > 80:
             del logs[:-80]
+        full_logs: List[str] = _status.setdefault('full_logs', [])
+        full_logs.append(line)
+        if len(full_logs) > 10000:
+            del full_logs[: len(full_logs) - 10000]
+
+
+def get_local_reextract_full_log(*, errors_only: bool = False) -> Dict[str, Any]:
+    from .ops_jobs import _classify_log_level, format_transcript_text
+    with _state_lock:
+        lines = list(_status.get('full_logs') or _status.get('logs') or [])
+        entries = [{'ts': '', 'level': _classify_log_level(ln), 'line': ln} for ln in lines]
+        return {
+            'job_key': 'local_reextract',
+            **format_transcript_text(
+                label='Local Python Re-Extraction',
+                started_at=_status.get('started_at'),
+                state=str(_control.state),
+                processed=int(_status.get('processed') or 0),
+                total=int(_status.get('total') or 0),
+                elapsed_sec=float(_status.get('elapsed_sec') or 0.0),
+                summary=_status.get('summary') or _status.get('message'),
+                entries=entries,
+                errors_only=errors_only,
+            ),
+        }
 
 
 def _now_iso() -> str:

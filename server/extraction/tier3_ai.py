@@ -602,7 +602,15 @@ def select_statement_pages(
                 ):
                     bs_candidates.append(pidx)
                 if not cf_candidates and any(
-                    k in low for k in ('statement of cash flows', 'cash flow statement', 'statement of cashflows')
+                    k in low
+                    for k in (
+                        'statement of cash flows',
+                        'cash flow statement',
+                        'statement of cashflows',
+                        'cash generated from operations',
+                        'cash flows from operating activities',
+                        'cash used in operating activities',
+                    )
                 ):
                     cf_candidates.append(pidx)
 
@@ -654,9 +662,16 @@ def select_statement_pages(
                 ordered = sorted((front + back)[:effective_max_pages])
                 low_text_pages.update(ordered)
         else:
-            # Selectable-text or hybrid PDF: prioritize primary statements first
+            # Selectable-text or hybrid PDF: reserve 1 primary page per statement FIRST
+            # so long annual reports (e.g. 168p) never drop the Statement of Cash Flows!
             for grp in (inc_pages, bs_pages, cf_pages):
-                for p in grp:
+                if grp:
+                    first_p = grp[0]
+                    if first_p not in ordered and first_p not in excl and len(ordered) < effective_max_pages:
+                        ordered.append(first_p)
+            # Then add continuation pages
+            for grp in (inc_pages, bs_pages, cf_pages):
+                for p in grp[1:]:
                     if p not in ordered and p not in excl and len(ordered) < effective_max_pages:
                         ordered.append(p)
 

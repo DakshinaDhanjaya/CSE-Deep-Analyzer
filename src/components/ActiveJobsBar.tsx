@@ -44,7 +44,47 @@ export function ActiveJobsBar({
 }) {
   const t = useThemeTokens();
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [copiedState, setCopiedState] = useState<Record<string, string>>({});
+
+  const fetchAndCopyLog = async (jobKey: string, fallbackLogs: string[], errorsOnly: boolean) => {
+    const btnKey = `${jobKey}:${errorsOnly ? 'err' : 'all'}`;
+    try {
+      const url =
+        jobKey === 'tier3_backfill'
+          ? `/api/extraction/bulk-log?source=tier3&errors_only=${errorsOnly}`
+          : jobKey === 'local_reextract'
+            ? `/api/extraction/bulk-log?source=local_reextract&errors_only=${errorsOnly}`
+            : `/api/ops/jobs/${encodeURIComponent(jobKey)}/log?errors_only=${errorsOnly}`;
+      const res = await fetch(url);
+      let text = '';
+      let count = 0;
+      if (res.ok) {
+        const d = await res.json();
+        text = String(d.text || '');
+        count = Number(d.returned_lines ?? 0);
+      } else {
+        const src = errorsOnly
+          ? fallbackLogs.filter((ln) => /error|failed|gate_rejected|skipped|unresolved|cooldown|timeout/i.test(ln))
+          : fallbackLogs;
+        text = src.join('\n');
+        count = src.length;
+      }
+      await navigator.clipboard.writeText(text);
+      setCopiedState((prev) => ({
+        ...prev,
+        [btnKey]: errorsOnly ? `Copied ${count} error${count === 1 ? '' : 's'} ✓` : `Copied ${count} line${count === 1 ? '' : 's'} ✓`,
+      }));
+      window.setTimeout(() => {
+        setCopiedState((prev) => {
+          const next = { ...prev };
+          delete next[btnKey];
+          return next;
+        });
+      }, 2200);
+    } catch {
+      // Clipboard blocked
+    }
+  };
 
   const normalizedList: PipelineJobSnapshot[] =
     pipelineJobs && pipelineJobs.length > 0
@@ -102,16 +142,6 @@ export function ActiveJobsBar({
     );
   }
   if (visibleJobs.length === 0) return null;
-
-  const handleCopyLogs = async (jobKey: string, logs: string[]) => {
-    try {
-      await navigator.clipboard.writeText(logs.join('\n'));
-      setCopiedKey(jobKey);
-      window.setTimeout(() => setCopiedKey((k) => (k === jobKey ? null : k)), 1500);
-    } catch {
-      // Clipboard may be blocked in non-HTTPS environments
-    }
-  };
 
   return (
     <div className={`${t.card} p-3 space-y-2`}>
@@ -218,14 +248,29 @@ export function ActiveJobsBar({
               )}
               {open && (
                 <div className="space-y-1">
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyLogs(j.job_key, j.logs)}
-                      className={`px-2 py-0.5 text-[9px] inline-flex items-center gap-1 ${t.secondaryBtn}`}
-                    >
-                      <Copy size={10} /> {copiedKey === j.job_key ? 'Copied' : 'Copy Logs'}
-                    </button>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className={`text-[9.5px] font-mono ${t.muted}`}>
+                      Showing latest {Math.min(50, j.logs.length)} of {j.total_log_lines ?? j.logs.length} lines
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void fetchAndCopyLog(j.job_key, j.logs, false)}
+                        className={`px-2 py-0.5 text-[9px] font-bold uppercase inline-flex items-center gap-1 ${t.secondaryBtn}`}
+                      >
+                        <Copy size={10} />{' '}
+                        {copiedState[`${j.job_key}:all`] || `Copy Full (${j.total_log_lines ?? j.logs.length})`}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={(j.error_log_count ?? 0) === 0 && j.logs.length > 0 && (j.total_log_lines ?? 0) > 0 && !j.logs.some((ln) => /error|failed|gate_rejected|skipped|unresolved/i.test(ln))}
+                        onClick={() => void fetchAndCopyLog(j.job_key, j.logs, true)}
+                        className={`px-2 py-0.5 text-[9px] font-bold uppercase inline-flex items-center gap-1 disabled:opacity-50 ${t.secondaryBtn}`}
+                      >
+                        <Copy size={10} />{' '}
+                        {copiedState[`${j.job_key}:err`] || `Copy Errors (${j.error_log_count ?? 0})`}
+                      </button>
+                    </div>
                   </div>
                   <div className="bg-slate-950 text-slate-100 border border-slate-800 rounded p-2 text-[10px] font-mono max-h-32 overflow-y-auto space-y-0.5">
                     {j.logs.length === 0 ? (
