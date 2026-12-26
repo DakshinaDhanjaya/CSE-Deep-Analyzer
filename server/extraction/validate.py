@@ -1,5 +1,6 @@
 import json
 import statistics
+from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 from ..models import ReportRecord
 from .models import ValidationIssue, ValidatorInputs, ValueProvenance
@@ -205,16 +206,37 @@ def run_validation_suite(
 
     ncl = primary.get('non_current_liabilities')
     cl = primary.get('current_liabilities')
+    bs_balances_exact = (
+        ta is not None
+        and ta > 0
+        and te is not None
+        and tl is not None
+        and _close(ta, te + tl, mult, rel=0.005)
+    )
     if ncl is not None and cl is not None and tl is not None:
         if not _close(ncl + cl, tl, mult):
-            sev = 'warning' if _close(ncl + cl, tl, mult, rel=0.025) else 'error'
-            issues.append(
-                ValidationIssue(
-                    code='component_sum_mismatch',
-                    severity=sev,
-                    message=f'Non-current + current liabilities ({ncl + cl:,.0f}) != total liabilities ({tl:,.0f})',
+            diff_liab = tl - (ncl + cl)
+            if bs_balances_exact and (ncl + cl) > 0 and diff_liab > 0:
+                issues.append(
+                    ValidationIssue(
+                        code='component_sum_mismatch',
+                        severity='warning',
+                        message=(
+                            f'Non-current + current liabilities ({ncl + cl:,.0f}) is {diff_liab:,.0f} below '
+                            f'total liabilities ({tl:,.0f}); balance sheet balances — likely 3rd liability '
+                            f'section (held-for-sale, discontinued ops, deferred grants, or insurance liabilities)'
+                        ),
+                    )
                 )
-            )
+            else:
+                sev = 'warning' if _close(ncl + cl, tl, mult, rel=0.025) else 'error'
+                issues.append(
+                    ValidationIssue(
+                        code='component_sum_mismatch',
+                        severity=sev,
+                        message=f'Non-current + current liabilities ({ncl + cl:,.0f}) != total liabilities ({tl:,.0f})',
+                    )
+                )
 
     sc = primary.get('stated_capital')
     res = primary.get('reserves')
@@ -256,21 +278,51 @@ def run_validation_suite(
                     message=f'EPS ({eps_b}) sign conflicts with attributable profit ({attr_profit:,.0f})',
                 )
             )
-        if shares_outstanding is not None and shares_outstanding > 0:
+        rep_shares_raw = primary.get('shares_outstanding') or primary.get('weighted_avg_shares')
+        using_current_co_shares = not (rep_shares_raw is not None and rep_shares_raw > 0)
+        eff_shares = (
+            float(rep_shares_raw)
+            if (rep_shares_raw is not None and rep_shares_raw > 0)
+            else shares_outstanding
+        )
+        current_year = datetime.now(timezone.utc).year
+        is_historical_fy = fiscal_year is not None and fiscal_year <= current_year - 1
+        if eff_shares is not None and eff_shares > 0:
+            p_ratio: Optional[float] = None
             if eps_b > 0 and attr_profit > 0:
-                implied_p = abs(eps_b * shares_outstanding)
+                implied_p = abs(eps_b * eff_shares)
                 p_ratio = max(implied_p / abs(attr_profit), abs(attr_profit) / implied_p)
                 if p_ratio > 2.5:
-                    issues.append(
-                        ValidationIssue(
-                            code='pre_split_eps_mismatch',
-                            message=(
-                                f'eps*shares ({implied_p:,.0f}) diverges {p_ratio:.2f}x from profit '
-                                f'({attr_profit:,.0f}); likely pre-split EPS or share-count mismatch'
-                            ),
-                        )
+                    is_scale_error = p_ratio >= 100.0
+                    is_hist_pre_split = (
+                        not is_scale_error
+                        and using_current_co_shares
+                        and is_historical_fy
+                        and (1.5 < p_ratio < 50.0)
+                        and (0.001 <= abs(eps_b) <= 5000.0)
                     )
-            implied_eps = attr_profit / shares_outstanding
+                    if is_hist_pre_split:
+                        issues.append(
+                            ValidationIssue(
+                                code='historical_pre_split_eps_note',
+                                severity='warning',
+                                message=(
+                                    f'eps*current_shares ({implied_p:,.0f}) diverges {p_ratio:.2f}x from FY{fiscal_year} profit '
+                                    f'({attr_profit:,.0f}); likely historical pre-split EPS vs post-split company share count'
+                                ),
+                            )
+                        )
+                    else:
+                        issues.append(
+                            ValidationIssue(
+                                code='pre_split_eps_mismatch',
+                                message=(
+                                    f'eps*shares ({implied_p:,.0f}) diverges {p_ratio:.2f}x from profit '
+                                    f'({attr_profit:,.0f}); likely pre-split EPS or share-count mismatch'
+                                ),
+                            )
+                        )
+            implied_eps = attr_profit / eff_shares
             denom = max(abs(eps_b), 0.05)
             eps_diff_pct = round(abs(implied_eps - eps_b) / denom * 100.0, 2)
             if abs(implied_eps - eps_b) > max(0.02, 0.05 * denom):
@@ -282,18 +334,26 @@ def run_validation_suite(
                     and tl is not None
                     and _close(ta, te + tl, mult, rel=0.005)
                 )
-                share_ratio = (abs(attr_profit) / abs(eps_b)) / shares_outstanding if abs(eps_b) > 0 else 0.0
+                share_ratio = (abs(attr_profit) / abs(eps_b)) / eff_shares if abs(eps_b) > 0 else 0.0
+                not_scale_jump = (p_ratio is None) or (p_ratio < 50.0)
                 plausible_split_or_rights = (
                     same_sign
                     and abs(eps_b) > 0.0
                     and bs_balances
-                    and (0.05 <= share_ratio <= 20.0)
+                    and not_scale_jump
+                    and (
+                        (0.02 <= share_ratio <= 20.0)
+                        if (using_current_co_shares and is_historical_fy)
+                        else (0.05 <= share_ratio <= 20.0)
+                    )
                 )
                 plausible_hist = (
                     same_sign
                     and abs(eps_b) > 0.0
+                    and not_scale_jump
                     and (
-                        (fiscal_year is not None and fiscal_year <= 2025 and 0.15 <= share_ratio <= 6.0)
+                        (is_historical_fy and 0.02 <= share_ratio <= 6.0 and using_current_co_shares)
+                        or (fiscal_year is not None and fiscal_year <= 2025 and 0.15 <= share_ratio <= 6.0)
                         or (0.70 <= share_ratio <= 1.45)
                     )
                 )

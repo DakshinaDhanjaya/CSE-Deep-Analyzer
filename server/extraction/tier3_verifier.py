@@ -38,6 +38,9 @@ PER_SHARE_FIELDS = {'eps_basic', 'eps_diluted', 'dps', 'dividends_per_share', 'n
 
 def _strip_num_token(raw: str) -> str:
     s = (raw or '').strip()
+    # Normalize accounting negative formats, Unicode minus/dashes, and currency prefixes
+    s = re.sub(r'(?i)\b(?:lkr|rs\.?)\b', '', s)
+    s = s.replace('\u2212', '-').replace('\u2013', '-').replace('\u2014', '-')
     s = s.replace(',', '').replace('(', '').replace(')', '').replace(' ', '')
     s = s.lstrip('+-')
     return s
@@ -49,7 +52,7 @@ def _token_in_page_text(raw_verbatim: str, page_text: str) -> bool:
     target = _strip_num_token(raw_verbatim)
     if not target:
         return False
-    compact_text = re.sub(r'[,\s()]', '', page_text)
+    compact_text = re.sub(r'[,\s()+\-\u2212\u2013\u2014]', '', page_text)
     if target in compact_text:
         return True
     if '.' in target:
@@ -57,6 +60,61 @@ def _token_in_page_text(raw_verbatim: str, page_text: str) -> bool:
         if trimmed and trimmed in compact_text:
             return True
     return False
+
+
+def _derived_total_liabilities_verified(
+    payload: Tier3ExtractionPayload,
+    page_texts: Dict[int, str],
+    all_text: str,
+    is_image_only: bool,
+) -> Optional[str]:
+    """Return derivation basis if total_liabilities reconciles verbatim components (<=1%), else None."""
+    tl_obj = payload.fields.get('total_liabilities')
+    if tl_obj is None or tl_obj.value is None:
+        return None
+    try:
+        tl_val = float(tl_obj.value)
+    except (TypeError, ValueError):
+        return None
+    if tl_val <= 0:
+        return None
+
+    tol = max(1e-6, 0.01 * abs(tl_val))
+    ncl_obj = payload.fields.get('non_current_liabilities')
+    cl_obj = payload.fields.get('current_liabilities')
+    if (
+        ncl_obj is not None
+        and cl_obj is not None
+        and ncl_obj.value is not None
+        and cl_obj.value is not None
+        and _field_passes_grounding(ncl_obj, page_texts, all_text, is_image_only)
+        and _field_passes_grounding(cl_obj, page_texts, all_text, is_image_only)
+    ):
+        try:
+            comp_sum = float(ncl_obj.value) + float(cl_obj.value)
+            if abs(comp_sum - tl_val) <= tol:
+                return 'ncl_plus_cl'
+        except (TypeError, ValueError):
+            pass
+
+    ta_obj = payload.fields.get('total_assets')
+    te_obj = payload.fields.get('total_equity')
+    if (
+        ta_obj is not None
+        and te_obj is not None
+        and ta_obj.value is not None
+        and te_obj.value is not None
+        and _field_passes_grounding(ta_obj, page_texts, all_text, is_image_only)
+        and _field_passes_grounding(te_obj, page_texts, all_text, is_image_only)
+    ):
+        try:
+            diff_val = float(ta_obj.value) - float(te_obj.value)
+            if abs(diff_val - tl_val) <= tol:
+                return 'assets_minus_equity'
+        except (TypeError, ValueError):
+            pass
+
+    return None
 
 
 def _is_dash_zero(fobj: Optional[Any]) -> bool:
@@ -96,8 +154,6 @@ def gate1_verbatim_grounding(
     if is_image_only:
         return None
     all_text = '\n'.join(page_texts.values())
-    assets_ok = _field_passes_grounding(payload.fields.get('total_assets'), page_texts, all_text, is_image_only)
-    equity_ok = _field_passes_grounding(payload.fields.get('total_equity'), page_texts, all_text, is_image_only)
     for fname in CORE_GROUNDING_FIELDS:
         fobj = payload.fields.get(fname)
         if fobj is None or fobj.value is None or is_placeholder_str(fobj.value):
@@ -107,7 +163,7 @@ def gate1_verbatim_grounding(
         if _is_dash_zero(fobj):
             continue
         if not _field_passes_grounding(fobj, page_texts, all_text, is_image_only):
-            if fname == 'total_liabilities' and assets_ok and equity_ok:
+            if fname == 'total_liabilities' and _derived_total_liabilities_verified(payload, page_texts, all_text, is_image_only) is not None:
                 continue
             verbatim = fobj.raw_verbatim or str(fobj.value)
             return f'verbatim_hallucination({fname}:{verbatim})'
@@ -256,17 +312,63 @@ def apply_deterministic_derivations(
     return notes
 
 
+_CONSOLIDATED_STMT_HDR_RE = re.compile(
+    r'\bconsolidated\s+(?:interim\s+)?(?:condensed\s+)?(?:statements?|income\s+statement)\s+of\s+'
+    r'(?:profit|comprehensive|financial\s+position|cash\s+flows?|changes\s+in\s+equity)'
+    r'|\bconsolidated\s+(?:income\s+statement|balance\s+sheet)\b',
+    re.I,
+)
+_STMT_PAGE_TITLE_RE = re.compile(
+    r'\b(?:statement\s+of\s+profit|statement\s+of\s+comprehensive|income\s+statement|'
+    r'statement\s+of\s+financial\s+position|balance\s+sheet|statement\s+of\s+cash\s+flows?)\b',
+    re.I,
+)
+_STMT_CORE_LINE_RE = re.compile(
+    r'\b(?:total\s+assets|total\s+equity|operating\s+activities|revenue|net\s+interest\s+income)\b',
+    re.I,
+)
+_GROUP_COL_LINE_RE = re.compile(
+    r'^\s*group(?:\s+\d{4}|\s+rs\.?.*|\s+lkr.*|\s+unaudited|\s+audited|\s+as\s+at.*|\s+for\s+the.*)?$',
+    re.I,
+)
+_CO_COL_LINE_RE = re.compile(
+    r'^\s*(?:company|bank)(?:\s+\d{4}|\s+rs\.?.*|\s+lkr.*|\s+unaudited|\s+audited|\s+as\s+at.*|\s+for\s+the.*)?$',
+    re.I,
+)
+_DUAL_COL_HDR_LINE_RE = re.compile(
+    r'^\s*(?:group\s+(?:company|bank)|(?:company|bank)\s+group)(?:\s+\d{4}.*|\s+rs\.?.*|\s+lkr.*)?$',
+    re.I,
+)
+
+
 def gate4_group_first(
     payload: Tier3ExtractionPayload,
     combined_text: str,
 ) -> Optional[str]:
     if payload.reporting_level != 'Company':
         return None
-    low = (combined_text or '').lower()
-    has_group_hdr = bool(re.search(r'\bgroup\b', low)) and bool(re.search(r'\bcompany\b', low))
-    has_consolidated = 'consolidated' in low
-    if has_group_hdr or has_consolidated:
+    text = combined_text or ''
+    if not text.strip():
+        return None
+    if _CONSOLIDATED_STMT_HDR_RE.search(text):
         return 'group_first_violation(Company_returned_when_Group_exists)'
+
+    chunks = re.split(r'---\s*PAGE\s+\d+\s*---', text, flags=re.I)
+    for chunk in chunks:
+        if not (_STMT_PAGE_TITLE_RE.search(chunk) and _STMT_CORE_LINE_RE.search(chunk)):
+            continue
+        lines = [ln.strip() for ln in chunk.splitlines() if ln.strip()]
+        has_grp_col = False
+        has_co_col = False
+        for ln in lines[:40]:
+            if _DUAL_COL_HDR_LINE_RE.match(ln):
+                return 'group_first_violation(Company_returned_when_Group_exists)'
+            if _GROUP_COL_LINE_RE.match(ln):
+                has_grp_col = True
+            elif _CO_COL_LINE_RE.match(ln):
+                has_co_col = True
+        if has_grp_col and has_co_col:
+            return 'group_first_violation(Company_returned_when_Group_exists)'
     return None
 
 
@@ -438,10 +540,13 @@ def verify_and_persist_tier3(
         scaled_vals['eps_basic'] = scaled_vals['eps']
 
     all_text = '\n'.join(page_texts.values())
-    assets_ok = _field_passes_grounding(payload.fields.get('total_assets'), page_texts, all_text, is_image_only)
-    equity_ok = _field_passes_grounding(payload.fields.get('total_equity'), page_texts, all_text, is_image_only)
     liab_ok = _field_passes_grounding(payload.fields.get('total_liabilities'), page_texts, all_text, is_image_only)
-    if (not liab_ok) and assets_ok and equity_ok and 'total_assets' in raw_vals and 'total_equity' in raw_vals:
+    derived_tl_basis = (
+        None
+        if liab_ok
+        else _derived_total_liabilities_verified(payload, page_texts, all_text, is_image_only)
+    )
+    if (not liab_ok) and derived_tl_basis == 'assets_minus_equity' and 'total_assets' in raw_vals and 'total_equity' in raw_vals:
         derived_raw = raw_vals['total_assets'] - raw_vals['total_equity']
         derived_scaled = scaled_vals['total_assets'] - scaled_vals['total_equity']
         raw_vals['total_liabilities'] = derived_raw
@@ -452,6 +557,27 @@ def verify_and_persist_tier3(
             page_index=0,
             printed_page_label=None,
             source_line_text='derived:total_assets-total_equity',
+            bbox=[],
+            raw_text=str(derived_raw),
+            value=derived_scaled,
+            unit_multiplier=mult,
+            entity_level=payload.reporting_level,
+            statement_type='financial_position',
+            period_role=f'{payload.reporting_level.lower()}_current',
+            method='derived',
+            confidence=0.9,
+        )
+    elif (not liab_ok) and derived_tl_basis == 'ncl_plus_cl' and 'non_current_liabilities' in raw_vals and 'current_liabilities' in raw_vals:
+        derived_raw = raw_vals['non_current_liabilities'] + raw_vals['current_liabilities']
+        derived_scaled = scaled_vals['non_current_liabilities'] + scaled_vals['current_liabilities']
+        raw_vals['total_liabilities'] = derived_raw
+        scaled_vals['total_liabilities'] = derived_scaled
+        provenance[f'{lvl_prefix}.total_liabilities'] = ValueProvenance(
+            field_name='total_liabilities',
+            pdf_path=pdf_path,
+            page_index=0,
+            printed_page_label=None,
+            source_line_text='derived:non_current_liabilities+current_liabilities',
             bbox=[],
             raw_text=str(derived_raw),
             value=derived_scaled,
@@ -786,7 +912,7 @@ def verify_and_persist_tier3(
                     period_end_date=period_end_date,
                     fiscal_year_end_month=fiscal_year_end_month,
                 )
-        return False, f'ai_gate_failed:accounting_math({first_err.code}:{first_err.message[:80]})', None
+        return False, f'ai_gate_failed:accounting_math({first_err.code}:{first_err.message})', None
 
     if stripped_ungrounded:
         issues.append(

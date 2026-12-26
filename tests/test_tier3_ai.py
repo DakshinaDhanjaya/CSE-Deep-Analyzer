@@ -39,9 +39,9 @@ def _base_payload() -> Tier3ExtractionPayload:
 
 def _page_texts() -> dict[int, str]:
     return {
-        1: 'Group Company\nRevenue 1,000,000\nProfit for the year 120,000\nBasic EPS 1.20',
-        2: 'Total assets 2,000,000\nTotal equity 1,200,000\nTotal liabilities 800,000',
-        3: 'Net cash from operating activities 150,000',
+        1: 'Statement of Profit or Loss\nGroup Company\nRevenue 1,000,000\nProfit for the year 120,000\nBasic EPS 1.20',
+        2: 'Statement of Financial Position\nTotal assets 2,000,000\nTotal equity 1,200,000\nTotal liabilities 800,000',
+        3: 'Statement of Cash Flows\nNet cash from operating activities 150,000',
     }
 
 

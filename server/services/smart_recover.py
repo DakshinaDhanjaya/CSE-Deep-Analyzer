@@ -131,7 +131,7 @@ def _run_python_stage(
                 gemini_fallback=False,
             )
     except Exception as exc:
-        return False, str(cand.get('extraction_status') or 'needs_review'), str(exc)[:200]
+        return False, str(cand.get('extraction_status') or 'needs_review'), str(exc)[:2000]
 
     # Check persisted status (or extraction result)
     saved_status = getattr(saved, 'status', None) if saved is not None else None
@@ -247,7 +247,7 @@ def recover_item_python_then_ai(
         try:
             ai_res = retry_single_report_tier3(report_id)
         except Exception as exc:
-            err_msg = str(exc)[:200]
+            err_msg = str(exc)[:2000]
             if not is_quota_or_unavailable_error(err_msg):
                 return {
                     'outcome': 'still_unresolved',
@@ -257,7 +257,7 @@ def recover_item_python_then_ai(
                     'before_status': before_status,
                     'after_status': py_after_status or before_status,
                     'fields_updated': 0,
-                    'summary': f'Unresolved · {err_msg[:120]}',
+                    'summary': f'Unresolved · {err_msg}',
                     'error_reason': err_msg,
                 }
             ai_res = {'ok': False, 'error': err_msg, 'requires_vision': False}
@@ -352,7 +352,7 @@ def recover_item_python_then_ai(
                     'after_status': py_after_status or before_status,
                     'fields_updated': 0,
                     'summary': f'{ex_summary} — skipped vision PDF (text keys remain active)',
-                    'error_reason': ai_err[:200],
+                    'error_reason': ai_err[:2000],
                 }
             return {
                 'outcome': 'ai_quota_skipped',
@@ -363,7 +363,7 @@ def recover_item_python_then_ai(
                 'after_status': py_after_status or before_status,
                 'fields_updated': 0,
                 'summary': f'{ex_summary} — continuing in Python-only mode',
-                'error_reason': ai_err[:200],
+                'error_reason': ai_err[:2000],
             }
 
         ex_summary = _format_exhaustion_summary(avail, requires_vision=req_vision)
@@ -377,8 +377,8 @@ def recover_item_python_then_ai(
                 'before_status': before_status,
                 'after_status': py_after_status or before_status,
                 'fields_updated': 0,
-                'summary': f'AI retry failed ({ai_err[:90]}) · {ready_now} eligible key(s) ready',
-                'error_reason': ai_err[:200],
+                'summary': f'AI retry failed ({ai_err}) · {ready_now} eligible key(s) ready',
+                'error_reason': ai_err[:2000],
             }
 
         return {
@@ -390,7 +390,7 @@ def recover_item_python_then_ai(
             'after_status': py_after_status or before_status,
             'fields_updated': 0,
             'summary': f'{ex_summary} — continuing in Python-only mode',
-            'error_reason': ai_err[:200],
+            'error_reason': ai_err[:2000],
         }
 
 
