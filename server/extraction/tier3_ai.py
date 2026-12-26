@@ -17,9 +17,11 @@ from .key_pool import (
     get_pool_availability,
     get_soonest_cooldown_info,
     is_rpm_rate_limit_error,
+    model_supports_vision,
     record_key_error,
     record_key_success,
     rotate_key_to_next_free_model,
+    select_ordered_key_model_slots,
     select_ordered_keys,
 )
 
@@ -1225,8 +1227,8 @@ def extract_with_tier3_ai(
     if use_vision and not ai_cfg.get('multimodal_enabled', True):
         return None, {'error': 'multimodal_disabled_for_scanned_pdf', 'provider': None, 'context': ctx}
 
-    ordered_keys = select_ordered_keys(is_image_only=use_vision)
-    if not ordered_keys:
+    ordered_slots = select_ordered_key_model_slots(is_image_only=use_vision)
+    if not ordered_slots:
         avail = get_pool_availability(task='tier3', is_image_only=use_vision)
         return None, {
             'error': 'no_eligible_api_keys',
@@ -1246,7 +1248,7 @@ def extract_with_tier3_ai(
             if '20b' in m:
                 return 3
             return 2
-        ordered_keys = sorted(ordered_keys, key=_strength_rank)
+        ordered_slots = sorted(ordered_slots, key=_strength_rank)
 
     grounding_ctx = _build_quarter_grounding_context(symbol, fiscal_year, period)
     from .secondary import build_secondary_excerpt
@@ -1272,17 +1274,28 @@ def extract_with_tier3_ai(
     last_err = ''
     delay = max(0.0, float(ai_cfg.get('request_delay_sec') or 0.0))
 
-    max_attempts = 1 + min(3, max(0, len(ordered_keys) - 1))
+    max_attempts = min(6, max(1, len(ordered_slots)))
     last_prov: Optional[str] = None
     last_klabel: Optional[str] = None
     logged_in_pool = False
-    for krec in ordered_keys[:max_attempts]:
+    invalid_key_ids: set[int] = set()
+    tried_pairs: set[Tuple[int, str]] = set()
+    for krec in ordered_slots:
+        if len(tried_pairs) >= max_attempts:
+            break
         if stop_event is not None and stop_event.is_set():
             return None, {'error': 'stopped_by_user', 'provider': last_prov, 'context': ctx, 'stopped': True}
         kid = int(krec['id'])
+        if kid in invalid_key_ids:
+            continue
         prov = krec['provider']
         secret = krec['api_key']
         model = krec['model']
+        if (kid, model) in tried_pairs:
+            continue
+        if use_vision and not model_supports_vision(prov, model):
+            continue
+        tried_pairs.add((kid, model))
         klabel = krec['label']
         try:
             used_model = model
@@ -1301,9 +1314,15 @@ def extract_with_tier3_ai(
                                 g_sc = getattr(gexc, 'status_code', None)
                                 g_low = str(gexc).lower()
                                 if g_sc == 503 or '503' in g_low or 'unavailable' in g_low or 'high demand' in g_low:
-                                    backups = [m for m in GEMINI_MODELS if m != used_model]
+                                    backups = [
+                                        m for m in GEMINI_MODELS
+                                        if m != used_model
+                                        and m not in attempted_models
+                                        and (not use_vision or model_supports_vision('gemini', m))
+                                    ]
                                     if backups:
                                         used_model = backups[0]
+                                        attempted_models.add(used_model)
                                         payload, toks, hdrs = _call_gemini(secret, used_model, active_prompt, page_images=page_images)
                                     else:
                                         raise
@@ -1381,7 +1400,7 @@ def extract_with_tier3_ai(
                                 status_code=rot_sc,
                                 error_msg=str(rot_exc),
                             )
-                            if next_free and next_free not in attempted_models:
+                            if next_free and next_free not in attempted_models and (not use_vision or model_supports_vision(prov, next_free)):
                                 used_model = next_free
                                 continue
                         raise
@@ -1404,6 +1423,8 @@ def extract_with_tier3_ai(
             last_klabel = klabel
             sc = getattr(exc, 'status_code', None)
             hdrs = getattr(exc, 'headers', None)
+            if sc in (401, 403) or 'api_key_invalid' in last_err.lower() or 'invalid api key' in last_err.lower():
+                invalid_key_ids.add(kid)
             if stop_event is not None and stop_event.is_set():
                 return None, {'error': 'stopped_by_user', 'provider': last_prov, 'context': ctx, 'stopped': True}
             record_key_error(

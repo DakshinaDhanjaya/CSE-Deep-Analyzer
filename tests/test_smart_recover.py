@@ -236,12 +236,17 @@ def test_transient_rpm_cooldown_waits_and_recovers_and_stops_on_cancel(monkeypat
 
     db = _setup_db(monkeypatch, tmp_path)
     try:
+        import json as _json
         k1 = kp.add_api_key(provider='groq', label='Groq Short CD', api_key='gsk_ShortCd11111', priority=1)
         cd_ts = (now_sl() + timedelta(seconds=1)).isoformat(timespec='seconds')
+        mu = {
+            m: {'status': 'rate_limited', 'cooldown_until': cd_ts, 'usage_date': now_sl().strftime('%Y-%m-%d')}
+            for m in kp.FREE_MODELS_BY_PROVIDER['groq']
+        }
         with transaction(db):
             db.execute(
-                "UPDATE api_key_pool SET last_status = 'rate_limited', cooldown_until = ? WHERE id = ?",
-                (cd_ts, k1['id']),
+                "UPDATE api_key_pool SET last_status = 'rate_limited', cooldown_until = ?, model_usage_json = ? WHERE id = ?",
+                (cd_ts, _json.dumps(mu), k1['id']),
             )
 
         monkeypatch.setattr(
@@ -278,10 +283,14 @@ def test_transient_rpm_cooldown_waits_and_recovers_and_stops_on_cancel(monkeypat
         # Verify interruptible stop aborts cooldown wait immediately
         attempts.clear()
         cd_ts_long = (now_sl() + timedelta(seconds=40)).isoformat(timespec='seconds')
+        mu_long = {
+            m: {'status': 'rate_limited', 'cooldown_until': cd_ts_long, 'usage_date': now_sl().strftime('%Y-%m-%d')}
+            for m in kp.FREE_MODELS_BY_PROVIDER['groq']
+        }
         with transaction(db):
             db.execute(
-                "UPDATE api_key_pool SET last_status = 'rate_limited', cooldown_until = ? WHERE id = ?",
-                (cd_ts_long, k1['id']),
+                "UPDATE api_key_pool SET last_status = 'rate_limited', cooldown_until = ?, model_usage_json = ? WHERE id = ?",
+                (cd_ts_long, _json.dumps(mu_long), k1['id']),
             )
         ctrl = JobControl('test_cd_cancel')
         ctrl.reset('running')
@@ -305,19 +314,17 @@ def test_filter_matched_vision_exhaustion_preserves_text_keys(monkeypatch, tmp_p
     try:
         g1 = kp.add_api_key(provider='gemini', label='Gem Ex', api_key='AIzaSyVisionEx11111', priority=1)
         q1 = kp.add_api_key(provider='groq', label='Groq Ready', api_key='gsk_TextReady22222', priority=1)
-        with transaction(db):
-            db.execute(
-                'UPDATE api_key_pool SET requests_today = 14, daily_request_limit = 14 WHERE id = ?',
-                (g1['id'],),
-            )
+        # Real RPD exhaustion on all 3 vision-capable Gemini models (gemma-3 remains text-only!)
+        for vm in ('gemini-3.1-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'):
+            kp.record_key_error(g1['id'], 429, 'Quota exceeded: requests per day (RPD)', model=vm)
 
         vis_avail = kp.get_pool_availability(task='tier3', is_image_only=True)
         txt_avail = kp.get_pool_availability(task='tier3', is_image_only=False)
         assert vis_avail['eligible_total'] == 1
         assert vis_avail['ready_now'] == 0
-        assert vis_avail['rpd_exhausted'] == 1
+        assert vis_avail['rpd_exhausted'] == 3
         assert vis_avail['next_ready_in_sec'] is None
-        assert txt_avail['ready_now'] == 1
+        assert txt_avail['ready_now'] >= 1
 
         monkeypatch.setattr(
             sr,
@@ -366,7 +373,7 @@ def test_model_shift_on_primary_exhaustion_is_immediately_ready(monkeypatch, tmp
         assert ordered[0]['id'] == k1['id']
         assert ordered[0]['model'] == free_models[1]
         avail = kp.get_pool_availability(task='tier3', is_image_only=True)
-        assert avail['ready_now'] == 1
+        assert avail['ready_now'] == 2  # gemini-2.5-flash-lite + gemini-2.5-flash (gemma-3 skipped for vision)
         assert avail['next_ready_in_sec'] is None
     finally:
         set_db_for_tests(None)

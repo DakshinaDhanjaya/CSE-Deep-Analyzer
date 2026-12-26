@@ -42,6 +42,54 @@ FREE_MODELS_BY_PROVIDER: Dict[str, List[str]] = {
     'sambanova': ['Meta-Llama-3.3-70B-Instruct', 'Meta-Llama-3.1-8B-Instruct'],
 }
 
+MODEL_SUPPORTS_VISION: Dict[str, bool] = {
+    'gemini-3.1-flash-lite': True,
+    'gemini-2.5-flash-lite': True,
+    'gemini-2.5-flash': True,
+    'gemini-2.0-flash': True,
+    'gemini-2.5-pro': True,
+    'gemma-3-27b-it': False,
+    'openrouter/free': False,
+    'google/gemma-4-31b-it:free': False,
+    'google/gemma-4-26b-a4b-it:free': False,
+    'nvidia/nemotron-3-ultra-550b-a55b:free': False,
+    'z-ai/glm-5.3:free': False,
+    'openai/gpt-oss-120b': False,
+    'openai/gpt-oss-20b': False,
+    'qwen/qwen3.8-27b': False,
+}
+
+
+def model_supports_vision(provider: str, model: str) -> bool:
+    prov = (provider or '').strip().lower()
+    m = (model or '').strip()
+    if m in MODEL_SUPPORTS_VISION:
+        return bool(MODEL_SUPPORTS_VISION[m])
+    if prov == 'gemini':
+        low = m.lower()
+        if 'gemma' in low:
+            return False
+        return 'flash' in low or 'pro' in low
+    return False
+
+
+def get_compatible_models_for_provider(
+    provider: str,
+    *,
+    primary_model: Optional[str] = None,
+    is_image_only: bool = False,
+) -> List[str]:
+    prov = (provider or '').strip().lower()
+    ordered: List[str] = []
+    for m in ([primary_model] if primary_model else []) + list(FREE_MODELS_BY_PROVIDER.get(prov, [])):
+        clean = str(m or '').strip()
+        if not clean or clean in ordered:
+            continue
+        if is_image_only and not model_supports_vision(prov, clean):
+            continue
+        ordered.append(clean)
+    return ordered
+
 MODEL_RPD_DEFAULTS: Dict[str, int] = {
     'gemini-3.1-flash-lite': 1000,
     'gemini-2.5-flash-lite': 1000,
@@ -124,6 +172,7 @@ def _ensure_key_pool_columns(db: Any) -> None:
         ('total_tokens', 'INTEGER DEFAULT 0'),
         ('model_usage_json', 'TEXT'),
         ('last_latency_ms', 'INTEGER'),
+        ('limit_source', 'TEXT'),
     )
     for col, col_type in additions:
         if col not in cols:
@@ -408,7 +457,7 @@ def _reset_stale_daily_counters() -> None:
     _ensure_key_pool_columns(db)
     today = _utc_today()
     rows = db.execute(
-        'SELECT id, provider, model, enabled, daily_request_limit, usage_date, exhausted_models_date, auto_rotated_from, last_status, cooldown_until FROM api_key_pool'
+        'SELECT id, provider, model, enabled, daily_request_limit, limit_source, usage_date, exhausted_models_date, auto_rotated_from, last_status, cooldown_until FROM api_key_pool'
     ).fetchall()
     now_dt = now_sl()
     to_reset: List[Any] = []
@@ -445,7 +494,7 @@ def _reset_stale_daily_counters() -> None:
                     new_status = 'ready'
                     clear_err = status in ('rate_limited', 'error')
 
-                if r['auto_rotated_from']:
+                if r['auto_rotated_from'] or r['limit_source'] != 'manual':
                     restored_model = PROVIDER_DEFAULTS.get(prov, {}).get('model') or r['model']
                     restored_rpd = get_default_rpd_for_model(prov, restored_model)
                 else:
@@ -458,6 +507,7 @@ def _reset_stale_daily_counters() -> None:
                     SET enabled = ?,
                         model = ?,
                         daily_request_limit = ?,
+                        limit_source = CASE WHEN limit_source = 'manual' THEN 'manual' ELSE 'default' END,
                         requests_today = 0, tokens_today = 0,
                         prompt_tokens_today = 0, output_tokens_today = 0,
                         remaining_requests_header = NULL, remaining_tokens_header = NULL,
@@ -479,10 +529,40 @@ def _reset_stale_daily_counters() -> None:
                 )
 
 
-def _expire_model_cooldowns(model_usage: Dict[str, Dict[str, Any]], now_iso: str) -> bool:
+def _normalize_model_usage_for_today(model_usage: Dict[str, Dict[str, Any]], today: str, now_iso: str) -> bool:
+    """Roll daily counters/observed_rpd on a new Sri Lanka date and expire elapsed cooldowns."""
     changed = False
     now_dt = parse_ts_to_sl(now_iso) or now_sl()
     for m_state in model_usage.values():
+        m_date = m_state.get('usage_date')
+        if m_date and m_date != today:
+            m_state['requests_today'] = 0
+            m_state['prompt_tokens_today'] = 0
+            m_state['output_tokens_today'] = 0
+            m_state['tokens_today'] = 0
+            m_state['usage_date'] = today
+            m_state['cooldown_until'] = None
+            m_state['header_remaining_requests'] = None
+            m_state['header_remaining_tokens'] = None
+            if m_state.get('rpd_exhausted_date') != today:
+                m_state['rpd_exhausted_date'] = None
+                if m_state.get('limit_source') == 'observed_rpd':
+                    m_state['model_daily_limit'] = None
+                    m_state['limit_source'] = 'default'
+                if m_state.get('status') in ('quota_exhausted', 'rate_limited', 'error', 'cooldown'):
+                    m_state['status'] = 'ready'
+                    m_state['last_error'] = None
+            changed = True
+        ex_date = m_state.get('rpd_exhausted_date')
+        if ex_date and ex_date != today:
+            m_state['rpd_exhausted_date'] = None
+            if m_state.get('limit_source') == 'observed_rpd':
+                m_state['model_daily_limit'] = None
+                m_state['limit_source'] = 'default'
+            if m_state.get('status') == 'quota_exhausted':
+                m_state['status'] = 'ready'
+                m_state['last_error'] = None
+            changed = True
         cd = m_state.get('cooldown_until')
         cd_dt = parse_ts_to_sl(cd) if cd else None
         if m_state.get('status') in ('rate_limited', 'error', 'cooldown') and cd_dt is not None and cd_dt <= now_dt:
@@ -491,6 +571,46 @@ def _expire_model_cooldowns(model_usage: Dict[str, Dict[str, Any]], now_iso: str
             m_state['last_error'] = None
             changed = True
     return changed
+
+
+def _is_model_slot_rpd_exhausted(m_state: Dict[str, Any], model_name: str, exhausted_set: set[str], today: str) -> bool:
+    if model_name in exhausted_set:
+        return True
+    if m_state.get('rpd_exhausted_date') == today:
+        return True
+    if m_state.get('status') == 'quota_exhausted' and (m_state.get('usage_date') in (None, today)):
+        return True
+    rem_hdr = m_state.get('header_remaining_requests')
+    if rem_hdr is not None and int(rem_hdr) <= 0 and m_state.get('usage_date') in (None, today):
+        return True
+    return False
+
+
+def _resolve_model_limit_info(
+    prov: str,
+    model_name: str,
+    m_state: Dict[str, Any],
+    key_row: Dict[str, Any],
+    today: str,
+) -> Tuple[int, str]:
+    """Return honest ``(effective_limit, limit_source)`` for a single ``(key, model)`` slot."""
+    if m_state.get('header_limit_requests') is not None and int(m_state['header_limit_requests']) > 0:
+        return int(m_state['header_limit_requests']), 'header'
+    if key_row.get('limit_requests_header') is not None and int(key_row['limit_requests_header']) > 0 and model_name == str(key_row.get('model') or ''):
+        return int(key_row['limit_requests_header']), 'header'
+    if m_state.get('limit_source') == 'manual' and m_state.get('model_daily_limit'):
+        return int(m_state['model_daily_limit']), 'manual'
+    if key_row.get('limit_source') == 'manual' and key_row.get('daily_request_limit') and model_name == str(key_row.get('model') or ''):
+        return int(key_row['daily_request_limit']), 'manual'
+    if m_state.get('rpd_exhausted_date') == today and m_state.get('limit_source') == 'observed_rpd':
+        obs = int(m_state.get('model_daily_limit') or m_state.get('requests_today') or 0)
+        if obs > 0:
+            return obs, 'observed_rpd'
+    return get_default_rpd_for_model(prov, model_name), 'default'
+
+
+def _expire_model_cooldowns(model_usage: Dict[str, Dict[str, Any]], now_iso: str) -> bool:
+    return _normalize_model_usage_for_today(model_usage, _utc_today(), now_iso)
 
 
 def _serialize_key_row(row: Any) -> Dict[str, Any]:
@@ -506,12 +626,13 @@ def _serialize_key_row(row: Any) -> Dict[str, Any]:
     d['total_tokens'] = int(d.get('total_tokens') or d['tokens_today'])
     d['cooldown_remaining_sec'] = _remaining_sec(d.get('cooldown_until'))
     now_iso = _now_iso()
+    today = _utc_today()
     prov = str(d.get('provider') or '').lower()
     active_model = str(d.get('model') or '')
     m_usage = _load_model_usage(d.get('model_usage_json'))
-    _expire_model_cooldowns(m_usage, now_iso)
+    _normalize_model_usage_for_today(m_usage, today, now_iso)
     exhausted_set: set[str] = set()
-    if d.get('exhausted_models_date') == _utc_today() and d.get('exhausted_models_json'):
+    if d.get('exhausted_models_date') == today and d.get('exhausted_models_json'):
         try:
             ex = json.loads(d['exhausted_models_json'])
             if isinstance(ex, list):
@@ -519,33 +640,64 @@ def _serialize_key_row(row: Any) -> Dict[str, Any]:
         except Exception:
             pass
 
-    ordered_models = []
+    ordered_models: List[str] = []
     for m in [active_model] + list(FREE_MODELS_BY_PROVIDER.get(prov, [])) + list(m_usage.keys()):
         if m and m not in ordered_models:
             ordered_models.append(m)
 
     model_states: List[Dict[str, Any]] = []
+    ready_model_count = 0
     for m in ordered_models:
         st_rec = m_usage.get(m, {})
-        st_name = str(st_rec.get('status') or ('quota_exhausted' if m in exhausted_set else 'ready'))
+        is_rpd = _is_model_slot_rpd_exhausted(st_rec, m, exhausted_set, today)
         cd_iso = st_rec.get('cooldown_until')
         rem = _remaining_sec(cd_iso)
-        if st_name in ('rate_limited', 'error', 'cooldown') and cd_iso and rem == 0:
-            st_name = 'ready'
+        if d.get('last_status') == 'invalid_key':
+            st_name = 'invalid_key'
+        elif is_rpd:
+            st_name = 'quota_exhausted'
+        else:
+            st_name = str(st_rec.get('status') or 'ready')
+            if st_name in ('rate_limited', 'error', 'cooldown') and cd_iso and rem == 0:
+                st_name = 'ready'
+        if d['enabled'] and d.get('last_status') != 'invalid_key' and st_name == 'ready' and rem == 0:
+            ready_model_count += 1
+        eff_lim, lim_src = _resolve_model_limit_info(prov, m, st_rec, d, today)
         model_states.append({
             'model': m,
             'is_active': m == active_model,
+            'supports_vision': model_supports_vision(prov, m),
+            'supports_text': True,
             'status': st_name,
             'cooldown_until': cd_iso if rem > 0 else None,
             'cooldown_remaining_sec': rem,
-            'requests_today': int(st_rec.get('requests_today') or 0),
+            'rpd_exhausted_date': today if is_rpd else st_rec.get('rpd_exhausted_date'),
+            'requests_today': int(st_rec.get('requests_today') or 0) if st_rec.get('usage_date') in (None, today) else 0,
             'requests_total': int(st_rec.get('requests_total') or 0),
-            'prompt_tokens_today': int(st_rec.get('prompt_tokens_today') or 0),
-            'output_tokens_today': int(st_rec.get('output_tokens_today') or 0),
-            'tokens_today': int(st_rec.get('tokens_today') or 0),
+            'prompt_tokens_today': int(st_rec.get('prompt_tokens_today') or 0) if st_rec.get('usage_date') in (None, today) else 0,
+            'output_tokens_today': int(st_rec.get('output_tokens_today') or 0) if st_rec.get('usage_date') in (None, today) else 0,
+            'tokens_today': int(st_rec.get('tokens_today') or 0) if st_rec.get('usage_date') in (None, today) else 0,
             'total_tokens': int(st_rec.get('total_tokens') or 0),
+            'model_daily_limit': eff_lim,
+            'limit_source': lim_src,
+            'header_limit_requests': st_rec.get('header_limit_requests'),
+            'header_remaining_requests': st_rec.get('header_remaining_requests'),
+            'header_limit_tokens': st_rec.get('header_limit_tokens'),
+            'header_remaining_tokens': st_rec.get('header_remaining_tokens'),
+            'header_updated_at': st_rec.get('header_updated_at'),
             'last_error': st_rec.get('last_error'),
         })
+
+    active_ms = next((ms for ms in model_states if ms['model'] == active_model), None)
+    if active_ms:
+        d['effective_daily_limit'] = int(active_ms['model_daily_limit'])
+        d['limit_source'] = str(active_ms['limit_source'])
+    else:
+        eff_lim, lim_src = _resolve_model_limit_info(prov, active_model, {}, d, today)
+        d['effective_daily_limit'] = eff_lim
+        d['limit_source'] = lim_src
+    d['ready_model_count'] = ready_model_count
+    d['total_model_count'] = len(model_states)
     d['model_states'] = model_states
     return d
 
@@ -698,15 +850,16 @@ def add_api_key(
     clean_model = (model or defs['model']).strip()
     clean_label = (label or '').strip() or _next_sequential_label(db, prov)
     eff_rpd = int(daily_request_limit) if daily_request_limit is not None else get_default_rpd_for_model(prov, clean_model)
+    lim_src = 'manual' if daily_request_limit is not None else 'default'
 
     with transaction(db):
         cur = db.execute(
             """
             INSERT INTO api_key_pool (
                 provider, label, api_key, model, enabled, priority,
-                daily_request_limit, rpm_limit, requests_today, tokens_today,
+                daily_request_limit, limit_source, rpm_limit, requests_today, tokens_today,
                 last_status, usage_date, created_at
-            ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, 0, 0, 'ready', ?, ?)
+            ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, 0, 0, 'ready', ?, ?)
             """,
             (
                 prov,
@@ -715,6 +868,7 @@ def add_api_key(
                 clean_model,
                 int(priority),
                 eff_rpd,
+                lim_src,
                 int(rpm_limit or defs['rpm_limit']),
                 today,
                 now_iso,
@@ -727,8 +881,11 @@ def add_api_key(
 
 def update_api_key(key_id: int, updates: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     db = get_db()
+    _ensure_key_pool_columns(db)
     allowed = {'label', 'model', 'enabled', 'priority', 'daily_request_limit', 'rpm_limit'}
     clean = {k: v for k, v in updates.items() if k in allowed and v is not None}
+    if 'daily_request_limit' in clean:
+        clean['limit_source'] = 'manual'
     if 'enabled' in clean:
         clean['enabled'] = 1 if clean['enabled'] else 0
     if clean:
@@ -777,34 +934,46 @@ def reenable_all_keys(include_invalid: bool = False, exhausted_only: bool = Fals
                 m_usage = _load_model_usage(r['model_usage_json'])
                 m_changed = False
                 for ms in m_usage.values():
-                    if ms.get('status') != 'ready' or ms.get('cooldown_until'):
+                    if ms.get('status') != 'ready' or ms.get('cooldown_until') or ms.get('rpd_exhausted_date') or ms.get('limit_source') == 'observed_rpd':
                         ms['status'] = 'ready'
                         ms['cooldown_until'] = None
+                        ms['rpd_exhausted_date'] = None
                         ms['last_error'] = None
+                        if ms.get('limit_source') == 'observed_rpd':
+                            ms['model_daily_limit'] = None
+                            ms['limit_source'] = 'default'
                         cleared_model_cooldowns += 1
                         m_changed = True
+                prov = str(r['provider'] or '')
+                if r['auto_rotated_from']:
+                    restored_model = PROVIDER_DEFAULTS.get(prov, {}).get('model') or r['model']
+                else:
+                    restored_model = r['model']
+                is_manual_lim = (r['limit_source'] == 'manual')
+                header_lim = r['limit_requests_header']
+                if is_manual_lim and r['daily_request_limit']:
+                    restored_rpd = int(r['daily_request_limit'])
+                elif header_lim and int(header_lim) > 0:
+                    restored_rpd = int(header_lim)
+                else:
+                    restored_rpd = get_default_rpd_for_model(prov, restored_model)
                 needs_key_reset = (
                     (not bool(r['enabled']))
                     or status != 'ready'
                     or bool(r['cooldown_until'])
                     or bool(r['exhausted_models_json'])
                     or bool(r['auto_rotated_from'])
+                    or (not is_manual_lim and not header_lim and int(r['daily_request_limit'] or 0) != restored_rpd)
                 )
                 if not needs_key_reset and not m_changed:
                     continue
-                prov = str(r['provider'] or '')
-                if r['auto_rotated_from']:
-                    restored_model = PROVIDER_DEFAULTS.get(prov, {}).get('model') or r['model']
-                    restored_rpd = get_default_rpd_for_model(prov, restored_model)
-                else:
-                    restored_model = r['model']
-                    restored_rpd = int(r['daily_request_limit'] or get_default_rpd_for_model(prov, restored_model))
                 db.execute(
                     """
                     UPDATE api_key_pool
                     SET enabled = 1,
                         model = ?,
                         daily_request_limit = ?,
+                        limit_source = CASE WHEN limit_source = 'manual' THEN 'manual' WHEN limit_requests_header IS NOT NULL AND limit_requests_header > 0 THEN 'header' ELSE 'default' END,
                         last_status = 'ready',
                         cooldown_until = NULL,
                         last_error = NULL,
@@ -960,73 +1129,202 @@ def save_ai_control_settings(payload: Dict[str, Any]) -> Dict[str, Any]:
     return get_ai_control_settings()
 
 
-def select_ordered_keys(is_image_only: bool = False) -> List[Dict[str, Any]]:
-    global _rr_cursor
+def _collect_key_model_slots_unlocked(
+    *,
+    is_image_only: bool = False,
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Evaluate every compatible ``(key, model)`` slot independently for 2D rotation & availability."""
+    cfg = get_ai_control_settings()
+    order = list(cfg['provider_order'])
+    if is_image_only or not cfg['smart_vision_routing']:
+        order = ['gemini'] + [p for p in order if p != 'gemini']
+    else:
+        order = [p for p in order if p in ('groq', 'gemini', 'openrouter', 'cerebras', 'mistral', 'sambanova')]
+
+    db = get_db()
+    _ensure_key_pool_columns(db)
+    now_dt = now_sl()
+    now_iso = now_dt.isoformat(timespec='seconds')
+    today = _utc_today()
+    prov_filter = (provider or '').strip().lower() or None
+    model_filter = (model or '').strip() or None
+
+    rows = db.execute('SELECT * FROM api_key_pool WHERE enabled = 1 ORDER BY priority ASC, id ASC').fetchall()
+    with _in_use_guard:
+        in_use_snapshot = set(_in_use_key_ids)
+
+    ready_slots: List[Dict[str, Any]] = []
+    eligible_keys = 0
+    eligible_slots = 0
+    ready_slot_count = 0
+    cooldown_slot_count = 0
+    rpd_slot_count = 0
+    next_ready_in_sec: Optional[int] = None
+    next_ready_label: Optional[str] = None
+    next_ready_model: Optional[str] = None
+
+    prov_rank = {p: i for i, p in enumerate(order)}
+
+    for r in rows:
+        d = dict(r)
+        if d.get('last_status') == 'invalid_key':
+            continue
+        prov = str(d.get('provider') or '').lower()
+        if prov_filter and prov != prov_filter:
+            continue
+        compat_models = get_compatible_models_for_provider(
+            prov,
+            primary_model=str(d.get('model') or ''),
+            is_image_only=is_image_only,
+        )
+        if model_filter:
+            compat_models = [m for m in compat_models if m == model_filter]
+        if not compat_models:
+            continue
+        eligible_keys += 1
+
+        m_usage = _load_model_usage(d.get('model_usage_json'))
+        _normalize_model_usage_for_today(m_usage, today, now_iso)
+        ex_set: set[str] = set()
+        if d.get('exhausted_models_date') == today and d.get('exhausted_models_json'):
+            try:
+                parsed = json.loads(d['exhausted_models_json'])
+                if isinstance(parsed, list):
+                    ex_set = {str(x) for x in parsed}
+            except Exception:
+                pass
+
+        for slot_idx, m_name in enumerate(compat_models):
+            eligible_slots += 1
+            ms = m_usage.get(m_name, {})
+            if _is_model_slot_rpd_exhausted(ms, m_name, ex_set, today):
+                rpd_slot_count += 1
+                continue
+            # Check manual limit explicitly set on this key's primary model
+            if (
+                d.get('limit_source') == 'manual'
+                and d.get('daily_request_limit')
+                and m_name == str(d.get('model') or '')
+                and int(ms.get('requests_today') or d.get('requests_today') or 0) >= int(d['daily_request_limit'])
+            ):
+                rpd_slot_count += 1
+                continue
+
+            cd_raw = ms.get('cooldown_until')
+            # Legacy compatibility: if key-level cooldown_until exists without per-model entry, apply to active model only
+            if not cd_raw and m_name == str(d.get('model') or '') and not ms:
+                cd_raw = d.get('cooldown_until')
+            cd_dt = parse_ts_to_sl(cd_raw) if cd_raw else None
+            if cd_dt is not None and cd_dt > now_dt:
+                wait_sec = max(1, int((cd_dt - now_dt).total_seconds()) + 1)
+                cooldown_slot_count += 1
+                if next_ready_in_sec is None or wait_sec < next_ready_in_sec:
+                    next_ready_in_sec = wait_sec
+                    next_ready_label = str(d.get('label') or f"Key #{d['id']}")
+                    next_ready_model = m_name
+                continue
+
+            ready_slot_count += 1
+            slot = dict(d)
+            slot['model'] = m_name
+            slot['slot_index'] = slot_idx
+            slot['is_fallback_model'] = slot_idx > 0
+            slot['model_requests_today'] = int(ms.get('requests_today') or 0) if ms.get('usage_date') in (None, today) else 0
+            slot['_prov_rank'] = prov_rank.get(prov, 99)
+            slot['_in_use'] = 1 if d['id'] in in_use_snapshot else 0
+            ready_slots.append(slot)
+
+    # Order: free keys first -> provider rank -> model tier (Model 1 across all keys before Model 2!) -> priority -> usage/id
+    if cfg['rotation_mode'] == 'round_robin':
+        ready_slots.sort(
+            key=lambda x: (
+                x['_in_use'],
+                x['_prov_rank'],
+                x['slot_index'],
+                x['priority'],
+                x['id'],
+            )
+        )
+        # Rotate evenly across keys sharing the top (in_use, prov_rank, slot_index) bucket
+        global _rr_cursor
+        if len(ready_slots) > 1:
+            top_bucket = (ready_slots[0]['_in_use'], ready_slots[0]['_prov_rank'], ready_slots[0]['slot_index'])
+            bucket_len = sum(
+                1 for x in ready_slots
+                if (x['_in_use'], x['_prov_rank'], x['slot_index']) == top_bucket
+            )
+            if bucket_len > 1:
+                shift = _rr_cursor % bucket_len
+                head = ready_slots[:bucket_len]
+                ready_slots = head[shift:] + head[:shift] + ready_slots[bucket_len:]
+            _rr_cursor = (_rr_cursor + 1) % 1_000_000
+    else:
+        ready_slots.sort(
+            key=lambda x: (
+                x['_in_use'],
+                x['_prov_rank'],
+                x['slot_index'],
+                x['priority'],
+                x['model_requests_today'],
+                x['id'],
+            )
+        )
+
+    for s in ready_slots:
+        s.pop('_prov_rank', None)
+        s.pop('_in_use', None)
+
+    avail = {
+        'is_image_only': bool(is_image_only),
+        'provider_filter': prov_filter,
+        'model_filter': model_filter,
+        'eligible_total': eligible_keys,
+        'eligible_slots': eligible_slots,
+        'ready_now': ready_slot_count,
+        'in_short_cooldown': cooldown_slot_count,
+        'rpd_exhausted': rpd_slot_count,
+        'next_ready_in_sec': next_ready_in_sec,
+        'next_ready_label': next_ready_label,
+        'next_ready_model': next_ready_model,
+    }
+    return ready_slots, avail
+
+
+def select_ordered_key_model_slots(
+    *,
+    is_image_only: bool = False,
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Return ordered list of ready ``(key, model)`` slots for 2D intra-key & cross-key failover."""
     with _pool_lock:
         bootstrap_keys_from_env()
         _reset_stale_daily_counters()
-        cfg = get_ai_control_settings()
-        order = list(cfg['provider_order'])
-        if is_image_only or not cfg['smart_vision_routing']:
-            order = ['gemini'] + [p for p in order if p != 'gemini']
-        else:
-            order = [p for p in order if p in ('groq', 'gemini', 'openrouter', 'cerebras', 'mistral', 'sambanova')]
+        slots, _ = _collect_key_model_slots_unlocked(
+            is_image_only=is_image_only,
+            provider=provider,
+            model=model,
+        )
+        return slots
 
-        db = get_db()
-        now_dt = now_sl()
-        rows = db.execute(
-            'SELECT * FROM api_key_pool WHERE enabled = 1'
-        ).fetchall()
 
-        eligible: List[Dict[str, Any]] = []
-        for r in rows:
-            d = dict(r)
-            if d['last_status'] == 'invalid_key':
+def select_ordered_keys(is_image_only: bool = False) -> List[Dict[str, Any]]:
+    """Return one best ready slot per eligible key (backward-compatible API)."""
+    with _pool_lock:
+        bootstrap_keys_from_env()
+        _reset_stale_daily_counters()
+        slots, _ = _collect_key_model_slots_unlocked(is_image_only=is_image_only)
+        seen_ids: set[int] = set()
+        out: List[Dict[str, Any]] = []
+        for s in slots:
+            kid = int(s['id'])
+            if kid in seen_ids:
                 continue
-            cd_dt = parse_ts_to_sl(d['cooldown_until']) if d['cooldown_until'] else None
-            if cd_dt is not None and cd_dt > now_dt:
-                continue
-            if d['daily_request_limit'] and d['requests_today'] >= d['daily_request_limit']:
-                continue
-            if d['remaining_requests_header'] is not None and d['remaining_requests_header'] <= 0:
-                continue
-            if is_image_only and not is_vision_capable_key(d):
-                continue
-            eligible.append(d)
-
-        with _in_use_guard:
-            in_use_snapshot = set(_in_use_key_ids)
-
-        prov_rank = {p: i for i, p in enumerate(order)}
-        if cfg['rotation_mode'] == 'round_robin':
-            # Sort deterministically by (in_use, prov_rank, priority, id), then rotate evenly using a monotonic cursor
-            eligible.sort(
-                key=lambda x: (
-                    1 if x['id'] in in_use_snapshot else 0,
-                    prov_rank.get(x['provider'], 99),
-                    x['priority'],
-                    x['id'],
-                )
-            )
-            if len(eligible) > 1:
-                free_cnt = sum(1 for x in eligible if x['id'] not in in_use_snapshot)
-                if free_cnt > 1:
-                    shift = _rr_cursor % free_cnt
-                    free_part = eligible[:free_cnt]
-                    busy_part = eligible[free_cnt:]
-                    eligible = free_part[shift:] + free_part[:shift] + busy_part
-                _rr_cursor = (_rr_cursor + 1) % 1_000_000
-        else:
-            eligible.sort(
-                key=lambda x: (
-                    1 if x['id'] in in_use_snapshot else 0,
-                    prov_rank.get(x['provider'], 99),
-                    x['priority'],
-                    x['requests_today'],
-                    x['id'],
-                )
-            )
-        return eligible
+            seen_ids.add(kid)
+            out.append(s)
+        return out
 
 
 def get_pool_availability(
@@ -1036,102 +1334,17 @@ def get_pool_availability(
     provider: Optional[str] = None,
     model: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Filter-matched pool readiness summary for a specific task/modality.
-
-    Returns exact counts for ``eligible_total``, ``ready_now``,
-    ``in_short_cooldown``, ``rpd_exhausted``, and ``next_ready_in_sec``
-    (shortest remaining transient cooldown among eligible keys, or ``None``).
-    """
+    """Filter-matched pool readiness summary counting real ready ``(key, model)`` slots."""
     with _pool_lock:
         bootstrap_keys_from_env()
         _reset_stale_daily_counters()
-        db = get_db()
-        _ensure_key_pool_columns(db)
-        now = now_sl()
-        rows = db.execute(
-            'SELECT id, provider, label, model, enabled, last_status, cooldown_until, daily_request_limit, requests_today, remaining_requests_header, exhausted_models_json, exhausted_models_date FROM api_key_pool ORDER BY priority ASC, id ASC'
-        ).fetchall()
-
-        prov_filter = (provider or '').strip().lower() or None
-        model_filter = (model or '').strip() or None
-        today = _utc_today()
-
-        eligible_total = 0
-        ready_now = 0
-        in_short_cooldown = 0
-        rpd_exhausted = 0
-        next_ready_in_sec: Optional[int] = None
-        next_ready_label: Optional[str] = None
-        next_ready_model: Optional[str] = None
-
-        for r in rows:
-            d = dict(r)
-            if not d.get('enabled'):
-                continue
-            if d.get('last_status') == 'invalid_key':
-                continue
-            if prov_filter and str(d.get('provider') or '').lower() != prov_filter:
-                continue
-            if model_filter and str(d.get('model') or '') != model_filter:
-                continue
-            if is_image_only and not is_vision_capable_key(d):
-                continue
-
-            eligible_total += 1
-
-            # Check daily quota exhaustion on this key
-            d_lim = d.get('daily_request_limit')
-            r_today = int(d.get('requests_today') or 0)
-            rem_hdr = d.get('remaining_requests_header')
-            is_rpd_done = bool((d_lim and r_today >= int(d_lim)) or (rem_hdr is not None and int(rem_hdr) <= 0))
-            if is_rpd_done:
-                rpd_exhausted += 1
-                continue
-
-            # Check active cooldown on this key
-            cd_dt = parse_ts_to_sl(d.get('cooldown_until')) if d.get('cooldown_until') else None
-            if cd_dt is not None and cd_dt > now:
-                wait_sec = max(1, int((cd_dt - now).total_seconds()) + 1)
-                in_short_cooldown += 1
-                if next_ready_in_sec is None or wait_sec < next_ready_in_sec:
-                    next_ready_in_sec = wait_sec
-                    next_ready_label = str(d.get('label') or f"Key #{d['id']}")
-                    next_ready_model = str(d.get('model') or '')
-                continue
-
-            # Check if every fallback model on this key was already marked exhausted today
-            prov = str(d.get('provider') or '').lower()
-            free_models = FREE_MODELS_BY_PROVIDER.get(prov, [])
-            ex_list: List[str] = []
-            if d.get('exhausted_models_date') == today and d.get('exhausted_models_json'):
-                try:
-                    parsed = json.loads(d['exhausted_models_json'])
-                    if isinstance(parsed, list):
-                        ex_list = [str(x) for x in parsed]
-                except Exception:
-                    ex_list = []
-            if model_filter and model_filter in ex_list:
-                rpd_exhausted += 1
-                continue
-            if free_models and d.get('model') in ex_list and all(m in ex_list for m in free_models):
-                rpd_exhausted += 1
-                continue
-
-            ready_now += 1
-
-        return {
-            'task': task,
-            'is_image_only': bool(is_image_only),
-            'provider_filter': prov_filter,
-            'model_filter': model_filter,
-            'eligible_total': eligible_total,
-            'ready_now': ready_now,
-            'in_short_cooldown': in_short_cooldown,
-            'rpd_exhausted': rpd_exhausted,
-            'next_ready_in_sec': next_ready_in_sec,
-            'next_ready_label': next_ready_label,
-            'next_ready_model': next_ready_model,
-        }
+        _, avail = _collect_key_model_slots_unlocked(
+            is_image_only=is_image_only,
+            provider=provider,
+            model=model,
+        )
+        avail['task'] = task
+        return avail
 
 
 def _parse_int_header(headers: Dict[str, Any], key: str) -> Optional[int]:
@@ -1214,15 +1427,21 @@ def record_key_success(
     cooldown_until: Optional[str] = None
     if rem_tok is not None and rem_tok < 3800:
         tok_hdrs = {k: v for k, v in hdrs.items() if k.lower() == 'x-ratelimit-reset-tokens'}
-        wait_secs = min(120, max(5, _parse_reset_seconds(tok_hdrs) if tok_hdrs else 45))
+        wait_secs = min(120, max(5, _parse_reset_seconds(tok_hdrs, default_sec=45) if tok_hdrs else 45))
         new_status = 'rate_limited'
         new_err = f'Proactive TPM pacing ({rem_tok} tok remaining)'
         cooldown_until = (now_sl() + timedelta(seconds=wait_secs)).isoformat(timespec='seconds')
 
     with _pool_lock:
         m_usage = _load_model_usage(key_row['model_usage_json'])
-        _expire_model_cooldowns(m_usage, now_iso)
+        _normalize_model_usage_for_today(m_usage, today, now_iso)
         ms = m_usage.setdefault(used_model, {})
+        if ms.get('usage_date') != today:
+            ms['requests_today'] = 0
+            ms['prompt_tokens_today'] = 0
+            ms['output_tokens_today'] = 0
+            ms['tokens_today'] = 0
+            ms['usage_date'] = today
         ms['requests_today'] = int(ms.get('requests_today') or 0) + 1
         ms['requests_total'] = int(ms.get('requests_total') or 0) + 1
         ms['prompt_tokens_today'] = int(ms.get('prompt_tokens_today') or 0) + p_tok
@@ -1233,6 +1452,31 @@ def record_key_success(
         ms['cooldown_until'] = cooldown_until
         ms['last_error'] = new_err
         ms['last_used_at'] = now_iso
+        if lim_req is not None and lim_req > 0:
+            ms['header_limit_requests'] = int(lim_req)
+            ms['model_daily_limit'] = int(lim_req)
+            ms['limit_source'] = 'header'
+            ms['header_updated_at'] = now_iso
+        if rem_req is not None:
+            ms['header_remaining_requests'] = int(rem_req)
+            ms['header_updated_at'] = now_iso
+        if lim_tok is not None and lim_tok > 0:
+            ms['header_limit_tokens'] = int(lim_tok)
+            ms['header_updated_at'] = now_iso
+        if rem_tok is not None:
+            ms['header_remaining_tokens'] = int(rem_tok)
+            ms['header_updated_at'] = now_iso
+        if rem_req == 0:
+            ms['rpd_exhausted_date'] = today
+            ms['status'] = 'quota_exhausted'
+            ms['cooldown_until'] = None
+
+        # Only reflect active model's cooldown on key row for backward-compatible UI/test status;
+        # sibling models remain independently selectable in _collect_key_model_slots_unlocked()!
+        is_active_model = used_model == str(key_row['model'] or '')
+        key_status = new_status if is_active_model else str(key_row['last_status'] or 'ready')
+        key_err = new_err if is_active_model else key_row['last_error']
+        key_cd = cooldown_until if is_active_model else key_row['cooldown_until']
 
         with transaction(db):
             db.execute(
@@ -1245,13 +1489,17 @@ def record_key_success(
                     tokens_today = tokens_today + ?,
                     total_tokens = COALESCE(total_tokens, 0) + ?,
                     model_usage_json = ?,
-                    remaining_requests_header = COALESCE(?, remaining_requests_header),
-                    remaining_tokens_header = COALESCE(?, remaining_tokens_header),
-                    limit_requests_header = COALESCE(?, limit_requests_header),
-                    limit_tokens_header = COALESCE(?, limit_tokens_header),
+                    remaining_requests_header = CASE WHEN ? THEN COALESCE(?, remaining_requests_header) ELSE remaining_requests_header END,
+                    remaining_tokens_header = CASE WHEN ? THEN COALESCE(?, remaining_tokens_header) ELSE remaining_tokens_header END,
+                    limit_requests_header = CASE WHEN ? THEN COALESCE(?, limit_requests_header) ELSE limit_requests_header END,
+                    limit_tokens_header = CASE WHEN ? THEN COALESCE(?, limit_tokens_header) ELSE limit_tokens_header END,
                     daily_request_limit = CASE
-                        WHEN ? IS NOT NULL AND ? > 0 THEN ?
+                        WHEN ? AND ? IS NOT NULL AND ? > 0 THEN ?
                         ELSE daily_request_limit
+                    END,
+                    limit_source = CASE
+                        WHEN ? AND ? IS NOT NULL AND ? > 0 THEN 'header'
+                        ELSE limit_source
                     END,
                     last_status = ?,
                     last_error = ?,
@@ -1266,43 +1514,58 @@ def record_key_success(
                     t_tok,
                     t_tok,
                     json.dumps(m_usage),
+                    1 if is_active_model else 0,
                     rem_req,
+                    1 if is_active_model else 0,
                     rem_tok,
+                    1 if is_active_model else 0,
                     lim_req,
+                    1 if is_active_model else 0,
                     lim_tok,
+                    1 if is_active_model else 0,
                     lim_req,
                     lim_req,
                     lim_req,
-                    new_status,
-                    new_err,
-                    cooldown_until,
+                    1 if is_active_model else 0,
+                    lim_req,
+                    lim_req,
+                    key_status,
+                    key_err,
+                    key_cd,
                     now_iso,
                     today,
                     key_id,
                 ),
             )
-            row = db.execute(
-                'SELECT requests_today, daily_request_limit FROM api_key_pool WHERE id = ?',
-                (key_id,),
-            ).fetchone()
-            if row and row['daily_request_limit'] and row['requests_today'] > row['daily_request_limit'] and lim_req is None:
-                next_bound = next((b for b in RPD_TIER_BOUNDS if b >= int(row['requests_today'])), int(row['requests_today']) * 2)
+            if rem_req == 0:
+                prov = str(key_row['provider'] or '').lower()
+                free_models = FREE_MODELS_BY_PROVIDER.get(prov, [])
+                ex_list: List[str] = []
+                if key_row['exhausted_models_date'] == today and key_row['exhausted_models_json']:
+                    try:
+                        parsed = json.loads(key_row['exhausted_models_json'])
+                        if isinstance(parsed, list):
+                            ex_list = [str(x) for x in parsed]
+                    except Exception:
+                        pass
+                if used_model and used_model not in ex_list:
+                    ex_list.append(used_model)
                 db.execute(
-                    'UPDATE api_key_pool SET daily_request_limit = ? WHERE id = ?',
-                    (next_bound, key_id),
+                    'UPDATE api_key_pool SET exhausted_models_json = ?, exhausted_models_date = ? WHERE id = ?',
+                    (json.dumps(ex_list), today, key_id),
                 )
-            elif row and row['daily_request_limit'] and row['requests_today'] >= row['daily_request_limit'] and rem_req == 0:
-                db.execute(
-                    """
-                    UPDATE api_key_pool
-                    SET enabled = 0,
-                        last_status = 'quota_exhausted',
-                        cooldown_until = NULL,
-                        last_error = ?
-                    WHERE id = ?
-                    """,
-                    (f'Daily limit reached ({row["requests_today"]}/{row["daily_request_limit"]}) @ {now_iso}', key_id),
-                )
+                if not any(m not in ex_list for m in free_models):
+                    db.execute(
+                        """
+                        UPDATE api_key_pool
+                        SET enabled = 0,
+                            last_status = 'quota_exhausted',
+                            cooldown_until = NULL,
+                            last_error = ?
+                        WHERE id = ?
+                        """,
+                        (f'All models hit header daily limit @ {now_iso}', key_id),
+                    )
 
 
 def rotate_key_to_next_free_model(
@@ -1346,9 +1609,14 @@ def rotate_key_to_next_free_model(
     new_rpd = get_default_rpd_for_model(prov, next_model)
     note = f'Auto-rotated from {exhausted_model} -> {next_model}'
     m_usage = _load_model_usage(row['model_usage_json'])
+    _normalize_model_usage_for_today(m_usage, today, _now_iso())
     ms_ex = m_usage.setdefault(exhausted_model, {})
     ms_ex['status'] = 'quota_exhausted'
+    ms_ex['rpd_exhausted_date'] = today
     ms_ex['cooldown_until'] = None
+    if ms_ex.get('limit_source') != 'header' and int(ms_ex.get('requests_today') or 0) > 0:
+        ms_ex['model_daily_limit'] = int(ms_ex['requests_today'])
+        ms_ex['limit_source'] = 'observed_rpd'
     ms_ex['last_error'] = (error_msg or 'Daily quota exhausted')[:160]
     with _pool_lock:
         with transaction(db):
@@ -1356,7 +1624,8 @@ def rotate_key_to_next_free_model(
                 """
                 UPDATE api_key_pool
                 SET model = ?,
-                    daily_request_limit = ?,
+                    daily_request_limit = CASE WHEN limit_source = 'manual' THEN daily_request_limit ELSE ? END,
+                    limit_source = CASE WHEN limit_source = 'manual' THEN 'manual' ELSE 'default' END,
                     exhausted_models_json = ?,
                     exhausted_models_date = ?,
                     model_usage_json = ?,
@@ -1379,22 +1648,31 @@ def rotate_key_to_next_free_model(
     return next_model
 
 
-def _is_hard_quota_exhausted(error_text: str, key_row: Optional[Any] = None) -> bool:
-    if key_row is not None:
-        d_lim = key_row['daily_request_limit']
-        r_today = key_row['requests_today']
-        if d_lim and r_today is not None and int(r_today) >= int(d_lim):
-            return True
+def _is_hard_quota_exhausted(error_text: str, key_row: Optional[Any] = None, headers: Optional[Dict[str, Any]] = None) -> bool:
+    """Strictly detect true daily quota (RPD) exhaustion — NEVER clamp on stale key caps or RPM bursts."""
+    hdrs = headers or {}
+    rem_req = _parse_int_header(hdrs, 'x-ratelimit-remaining-requests')
+    if rem_req is not None and rem_req > 0:
+        # Provider explicitly confirms daily requests remain (so 429 is TPM/RPM burst, NOT RPD!)
+        return False
     low = (error_text or '').lower()
     is_per_minute = any(
-        k in low for k in ('tokens per minute', 'tpm', 'rpm', 'requests per minute', 'try again in')
+        k in low for k in ('tokens per minute', 'tpm', 'rpm', 'requests per minute', 'perminute', 'per_minute', 'try again in')
     )
+    if is_per_minute and not any(d in low for d in ('perday', 'per_day', 'per day', 'requests per day', 'generaterequestsperday')):
+        return False
+    if rem_req is not None and rem_req == 0:
+        return True
     if any(
         k in low
         for k in (
+            'generaterequestsperdayperprojectpermodel',
+            'generaterequestsperday',
             'exceeded your current quota',
             'check your plan and billing',
             'per day',
+            'perday',
+            'per_day',
             'requests per day',
             'tokens per day',
             'rpd',
@@ -1444,13 +1722,20 @@ def record_key_error(
         ms['cooldown_until'] = None
         ms['last_error'] = stored_error
         record_shift_event(from_key=str(key_row['label']), from_model=used_model, reason='Invalid key (401/403)', event_type='invalid')
-    elif _is_hard_quota_exhausted(error_msg, key_row):
-        # 2D isolation: mark ONLY (key, model) exhausted; shift to another model on this key if available!
+    elif _is_hard_quota_exhausted(error_msg, key_row, hdrs):
+        # 2D isolation: mark ONLY (key, model) exhausted for TODAY (never overwrite key-wide daily_request_limit!)
+        today = _utc_today()
         ms['status'] = 'quota_exhausted'
+        ms['rpd_exhausted_date'] = today
+        ms['usage_date'] = today
         ms['cooldown_until'] = None
+        if ms.get('limit_source') != 'header':
+            obs_req = int(ms.get('requests_today') or 0)
+            if obs_req > 0:
+                ms['model_daily_limit'] = obs_req
+            ms['limit_source'] = 'observed_rpd'
         ms['last_error'] = f'[{now_iso}] {error_msg}'[:200]
         prov = str(key_row['provider'] or '').lower()
-        today = _utc_today()
         ex_list: List[str] = []
         if key_row['exhausted_models_date'] == today and key_row['exhausted_models_json']:
             try:
@@ -1477,7 +1762,8 @@ def record_key_error(
                         UPDATE api_key_pool
                         SET enabled = 1,
                             model = ?,
-                            daily_request_limit = ?,
+                            daily_request_limit = CASE WHEN limit_source = 'manual' THEN daily_request_limit ELSE ? END,
+                            limit_source = CASE WHEN limit_source = 'manual' THEN 'manual' ELSE 'default' END,
                             exhausted_models_json = ?,
                             exhausted_models_date = ?,
                             model_usage_json = ?,
@@ -1508,11 +1794,6 @@ def record_key_error(
                 'UPDATE api_key_pool SET exhausted_models_json = ?, exhausted_models_date = ? WHERE id = ?',
                 (json.dumps(ex_list), today, key_id),
             )
-        if (key_row['requests_today'] or 0) > 0:
-            r_today = int(key_row['requests_today'])
-            if (key_row['daily_request_limit'] or 0) > r_today:
-                with transaction(db):
-                    db.execute('UPDATE api_key_pool SET daily_request_limit = ? WHERE id = ?', (r_today, key_id))
         record_shift_event(from_key=str(key_row['label']), from_model=used_model, reason='All models quota exhausted', event_type='exhausted')
     elif status_code == 413 or '413' in low or 'too large' in low or 'payload too large' in low:
         new_status = 'ready'
@@ -1574,6 +1855,12 @@ def record_key_error(
         ms['status'] = 'error'
         ms['cooldown_until'] = cooldown_until
 
+    is_active_model = used_model == str(key_row['model'] or '')
+    is_key_wide = new_status in ('invalid_key', 'quota_exhausted')
+    row_status = new_status if (is_active_model or is_key_wide) else str(key_row['last_status'] or 'ready')
+    row_err = stored_error if (is_active_model or is_key_wide) else key_row['last_error']
+    row_cd = cooldown_until if (is_active_model or is_key_wide) else key_row['cooldown_until']
+
     with _pool_lock:
         with transaction(db):
             db.execute(
@@ -1587,7 +1874,7 @@ def record_key_error(
                     last_used_at = ?
                 WHERE id = ?
                 """,
-                (enabled_val, new_status, stored_error, cooldown_until, json.dumps(m_usage), now_iso, key_id),
+                (enabled_val, row_status, row_err, row_cd, json.dumps(m_usage), now_iso, key_id),
             )
     if log_error and new_status in ('invalid_key', 'quota_exhausted', 'rate_limited', 'error'):
         log_system_error(

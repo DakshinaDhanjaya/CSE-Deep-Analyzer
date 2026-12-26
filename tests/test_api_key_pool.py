@@ -104,16 +104,32 @@ def test_error_classification_and_cooldown_expiry_recovery(pool_db):
     assert 0 < items[k_503['id']]['cooldown_remaining_sec'] <= 25
     assert items[k_bad['id']]['last_status'] == 'invalid_key'
 
-    # While cooling down, nothing eligible
+    # Active model on k_rpm & k_503 is cooling down, while sibling Groq models remain ready (2D isolation!)
+    assert kp.select_ordered_key_model_slots(is_image_only=False, model=k_rpm['model']) == []
+    assert k_bad['id'] not in [x['id'] for x in kp.select_ordered_keys(is_image_only=False)]
+    # Exhaust all Groq models on k_rpm & k_503 via cooldown -> now zero slots ready
+    past = (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat().replace('+00:00', 'Z')
+    future = (datetime.now(timezone.utc) + timedelta(seconds=30)).isoformat().replace('+00:00', 'Z')
+    for mod in kp.FREE_MODELS_BY_PROVIDER['groq']:
+        kp.record_key_error(k_rpm['id'], 429, 'Rate limit reached: requests per minute (try again in 15s)', model=mod)
+        kp.record_key_error(k_503['id'], 503, 'HTTP 503 Service Unavailable', model=mod)
     assert kp.select_ordered_keys(is_image_only=False) == []
 
     # Expire cooldowns -> RPM & 503 recover automatically; invalid stays excluded
-    past = (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat().replace('+00:00', 'Z')
     with transaction(pool_db):
         pool_db.execute(
-            'UPDATE api_key_pool SET cooldown_until = ? WHERE id IN (?, ?)',
-            (past, k_rpm['id'], k_503['id']),
+            'UPDATE api_key_pool SET cooldown_until = ?, model_usage_json = REPLACE(model_usage_json, ?, ?) WHERE id IN (?, ?)',
+            (past, future, past, k_rpm['id'], k_503['id']),
         )
+        # Clear per-model cooldown timestamps directly
+        import json as _json
+        for kid in (k_rpm['id'], k_503['id']):
+            raw = pool_db.execute('SELECT model_usage_json FROM api_key_pool WHERE id = ?', (kid,)).fetchone()[0]
+            mu = _json.loads(raw or '{}')
+            for mv in mu.values():
+                if mv.get('cooldown_until'):
+                    mv['cooldown_until'] = past
+            pool_db.execute('UPDATE api_key_pool SET model_usage_json = ? WHERE id = ?', (_json.dumps(mu), kid))
     eligible_ids = [x['id'] for x in kp.select_ordered_keys(is_image_only=False)]
     assert k_rpm['id'] in eligible_ids
     assert k_503['id'] in eligible_ids

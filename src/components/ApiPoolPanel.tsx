@@ -523,12 +523,25 @@ export default function ApiPoolPanel({
                 <tr><td colSpan={6} className={`px-3 py-6 text-center ${t.textMuted}`}>No API keys configured yet.</td></tr>
               ) : (
                 apiKeys.map((k) => {
-                  const limit = k.limit_requests_header ?? k.daily_request_limit;
-                  const used = k.remaining_requests_header != null && limit > 0 ? Math.max(0, limit - k.remaining_requests_header) : k.requests_today;
+                  const limitSrc = (k.limit_source || (k.limit_requests_header ? 'header' : 'default')) as string;
+                  const limit = k.effective_daily_limit ?? k.limit_requests_header ?? k.daily_request_limit;
+                  const used = k.remaining_requests_header != null && limitSrc === 'header' && limit > 0
+                    ? Math.max(0, limit - k.remaining_requests_header)
+                    : k.requests_today;
                   const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
                   const cdRem = liveCooldownSec(k.cooldown_until, nowMs);
                   const kf = keyFeedback[k.id];
                   const isPaused = k.last_status !== 'invalid_key' && (!k.enabled || k.last_status !== 'ready' || cdRem > 0);
+                  const readySlots = k.ready_model_count ?? (k.model_states || []).filter((m) => m.status === 'ready').length;
+                  const totalSlots = k.total_model_count ?? (k.model_states || []).length;
+                  const srcMeta =
+                    limitSrc === 'header'
+                      ? { label: 'Header', tone: 'emerald' as const, tip: 'Live daily request limit reported directly by API response headers.' }
+                      : limitSrc === 'observed_rpd'
+                        ? { label: 'Obs. RPD', tone: 'amber' as const, tip: 'Daily quota hit today on this model; auto-resets at Sri Lanka midnight (00:00 SLT).' }
+                        : limitSrc === 'manual'
+                          ? { label: 'Manual', tone: 'blue' as const, tip: 'User-configured daily request cap.' }
+                          : { label: 'Est. Free', tone: 'slate' as const, tip: 'Baseline per-model free-tier estimate (provider does not expose RPD headers).' };
 
                   return (
                     <Fragment key={k.id}>
@@ -540,10 +553,11 @@ export default function ApiPoolPanel({
                           </div>
                           <div className={`text-[10px] ${t.textMuted}`}>
                             {k.masked_key}
+                            {totalSlots > 0 ? ` · ${readySlots}/${totalSlots} models ready` : ''}
                             {typeof k.last_latency_ms === 'number' ? ` · ${k.last_latency_ms}ms` : ''}
                           </div>
                         </td>
-                        <td className="px-2.5 py-2 min-w-[220px] space-y-1.5">
+                        <td className="px-2.5 py-2 min-w-[240px] space-y-1.5">
                           {editingCustomModelKeyId === k.id ? (
                             <div className="flex items-center gap-1">
                               <input type="text" value={customModelDraft} onChange={(e) => setCustomModelDraft(e.target.value)} className={`${t.input} px-1.5 py-0.5 text-[10px] w-40`} />
@@ -582,8 +596,10 @@ export default function ApiPoolPanel({
                           {/* Per-Model Status Chips (2D Key×Model visibility) */}
                           {(k.model_states || []).length > 0 && (
                             <div className="flex flex-wrap gap-1">
-                              {(k.model_states || []).slice(0, 4).map((ms) => {
+                              {(k.model_states || []).slice(0, 5).map((ms) => {
                                 const mCd = liveCooldownSec(ms.cooldown_until, nowMs);
+                                const mLim = ms.model_daily_limit ?? limit;
+                                const mSrc = ms.limit_source || 'default';
                                 const chipVariant =
                                   ms.status === 'quota_exhausted' || ms.status === 'invalid_key'
                                     ? 'rose'
@@ -595,7 +611,7 @@ export default function ApiPoolPanel({
                                 return (
                                   <span
                                     key={ms.model}
-                                    title={`${ms.model} — ${ms.status}${mCd > 0 ? ` (${mCd}s)` : ''} · ${ms.requests_today} req · ${ms.tokens_today.toLocaleString()} tok (In ${ms.prompt_tokens_today.toLocaleString()} / Out ${ms.output_tokens_today.toLocaleString()})`}
+                                    title={`${ms.model} (${ms.supports_vision ? 'Vision + Text' : 'Text-only'}) — ${ms.status}${mCd > 0 ? ` (${mCd}s)` : ''} · ${ms.requests_today}/${mLim} req [${mSrc}] · ${ms.tokens_today.toLocaleString()} tok (In ${ms.prompt_tokens_today.toLocaleString()} / Out ${ms.output_tokens_today.toLocaleString()})`}
                                     className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[var(--r-badge)] text-[8.5px] border ${
                                       chipVariant === 'emerald'
                                         ? t.isDark ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300' : 'bg-emerald-50 border-emerald-300 text-emerald-800'
@@ -607,7 +623,10 @@ export default function ApiPoolPanel({
                                     }`}
                                   >
                                     <span>{shortModelName(ms.model)}</span>
-                                    {mCd > 0 && <span className="font-bold">{mCd}s</span>}
+                                    {ms.supports_vision === false && k.provider === 'gemini' && (
+                                      <span className="opacity-70 text-[7.5px] uppercase">Text</span>
+                                    )}
+                                    {mCd > 0 && <span className="font-bold">RPM {mCd}s</span>}
                                     {ms.status === 'quota_exhausted' && <span className="font-bold">RPD</span>}
                                   </span>
                                 );
@@ -615,10 +634,15 @@ export default function ApiPoolPanel({
                             </div>
                           )}
                         </td>
-                        <td className="px-2.5 py-2 min-w-[130px]">
-                          <div className={`flex items-center justify-between text-[10px] ${t.textSecondary}`}>
+                        <td className="px-2.5 py-2 min-w-[145px]">
+                          <div className={`flex items-center justify-between gap-1 text-[10px] ${t.textSecondary}`}>
                             <span className="font-bold">{used}/{limit} req</span>
-                            <span className={`px-1 rounded text-[8px] font-bold uppercase ${getBadgeClass('blue', t.isDark)}`}>Auto</span>
+                            <span
+                              title={srcMeta.tip}
+                              className={`px-1 rounded text-[8px] font-bold uppercase whitespace-nowrap ${getBadgeClass(srcMeta.tone, t.isDark)}`}
+                            >
+                              {srcMeta.label}
+                            </span>
                           </div>
                           <div className={`h-1.5 ${t.isDark ? 'bg-slate-800' : 'bg-slate-200'} rounded-full overflow-hidden mt-1`}>
                             <div className="h-full bg-blue-500" style={{ width: `${pct}%` }} />

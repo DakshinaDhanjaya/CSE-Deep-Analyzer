@@ -763,15 +763,25 @@ export interface AppSettings {
 export interface ApiKeyModelState {
   model: string;
   is_active: boolean;
+  supports_vision?: boolean;
+  supports_text?: boolean;
   status: string;
   cooldown_until: string | null;
   cooldown_remaining_sec: number;
+  rpd_exhausted_date?: string | null;
   requests_today: number;
   requests_total: number;
   prompt_tokens_today: number;
   output_tokens_today: number;
   tokens_today: number;
   total_tokens: number;
+  model_daily_limit?: number | null;
+  limit_source?: 'header' | 'observed_rpd' | 'manual' | 'default' | string;
+  header_limit_requests?: number | null;
+  header_remaining_requests?: number | null;
+  header_limit_tokens?: number | null;
+  header_remaining_tokens?: number | null;
+  header_updated_at?: string | null;
   last_error?: string | null;
 }
 
@@ -784,6 +794,10 @@ export interface ApiKeyPoolItem {
   enabled: boolean;
   priority: number;
   daily_request_limit: number;
+  effective_daily_limit?: number;
+  limit_source?: 'header' | 'observed_rpd' | 'manual' | 'default' | string;
+  ready_model_count?: number;
+  total_model_count?: number;
   rpm_limit: number;
   requests_today: number;
   requests_total?: number;

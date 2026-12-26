@@ -54,7 +54,11 @@ def test_multi_key_rotation_on_429_and_masked_serialization(memory_db):
 
     record_key_error(k1['id'], 429, '429 Too Many Requests')
     ordered_after_1 = select_ordered_keys(is_image_only=False)
-    assert [k['label'] for k in ordered_after_1] == ['Gemini #2', 'Groq #1']
+    # Primary Model 1 on Gemini #2 is picked FIRST; Gemini #1 remains eligible via its fallback Model 2!
+    assert ordered_after_1[0]['label'] == 'Gemini #2'
+    assert ordered_after_1[0]['model'] == 'gemini-3.1-flash-lite'
+    gem1_fb = next(k for k in ordered_after_1 if k['label'] == 'Gemini #1')
+    assert gem1_fb['model'] != 'gemini-3.1-flash-lite'
 
     record_key_error(k2['id'], 429, 'RESOURCE_EXHAUSTED')
     # 2D (Key x Model) isolation shifts Gemini #2 to its next free model instead of disabling immediately
@@ -67,7 +71,11 @@ def test_multi_key_rotation_on_429_and_masked_serialization(memory_db):
             break
         record_key_error(k2['id'], 429, 'RESOURCE_EXHAUSTED')
     ordered_after_2 = select_ordered_keys(is_image_only=False)
-    assert [k['label'] for k in ordered_after_2] == ['Groq #1']
+    # Gemini #1 still has fallback models ready (2D isolation); cooling down all models on Gemini #1 moves to Groq #1
+    assert ordered_after_2[0]['label'] == 'Gemini #1' and ordered_after_2[0]['model'] != 'gemini-3.1-flash-lite'
+    for mod in ('gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemma-3-27b-it'):
+        record_key_error(k1['id'], 429, '429 Too Many Requests', model=mod)
+    assert [k['label'] for k in select_ordered_keys(is_image_only=False)] == ['Groq #1']
 
     record_key_error(k3['id'], 401, 'Invalid API key')
     assert select_ordered_keys(is_image_only=False) == []
@@ -675,7 +683,9 @@ def test_duplicate_key_409_auto_naming_intra_key_rotation_and_rpd_calibration(me
     memory_db.commit()
     record_key_success(k1['id'], tokens_used=50, headers={})
     k1_expanded = next(x for x in list_api_keys_masked() if x['id'] == k1['id'])
-    assert k1_expanded['daily_request_limit'] >= 1500
+    # Without a live header, daily_request_limit stays honest at provider/model limit (never fabricated upward!)
+    assert k1_expanded['daily_request_limit'] == 1000
+    assert k1_expanded['limit_source'] == 'header'
 
 
 def test_bulk_enable_and_verify_all_keys_parallel_summary_and_manual_preservation(memory_db):
