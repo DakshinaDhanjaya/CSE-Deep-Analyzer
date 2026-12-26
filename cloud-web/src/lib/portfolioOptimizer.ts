@@ -278,6 +278,7 @@ export function runInstitutionalOptimizer(
     const isCrash = q.maxDrawdown252d !== null && q.maxDrawdown252d >= 75;
     const isHighRisk = it.safety_tier === 'High Risk';
     const isSell = it.rating === 'Sell' || it.rating === 'Strong Sell';
+    const isStage4 = (it.market_stage || '').startsWith('Stage 4');
     const isSevereFlag = flags.some((f) => SEVERE_TRAP_FLAGS.has(f)) || redFlags.some((f) => SEVERE_TRAP_FLAGS.has(f));
 
     const trapReasons: string[] = [];
@@ -288,6 +289,7 @@ export function runInstitutionalOptimizer(
     if (isCrash) trapReasons.push('MDD ≥75%');
     if (isHighRisk || isSevereFlag) trapReasons.push('High Risk');
     if (isSell) trapReasons.push(it.rating);
+    if (isStage4) trapReasons.push('Stage 4');
 
     const isTrap = trapReasons.length > 0;
 
@@ -305,6 +307,7 @@ export function runInstitutionalOptimizer(
       else if (isCrash) exclusions.crashMdd += 1;
       else if (isHighRisk || isSevereFlag) exclusions.highRisk += 1;
       else if (isSell) exclusions.sellRating += 1;
+      else if (isStage4) exclusions.highRisk += 1;
       exclusions.totalExcluded += 1;
       continue;
     }

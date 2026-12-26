@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Clock, Edit2, Pin, PieChart, Plus, Trash2, X } from 'lucide-react';
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import type { ComparisonHistoryItem, PriceMonthly, ReportRow, ScreenerItem } from '../types.ts';
+import type { ComparisonHistoryItem, PriceMonthly, ScreenerItem } from '../types.ts';
 import { useAuth } from '../lib/auth.tsx';
 import {
   clearUnpinnedCompareHistory,
@@ -12,8 +12,9 @@ import {
   recordCompareHistory,
   updateCompareHistoryItem,
 } from '../lib/compareHistory.ts';
-import { fetchMonthlyPricesForSymbols, fetchReportsForSymbols, fetchScreenerData } from '../lib/data.ts';
+import { fetchMonthlyPricesForSymbols, fetchScreenerData } from '../lib/data.ts';
 import { fmtMonth, fmtNum, fmtSigned, getEmaAlignmentLabel, isFinancialSector, ratingBadgeClass } from '../lib/format.ts';
+import { MetricLabel } from '../components/ui/MetricHelp.tsx';
 
 const LINE_COLORS = ['#38bdf8', '#10b981', '#f59e0b', '#f43f5e', '#94a3b8'];
 
@@ -24,7 +25,6 @@ export default function ComparePage() {
 
   const [allItems, setAllItems] = useState<ScreenerItem[]>([]);
   const [monthly, setMonthly] = useState<PriceMonthly[]>([]);
-  const [reports, setReports] = useState<ReportRow[]>([]);
   const [history, setHistory] = useState<ComparisonHistoryItem[]>([]);
   const [addInput, setAddInput] = useState('');
   const [historyFilter, setHistoryFilter] = useState('');
@@ -51,11 +51,9 @@ export default function ComparePage() {
   useEffect(() => {
     if (selectedSymbols.length === 0) {
       setMonthly([]);
-      setReports([]);
       return;
     }
     void fetchMonthlyPricesForSymbols(selectedSymbols).then(setMonthly);
-    void fetchReportsForSymbols(selectedSymbols).then(setReports);
     if (selectedSymbols.length >= 2) {
       void recordCompareHistory(user?.id || null, selectedSymbols).then(() => refreshHistory());
     }
@@ -64,14 +62,6 @@ export default function ComparePage() {
   const itemMap = useMemo(() => new Map(allItems.map((i) => [i.symbol, i])), [allItems]);
   const cols = useMemo(() => selectedSymbols.map((s) => itemMap.get(s)).filter(Boolean) as ScreenerItem[], [selectedSymbols, itemMap]);
   const hasFyMismatch = useMemo(() => new Set(cols.map((c) => c.fiscal_year_end_month).filter(Boolean)).size > 1, [cols]);
-
-  const latestReportMap = useMemo(() => {
-    const map = new Map<string, ReportRow>();
-    for (const r of reports) {
-      if (!map.has(r.symbol)) map.set(r.symbol, r);
-    }
-    return map;
-  }, [reports]);
 
   const normChartData = useMemo(() => {
     const months = Array.from(new Set(monthly.map((m) => m.month))).sort();
@@ -112,30 +102,32 @@ export default function ComparePage() {
     return history.filter((h) => (h.title || '').toLowerCase().includes(q) || h.symbols_key.toLowerCase().includes(q));
   }, [history, historyFilter]);
 
-  const metricRows: Array<{ label: string; get: (c: ScreenerItem) => number | null; dir: 'high' | 'low' | 'none'; finNa?: boolean; fmt?: (v: number | null, c: ScreenerItem) => string }> = [
+  const metricRows: Array<{ label: string; term?: string; get: (c: ScreenerItem) => number | null; dir: 'high' | 'low' | 'none'; finNa?: boolean; fmt?: (v: number | null, c: ScreenerItem) => string }> = [
     { label: 'Composite Score', get: (c) => c.composite, dir: 'high', fmt: (v) => fmtNum(v, 1) },
     { label: 'Price (LKR)', get: (c) => c.price, dir: 'none', fmt: (v) => fmtNum(v, 2) },
-    { label: 'Fair Value (LKR)', get: (c) => c.fair_value, dir: 'none', fmt: (v) => fmtNum(v, 1) },
-    { label: 'Margin of Safety %', get: (c) => c.mos_pct, dir: 'high', fmt: (v) => fmtSigned(v, 1, '%') },
+    { label: 'Intrinsic Fair Value', term: 'fair value', get: (c) => c.fair_value, dir: 'high', fmt: (v) => v != null ? `Rs ${fmtNum(v, 2)}` : 'No FV' },
+    { label: 'Margin of Safety %', term: 'mos %', get: (c) => c.mos_pct, dir: 'high', fmt: (v) => fmtSigned(v, 1, '%') },
     { label: 'P/E (TTM)', get: (c) => (c.pe && c.pe > 0 ? c.pe : null), dir: 'low', fmt: (v) => fmtNum(v, 1) },
     { label: 'P/B', get: (c) => (c.pb && c.pb > 0 ? c.pb : null), dir: 'low', fmt: (v) => fmtNum(v, 2) },
     { label: 'ROE %', get: (c) => c.roe, dir: 'high', fmt: (v) => `${fmtNum(v, 1)}%` },
     { label: 'Net Margin %', get: (c) => (isFinancialSector(c.sector) ? null : c.net_margin), dir: 'high', finNa: true, fmt: (v) => `${fmtNum(v, 1)}%` },
     { label: 'Debt / Equity', get: (c) => (isFinancialSector(c.sector) ? null : c.debt_to_equity), dir: 'low', finNa: true, fmt: (v) => fmtNum(v, 2) },
-    { label: 'Dividend Yield %', get: (c) => c.div_yield, dir: 'high', fmt: (v) => `${fmtNum(v, 1)}%` },
-    { label: 'RS Rating (0–99)', get: (c) => c.rs_rating, dir: 'high', fmt: (v) => (v != null ? `${v}/99` : '—') },
-    { label: 'RS vs ASPI 63d', get: (c) => c.rs_vs_aspi_63d_pct, dir: 'high', fmt: (v) => fmtSigned(v, 1, '%') },
+    { label: 'Dividend Yield %', get: (c) => c.div_yield, dir: 'high', fmt: (v) => `${fmtNum(v, 2)}%` },
+    { label: 'RS Rating (0–99)', term: 'rs rating', get: (c) => c.rs_rating, dir: 'high', fmt: (v) => (v != null ? `${v}/99` : '—') },
+    { label: 'RS vs ASPI 63d', term: 'rs rating', get: (c) => c.rs_vs_aspi_63d_pct, dir: 'high', fmt: (v) => fmtSigned(v, 1, '%') },
     { label: 'RSI (14)', get: (c) => c.tech?.rsi_14 ?? null, dir: 'none', fmt: (v) => fmtNum(v, 1) },
     { label: 'MACD Hist', get: (c) => c.tech?.macd_hist ?? null, dir: 'high', fmt: (v) => fmtSigned(v, 2) },
-    { label: 'RVOL 20d', get: (c) => c.rvol_20d, dir: 'high', fmt: (v) => (v != null ? `${v.toFixed(2)}x` : '—') },
-    { label: 'Accum Ratio 10d', get: (c) => c.accum_ratio_10d, dir: 'high', fmt: (v) => (v != null ? `${v.toFixed(2)}x` : '—') },
-    { label: 'Net R:R Ratio', get: (c) => c.net_rr_ratio, dir: 'high', fmt: (v) => (v != null ? `${v.toFixed(2)}x` : '—') },
+    { label: 'RVOL 20d', term: 'rvol 20d', get: (c) => c.rvol_20d, dir: 'high', fmt: (v) => (v != null ? `${v.toFixed(2)}x` : '—') },
+    { label: '10D Flow Ratio', term: '10d accum', get: (c) => c.accum_ratio_10d, dir: 'high', fmt: (v) => (v != null ? `${v.toFixed(2)}x` : '—') },
+    { label: 'Net R:R Ratio', term: 'net r:r', get: (c) => (c.net_rr_ratio != null && c.net_rr_ratio > 0 ? c.net_rr_ratio : null), dir: 'high', fmt: (v, c) => (v != null && v > 0 ? `${v.toFixed(2)}x` : c.fair_value != null && c.price != null && c.fair_value <= c.price * 1.023 ? 'FV < Px' : '—') },
     { label: 'Macro Impact', get: (c) => c.macro_impact_score, dir: 'high', fmt: (v) => fmtSigned(v, 1) },
+    { label: '1Y Macro Base', term: '1y macro range', get: (c) => c.macro_price_base ?? null, dir: 'high', fmt: (v) => v != null ? `Rs ${fmtNum(v, 2)}` : '—' },
+    { label: 'Macro 1Y R:R', term: 'macro 1y r:r', get: (c) => c.macro_risk_reward_ratio ?? null, dir: 'high', fmt: (v) => v != null ? `${v.toFixed(2)}x` : '—' },
     { label: 'EMA Trend', get: () => null, dir: 'none', fmt: (_v, c) => getEmaAlignmentLabel(c.price, c.tech?.ema_9, c.tech?.ema_21, c.tech?.ema_50, c.tech?.ema_200) },
-    { label: 'Market Stage', get: () => null, dir: 'none', fmt: (_v, c) => c.market_stage || '—' },
-    { label: 'Smart Money', get: () => null, dir: 'none', fmt: (_v, c) => c.smart_money_signal || '—' },
+    { label: 'Market Stage', term: 'stage 1–4', get: () => null, dir: 'none', fmt: (_v, c) => c.market_stage || '—' },
+    { label: 'Smart Money', term: '10d accum', get: () => null, dir: 'none', fmt: (_v, c) => c.smart_money_signal || '—' },
     { label: 'Action Status', get: () => null, dir: 'none', fmt: (_v, c) => c.action_status || '—' },
-    { label: 'Qualitative Risk', get: () => null, dir: 'none', fmt: (_v, c) => c.qual?.overall_risk_level || '—' },
+    { label: 'Business Risk Review', get: () => null, dir: 'none', fmt: (_v, c) => c.qual?.overall_risk_level || '—' },
   ];
 
   const suggestions = useMemo(() => {
@@ -196,7 +188,6 @@ export default function ComparePage() {
               <tr className="border-b border-white/10 text-left">
                 <th className="p-3 sticky left-0 bg-slate-100 dark:bg-[#0b1224]/95 min-w-[155px] text-slate-600 dark:text-slate-400">Metric</th>
                 {cols.map((c) => {
-                  const rep = latestReportMap.get(c.symbol);
                   return (
                     <th key={c.symbol} className="p-3 min-w-[150px]">
                       <Link to={`/company/${encodeURIComponent(c.symbol)}`} className="font-mono font-bold text-sky-300 hover:underline">{c.symbol}</Link>
@@ -204,7 +195,6 @@ export default function ComparePage() {
                       <div className="flex flex-wrap gap-1 mt-1">
                         <span className={`px-1.5 py-0.5 rounded-full border text-[9px] ${ratingBadgeClass(c.rating)}`}>{c.rating}</span>
                         <span className="px-1.5 py-0.5 rounded bg-white/10 text-[9px] text-slate-300">FY {fmtMonth(c.fiscal_year_end_month)}</span>
-                        {rep && <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[9px]">{rep.verification_method}</span>}
                       </div>
                     </th>
                   );
@@ -218,7 +208,9 @@ export default function ComparePage() {
                 const best = mr.dir === 'high' && validNums.length > 1 ? Math.max(...validNums) : mr.dir === 'low' && validNums.length > 1 ? Math.min(...validNums) : null;
                 return (
                   <tr key={mr.label} className="border-b border-white/5">
-                    <td className="p-2.5 sticky left-0 bg-white dark:bg-[#0b1224]/95 text-slate-700 dark:text-slate-300 font-medium">{mr.label}</td>
+                    <td className="p-2.5 sticky left-0 bg-white dark:bg-[#0b1224]/95 text-slate-700 dark:text-slate-300 font-medium whitespace-nowrap">
+                      {mr.term ? <MetricLabel label={mr.label} term={mr.term} /> : mr.label}
+                    </td>
                     {cols.map((c, idx) => {
                       const v = vals[idx];
                       const isBest = best !== null && v === best;

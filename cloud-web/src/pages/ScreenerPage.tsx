@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import type { ScreenerItem } from '../types.ts';
 import { DualConvictionBadges, QuantInsightsStrip } from '../components/QuantInsights.tsx';
+import { MetricLabel } from '../components/ui/MetricHelp.tsx';
+import { formatExactLkr } from '../lib/metricGlossary.ts';
 import { extractQuantInsights, extractScoreDrivers } from '../lib/quantInsights.ts';
 import { TagInfoButton } from '../components/TagExplainer.tsx';
 import { fetchScreenerData } from '../lib/data.ts';
@@ -27,6 +29,7 @@ import {
   fmtSigned,
   getEmaAlignmentLabel,
   isFinancialSector,
+  parseQualitativeItems,
   qualRiskBadgeClass,
   ratingBadgeClass,
   safetyBadgeClass,
@@ -199,6 +202,7 @@ export default function ScreenerPage() {
   const [activePlaybook, setActivePlaybook] = useState<PlaybookFilter>('ALL');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [expandedSym, setExpandedSym] = useState<string | null>(null);
+  const [applySlMacro, setApplySlMacro] = useState<boolean>(true);
 
   const [q, setQ] = useState('');
   const [rating, setRating] = useState(searchParams.get('rating') || 'All');
@@ -338,6 +342,42 @@ export default function ScreenerPage() {
     }
   };
 
+  const effItem = (it: ScreenerItem) => {
+    if (applySlMacro) return it;
+    const baseComp = it.base_composite ?? it.composite;
+    const baseRating = it.base_rating || it.rating;
+    const baseMos = it.base_mos_pct ?? it.mos_pct;
+    return {
+      ...it,
+      composite: baseComp,
+      rating: baseRating,
+      mos_pct: baseMos,
+      rating_note:
+        it.rating_note && it.rating_note.toLowerCase().includes('macro')
+          ? null
+          : it.rating_note,
+    };
+  };
+
+  const viewItems = useMemo(() => items.map(effItem), [items, applySlMacro]);
+
+  const sectorMacroSummary = useMemo(() => {
+    const bySec = new Map<string, number[]>();
+    for (const it of items) {
+      if (it.macro_impact_score == null || !Number.isFinite(it.macro_impact_score)) continue;
+      const arr = bySec.get(it.sector) || [];
+      arr.push(it.macro_impact_score);
+      bySec.set(it.sector, arr);
+    }
+    const ranked = Array.from(bySec.entries()).map(([sec, vals]) => ({
+      sector: sec,
+      avg: vals.reduce((a, b) => a + b, 0) / vals.length,
+    }));
+    const resilient = [...ranked].filter((x) => x.avg >= 2).sort((a, b) => b.avg - a.avg).slice(0, 4);
+    const headwind = [...ranked].filter((x) => x.avg <= -2).sort((a, b) => a.avg - b.avg).slice(0, 4);
+    return { resilient, headwind };
+  }, [items]);
+
   const filtered = useMemo(() => {
     const query = q.trim().toLowerCase();
     const peLim = maxPe ? Number(maxPe) : null;
@@ -346,7 +386,7 @@ export default function ScreenerPage() {
     const mosMin = minMos ? Number(minMos) : null;
     const rrMin = minRr ? Number(minRr) : null;
 
-    return items
+    return viewItems
       .filter((it) => {
         if (query && !it.symbol.toLowerCase().includes(query) && !it.name.toLowerCase().includes(query) && !it.sector.toLowerCase().includes(query)) return false;
         if (activePlaybook === 'BUY_NOW' && it.action_status !== 'BUY NOW (Aligned)') return false;
@@ -393,17 +433,17 @@ export default function ScreenerPage() {
         return sortDir === 'desc' ? bv - av : av - bv;
       });
   }, [
-    items, q, activePlaybook, rating, actionStatus, safety, stage, techSig, smartMoney, macroStance, confidence,
+    viewItems, q, activePlaybook, rating, actionStatus, safety, stage, techSig, smartMoney, macroStance, confidence,
     sector, shareClass, qualRisk, spSl20Only, maxPe, minRoe, minRs, minMos, minRr,
     gcOnly, rsiOsOnly, rsiObOnly, volSpikeOnly, vcpOnly, sortBy, sortDir,
   ]);
 
   const kpis = useMemo(() => {
-    const actionable = items.filter((i) => i.action_status === 'BUY NOW (Aligned)' || i.action_status === 'ACCUMULATE (Value Dip)').length;
-    const safeCnt = items.filter((i) => i.safety_tier === 'Safe').length;
-    const gcVol = items.filter((i) => i.tech?.signal_golden_cross || i.tech?.signal_volume_spike).length;
-    const comps = items.map((i) => i.composite).filter((v): v is number => v !== null);
-    const mos = items.map((i) => i.mos_pct).filter((v): v is number => v !== null);
+    const actionable = viewItems.filter((i) => i.action_status === 'BUY NOW (Aligned)' || i.action_status === 'ACCUMULATE (Value Dip)').length;
+    const safeCnt = viewItems.filter((i) => i.safety_tier === 'Safe').length;
+    const gcVol = viewItems.filter((i) => i.tech?.signal_golden_cross || i.tech?.signal_volume_spike).length;
+    const comps = viewItems.map((i) => i.composite).filter((v): v is number => v !== null);
+    const mos = viewItems.map((i) => i.mos_pct).filter((v): v is number => v !== null);
     return {
       actionable,
       safeCnt,
@@ -411,7 +451,7 @@ export default function ScreenerPage() {
       avgComp: comps.length ? comps.reduce((a, b) => a + b, 0) / comps.length : null,
       avgMos: mos.length ? mos.reduce((a, b) => a + b, 0) / mos.length : null,
     };
-  }, [items]);
+  }, [viewItems]);
 
   const toggleCompare = (sym: string) => {
     setCompareTray((prev) => {
@@ -528,6 +568,18 @@ export default function ScreenerPage() {
           </div>
           <button
             type="button"
+            onClick={() => setApplySlMacro((v) => !v)}
+            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition-colors ${
+              applySlMacro
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                : 'bg-[var(--bg-inset)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+            }`}
+            title="Toggle Sri Lanka macro overlay on ratings, composite scores, filters, sorting, and CSV export"
+          >
+            SL Macro: {applySlMacro ? 'ON' : 'OFF (Base)'}
+          </button>
+          <button
+            type="button"
             onClick={handleExport}
             className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold flex items-center gap-1.5"
           >
@@ -563,6 +615,52 @@ export default function ScreenerPage() {
           <div className="text-lg leading-tight font-bold text-[var(--text-primary)] truncate">{fmtSigned(kpis.avgMos, 1, '%')}</div>
         </div>
       </div>
+
+      {/* Sector Macro Alignment Strip (Investor-Friendly) */}
+      {(sectorMacroSummary.resilient.length > 0 || sectorMacroSummary.headwind.length > 0) && (
+        <div className="glass-card px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+              <MetricLabel label="Sector Macro Alignment" term="1y macro range" />
+            </span>
+            {sectorMacroSummary.resilient.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">Tailwinds:</span>
+                {sectorMacroSummary.resilient.map((s) => (
+                  <button
+                    key={s.sector}
+                    type="button"
+                    onClick={() => setSector(sector === s.sector ? 'All' : s.sector)}
+                    className="px-1.5 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium hover:opacity-85"
+                  >
+                    {s.sector} ({fmtSigned(s.avg, 1)})
+                  </button>
+                ))}
+              </div>
+            )}
+            {sectorMacroSummary.headwind.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="text-[10px] text-rose-600 dark:text-rose-400 font-semibold ml-1">Headwinds:</span>
+                {sectorMacroSummary.headwind.map((s) => (
+                  <button
+                    key={s.sector}
+                    type="button"
+                    onClick={() => setSector(sector === s.sector ? 'All' : s.sector)}
+                    className="px-1.5 py-0.5 rounded border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[10px] font-medium hover:opacity-85"
+                  >
+                    {s.sector} ({fmtSigned(s.avg, 1)})
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          {!applySlMacro && (
+            <span className="text-[10px] font-mono text-amber-600 dark:text-amber-300">
+              Showing pure base fundamentals (SL Macro OFF)
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Playbooks & Radar Tab Bar (matches local main app) */}
       <div className="glass-card flex flex-wrap items-center gap-1.5 px-3 py-2">
@@ -869,13 +967,10 @@ export default function ScreenerPage() {
                             <Link to={`/company/${encodeURIComponent(it.symbol)}`} onClick={(e) => e.stopPropagation()} className="font-mono font-bold text-sky-300 hover:underline">
                               {it.symbol}
                             </Link>
-                            {it.data_source === 'tv_estimate' && (
-                              <span className="text-[8px] px-1 rounded border bg-amber-500/20 text-amber-300 border-amber-500/30" title="Estimated from TradingView fundamentals">TV</span>
-                            )}
                             <span className={`text-[8px] px-1 rounded border font-bold ${confCls}`} title={`Data Confidence: ${it.confidence}`}>{confChar}</span>
                             {it.is_sp_sl20 && <span className="text-[8px] px-1 rounded bg-amber-500/20 text-amber-300">SL20</span>}
                             {it.qual && (
-                              <span className={`w-2 h-2 rounded-full ${it.qual.overall_risk_level === 'clean' ? 'bg-emerald-400' : 'bg-amber-400'}`} title={`Qual Scan: ${it.qual.overall_risk_level}`} />
+                              <span className={`w-2 h-2 rounded-full ${it.qual.overall_risk_level === 'clean' ? 'bg-emerald-400' : 'bg-amber-400'}`} title={`Business Risk Review: ${it.qual.overall_risk_level}`} />
                             )}
                           </div>
                           <div className="text-[10px] text-slate-400 truncate max-w-[175px]" title={`${it.name} · ${it.sector}`}>{it.name}</div>
@@ -1217,11 +1312,6 @@ export default function ScreenerPage() {
                                   {it.report_period_used}
                                 </span>
                               )}
-                              {it.drivers_json?.extraction_method && (
-                                <span className="px-1.5 py-0.5 text-[9px] font-medium uppercase tag-neutral whitespace-nowrap">
-                                  {it.drivers_json.extraction_method}
-                                </span>
-                              )}
                             </div>
                             {it.drivers_json?.sector_benchmark_note && (
                               <div className="text-[11px] text-[var(--text-muted)]">{it.drivers_json.sector_benchmark_note}</div>
@@ -1270,17 +1360,17 @@ export default function ScreenerPage() {
                           </div>
                         </div>
 
-                        {/* 2. Base 3-Column Grid (Primary Visual) */}
-                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
-                          <div className="glass-sub p-3 space-y-2 min-w-0">
-                            <div className="font-bold text-[var(--text-primary)] uppercase text-[10px] tracking-wider">Score Drivers, Flags &amp; Playbooks</div>
-                            {it.rating_note && <div className="text-[11px] text-amber-800 dark:text-amber-200 bg-amber-500/10 rounded-[var(--radius-chip)] p-2">{it.rating_note}</div>}
+                        {/* 2. Base 3-Column Grid (Zero Truncation, Clean Investor Styling) */}
+                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 text-xs items-stretch">
+                          <div className="glass-sub p-3.5 space-y-2.5 min-w-0">
+                            <div className="font-bold text-[var(--text-primary)] uppercase text-[10px] tracking-wider pb-1.5 border-b border-[var(--border-subtle)]">Score Drivers, Flags &amp; Playbooks</div>
+                            {it.rating_note && <div className="text-[11px] leading-relaxed text-amber-800 dark:text-amber-200 bg-amber-500/10 border-l-2 border-amber-500 rounded-[var(--radius-chip)] px-2.5 py-2">{it.rating_note}</div>}
                             {(() => {
                               const optEx = computeCloudOptExclusion(it);
                               if (!optEx) return null;
                               return (
-                                <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9px] font-semibold tag-mod">
-                                  Optimizer Excluded: {optEx}
+                                <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[9px] font-semibold tag-mod w-fit">
+                                  <MetricLabel label={`Optimizer Excluded: ${optEx}`} term="optimizer gate" customHelp={optEx} />
                                 </div>
                               );
                             })()}
@@ -1298,59 +1388,103 @@ export default function ScreenerPage() {
                                 ))}
                               </div>
                             )}
-                            <div className="space-y-1 text-[11px]">
+                            <div className="space-y-2 text-[11px] leading-relaxed">
                               {(() => {
                                 const drv = extractScoreDrivers(it as any);
+                                if (drv.positive.length === 0 && drv.negative.length === 0) {
+                                  return <div className="text-[var(--text-muted)]">No score drivers recorded.</div>;
+                                }
                                 return (
                                   <>
-                                    {drv.positive.slice(0, 3).map((d, i) => (
-                                      <div key={`p-${i}`} className="text-emerald-700 dark:text-emerald-300">+ {d.label}{d.detail ? <>: <span className="text-[var(--text-secondary)]">{d.detail}</span></> : null}</div>
-                                    ))}
-                                    {drv.negative.slice(0, 3).map((d, i) => (
-                                      <div key={`n-${i}`} className="text-rose-700 dark:text-rose-300">- {d.label}{d.detail ? <>: <span className="text-[var(--text-secondary)]">{d.detail}</span></> : null}</div>
-                                    ))}
+                                    {drv.positive.length > 0 && (
+                                      <div className="space-y-1 pl-2.5 border-l-2 border-emerald-500/70">
+                                        <div className="text-[9px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Positive ({drv.positive.length})</div>
+                                        {drv.positive.map((d, i) => (
+                                          <div key={`p-${i}`} className="text-emerald-700 dark:text-emerald-300">+ {d.label}{d.detail ? <>: <span className="text-[var(--text-secondary)]">{d.detail}</span></> : null}</div>
+                                        ))}
+                                      </div>
+                                    )}
+                                    {drv.negative.length > 0 && (
+                                      <div className="space-y-1 pl-2.5 border-l-2 border-rose-500/70">
+                                        <div className="text-[9px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-400">Negative ({drv.negative.length})</div>
+                                        {drv.negative.map((d, i) => (
+                                          <div key={`n-${i}`} className="text-rose-700 dark:text-rose-300">− {d.label}{d.detail ? <>: <span className="text-[var(--text-secondary)]">{d.detail}</span></> : null}</div>
+                                        ))}
+                                      </div>
+                                    )}
                                   </>
                                 );
                               })()}
                             </div>
-                            {it.macro_drivers && <div className="text-[10px] text-[var(--text-muted)] pt-1 border-t border-[var(--border-subtle)]">Macro: {it.macro_drivers}</div>}
                           </div>
 
-                          <div className="glass-sub p-3 space-y-2 font-mono text-[11px] min-w-0">
-                            <div className="font-sans font-bold text-[var(--text-primary)] uppercase text-[10px] tracking-wider">Technical &amp; Trade Snapshot</div>
-                            {it.action_reason && <div className="font-sans text-[var(--text-secondary)]">{it.action_reason}</div>}
-                            <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[var(--text-primary)]">
+                          <div className="glass-sub p-3.5 space-y-2.5 font-mono text-[11px] tabular-nums min-w-0">
+                            <div className="font-sans font-bold text-[var(--text-primary)] uppercase text-[10px] tracking-wider pb-1.5 border-b border-[var(--border-subtle)]">Technical &amp; Trade Snapshot</div>
+                            {it.action_reason && <div className="font-sans leading-relaxed text-[var(--text-secondary)]">{it.action_reason}</div>}
+                            <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[var(--text-primary)]">
                               <div><span className="text-[var(--text-muted)]">EMA 9/21:</span> {fmtNum(it.tech?.ema_9, 1)} / {fmtNum(it.tech?.ema_21, 1)}</div>
                               <div><span className="text-[var(--text-muted)]">EMA 50/200:</span> {fmtNum(it.tech?.ema_50, 1)} / {fmtNum(it.tech?.ema_200, 1)}</div>
                               <div><span className="text-[var(--text-muted)]">RSI / ATR:</span> {fmtNum(it.tech?.rsi_14, 1)} / {fmtNum(it.tech?.atr_14, 2)}</div>
                               <div><span className="text-[var(--text-muted)]">MACD Hist:</span> {fmtNum(it.tech?.macd_hist, 2)}</div>
                               <div><span className="text-[var(--text-muted)]">BB L/U:</span> {fmtNum(it.tech?.bb_lower, 1)} / {fmtNum(it.tech?.bb_upper, 1)}</div>
-                              <div><span className="text-[var(--text-muted)]">52W Dist / VCP:</span> {fmtNum(it.pct_from_52w_high, 1)}% / {fmtNum(it.vcp_tightness, 2)}</div>
+                              <div><MetricLabel label="52W / VCP:" term="vcp" className="text-[var(--text-muted)]" /> {fmtNum(it.pct_from_52w_high, 1)}% / {fmtNum(it.vcp_tightness, 2)}</div>
                               <div><span className="text-[var(--text-muted)]">Upside / Risk:</span> <span className="text-emerald-700 dark:text-emerald-400">{fmtSigned(it.net_upside_pct, 1, '%')}</span> / <span className="text-rose-700 dark:text-rose-400">{fmtNum(it.net_risk_pct, 1)}%</span></div>
-                              <div><span className="text-[var(--text-muted)]">Avg TOV:</span> {fmtCompactLkr(it.avg_daily_turnover)}</div>
-                              <div><span className="text-[var(--text-muted)]">Cash Conv:</span> {it.cash_conversion != null ? `${it.cash_conversion.toFixed(2)}x` : '—'}</div>
+                              <div title={formatExactLkr(it.avg_daily_turnover)}><MetricLabel label="Avg TOV:" term="avg tov" className="text-[var(--text-muted)]" /> {fmtCompactLkr(it.avg_daily_turnover)}</div>
+                              <div><MetricLabel label="Cash Conv:" term="ccr" className="text-[var(--text-muted)]" /> {it.cash_conversion != null ? `${it.cash_conversion.toFixed(2)}x` : '—'}</div>
                               {!fin && (
                                 <>
                                   <div><span className="text-[var(--text-muted)]">ROIC / ROCE:</span> {fmtNum(it.roic, 1)}% / {fmtNum(it.roce, 1)}%</div>
                                   <div><span className="text-[var(--text-muted)]">EV/EBIT(DA):</span> {fmtNum(it.ev_ebit, 1)}x / {fmtNum(it.ev_ebitda, 1)}x</div>
                                   <div><span className="text-[var(--text-muted)]">FCF / IntCov:</span> {fmtNum(it.fcf_yield, 1)}% / {fmtNum(it.interest_coverage, 1)}x</div>
-                                  <div><span className="text-[var(--text-muted)]">Z&apos;&apos; / F-Score:</span> {fmtNum(it.altman_z2, 2)} / {it.piotroski_f != null ? `${it.piotroski_f}/9` : '—'}</div>
+                                  <div><MetricLabel label="Z'' / F:" term="altman z''" className="text-[var(--text-muted)]" /> {fmtNum(it.altman_z2, 2)} / {it.piotroski_f != null ? `${it.piotroski_f}/9` : '—'}</div>
                                 </>
                               )}
                             </div>
                           </div>
 
-                          <div className="glass-sub p-3 space-y-2 min-w-0">
-                            <div className="font-bold text-[var(--text-primary)] uppercase text-[10px] tracking-wider">Qualitative Scan &amp; Summary</div>
-                            {it.qual ? (
-                              <>
-                                <span data-tag-explain={it.qual.overall_risk_level} className={`inline-flex px-2 py-0.5 text-[10px] uppercase font-semibold cursor-pointer ${qualRiskBadgeClass(it.qual.overall_risk_level)}`}>
+                          <div className="glass-sub p-3.5 space-y-2.5 min-w-0">
+                            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--border-subtle)]">
+                              <span className="font-bold text-[var(--text-primary)] uppercase text-[10px] tracking-wider">Qualitative Business Review</span>
+                              {it.qual && (
+                                <span data-tag-explain={it.qual.overall_risk_level} className={`inline-flex px-2 py-0.5 text-[9px] uppercase font-semibold cursor-pointer ${qualRiskBadgeClass(it.qual.overall_risk_level)}`}>
                                   {it.qual.overall_risk_level}
                                 </span>
-                                <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed line-clamp-5">{it.qual.summary_short}</p>
-                              </>
-                            ) : (
-                              <p className="text-[11px] text-[var(--text-muted)]">No qualitative report scan synced yet.</p>
+                              )}
+                            </div>
+                            {it.qual ? (() => {
+                              const rfs = parseQualitativeItems(it.qual.red_flags_json);
+                              const cats = parseQualitativeItems(it.qual.catalysts_json);
+                              const oos = parseQualitativeItems(it.qual.one_off_items_json);
+                              return (
+                                <div className="space-y-2 text-[11px] leading-relaxed">
+                                  <p className="text-[var(--text-secondary)] whitespace-pre-wrap">{it.qual.summary_short || 'Review completed.'}</p>
+                                  {it.qual.total_one_off_net_lkr != null && (
+                                    <div className="text-[10px] font-mono text-amber-700 dark:text-amber-300" title={formatExactLkr(it.qual.total_one_off_net_lkr)}>
+                                      Net One-Off Impact: {fmtCompactLkr(it.qual.total_one_off_net_lkr)}
+                                    </div>
+                                  )}
+                                  {cats.length > 0 && (
+                                    <div className="pl-2.5 border-l-2 border-emerald-500/70 space-y-0.5 text-[10px]">
+                                      <div className="font-bold uppercase text-emerald-700 dark:text-emerald-400">Catalysts ({cats.length})</div>
+                                      {cats.map((c, i) => <div key={i} className="text-[var(--text-secondary)]">+ {c.summary}</div>)}
+                                    </div>
+                                  )}
+                                  {rfs.length > 0 && (
+                                    <div className="pl-2.5 border-l-2 border-rose-500/70 space-y-0.5 text-[10px]">
+                                      <div className="font-bold uppercase text-rose-700 dark:text-rose-400">Key Risks ({rfs.length})</div>
+                                      {rfs.map((rf, i) => <div key={i} className="text-[var(--text-secondary)]">! {rf.summary}</div>)}
+                                    </div>
+                                  )}
+                                  {oos.length > 0 && (
+                                    <div className="pl-2.5 border-l-2 border-amber-500/70 space-y-0.5 text-[10px]">
+                                      <div className="font-bold uppercase text-amber-700 dark:text-amber-400">One-Off Items ({oos.length})</div>
+                                      {oos.map((oo, i) => <div key={i} className="text-[var(--text-secondary)]">• {oo.summary}</div>)}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })() : (
+                              <p className="text-[11px] text-[var(--text-muted)]">No qualitative business review available yet.</p>
                             )}
                           </div>
                         </div>
@@ -1397,9 +1531,15 @@ export default function ScreenerPage() {
                               </div>
                             </div>
                             <div>
-                              <div className="text-[9px] font-sans font-semibold uppercase tracking-wider text-[var(--text-muted)]">Net R:R</div>
+                              <div className="text-[9px] font-sans font-semibold uppercase tracking-wider text-[var(--text-muted)]"><MetricLabel label="Net R:R" term="net r:r" /></div>
                               <div className="font-bold text-[var(--text-primary)]">
-                                {it.net_rr_ratio != null && it.net_rr_ratio > 0 ? `1 : ${it.net_rr_ratio.toFixed(2)}` : '—'}
+                                {it.net_rr_ratio != null && it.net_rr_ratio > 0 ? (
+                                  `${it.net_rr_ratio.toFixed(2)}x`
+                                ) : (
+                                  <span className="inline-flex px-1.5 py-0.5 rounded border text-[9px] font-sans font-normal tag-neutral">
+                                    <MetricLabel label={computeNetRrBlockReason(it)} term={computeNetRrBlockReason(it)} />
+                                  </span>
+                                )}
                               </div>
                             </div>
                             <div>
@@ -1500,7 +1640,7 @@ export default function ScreenerPage() {
                             <span><span className="font-sans text-[var(--text-muted)] mr-1">Div %:</span><strong className="text-[var(--text-primary)]">{it.div_yield != null ? `${it.div_yield.toFixed(2)}%` : '—'}</strong></span>
                             <span><span className="font-sans text-[var(--text-muted)] mr-1">Cash Conv:</span><strong className="text-[var(--text-primary)]">{it.cash_conversion != null ? `${it.cash_conversion.toFixed(2)}x` : '—'}</strong></span>
                             <span className="inline-flex items-center gap-1">
-                              <span className="font-sans text-[var(--text-muted)]">Qual Scan:</span>
+                              <span className="font-sans text-[var(--text-muted)]">Risk Review:</span>
                               {it.qual ? (
                                 <span data-tag-explain={it.qual.overall_risk_level} className={`inline-flex px-1.5 py-0 text-[9px] font-sans font-semibold uppercase cursor-pointer ${qualRiskBadgeClass(it.qual.overall_risk_level)}`}>
                                   {it.qual.overall_risk_level}

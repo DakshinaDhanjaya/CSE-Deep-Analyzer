@@ -103,8 +103,12 @@ export async function fetchScreenerData(): Promise<ScreenerItem[]> {
   companiesCache = companies;
   const scoreMap = new Map(((scoreRes.data as ScoreRow[]) || []).map((s) => [s.symbol, s]));
   const ratioMap = new Map(((ratioRes.data as ComputedRatio[]) || []).map((r) => [r.symbol, r]));
-  // merged_fundamentals is keyed on std_symbol, NOT symbol
-  const mergedMap = new Map(((mergedRes.data as MergedFundamental[]) || []).map((m) => [m.std_symbol, m]));
+  // merged_fundamentals is keyed on std_symbol, also index cse_symbol for safety
+  const mergedMap = new Map<string, MergedFundamental>();
+  for (const m of (mergedRes.data as MergedFundamental[]) || []) {
+    if (m.std_symbol) mergedMap.set(m.std_symbol, m);
+    if (m.cse_symbol) mergedMap.set(m.cse_symbol.toUpperCase(), m);
+  }
   const optMap = new Map(((optRes.data as OptimizerInput[]) || []).map((o) => [o.symbol, o]));
   const techMap = new Map(((techRes.data as TechnicalSignalLatest[]) || []).map((t) => [t.symbol, t]));
   const qualMap = new Map<string, QualitativeScan>();
@@ -117,7 +121,7 @@ export async function fetchScreenerData(): Promise<ScreenerItem[]> {
     .map((c) => {
     const sc = scoreMap.get(c.symbol);
     const rt = ratioMap.get(c.symbol);
-    const mf = mergedMap.get(rt?.std_symbol || c.symbol);
+    const mf = mergedMap.get(rt?.std_symbol || c.symbol) || mergedMap.get(c.symbol.toUpperCase());
     const op = optMap.get(c.symbol);
     const tech = techMap.get(c.symbol) ?? null;
     const qual = qualMap.get(c.symbol) ?? null;
@@ -222,7 +226,7 @@ export async function fetchScreenerData(): Promise<ScreenerItem[]> {
       sector_benchmark_note: typeof drivers.sector_benchmark_note === 'string' ? drivers.sector_benchmark_note : null,
       cross_check_warning: typeof drivers.cross_check_warning === 'string' ? drivers.cross_check_warning : null,
       stale_filing_warning: typeof drivers.stale_filing_warning === 'string' ? drivers.stale_filing_warning : null,
-      extraction_method: typeof drivers.extraction_method === 'string' ? drivers.extraction_method : null,
+      extraction_method: null,
       red_flags: Array.isArray(drivers.red_flags) ? drivers.red_flags : [],
       green_flags: Array.isArray(drivers.green_flags) ? drivers.green_flags : [],
       parent_pb: numOrNull(metrics.parent_pb),
@@ -326,17 +330,26 @@ export async function fetchCompanyBundle(symbol: string) {
       .select('id, symbol, published_at, title, category')
       .eq('symbol', sym)
       .order('published_at', { ascending: false })
-      .limit(20),
+      .limit(100),
   ]);
   const ratio = (ratioRes.data as ComputedRatio) || null;
-  const stdSym = ratio?.std_symbol || sym;
-  const { data: mergedData } = await supabase.from('merged_fundamentals').select('*').eq('std_symbol', stdSym).maybeSingle();
+  const stdSym = ratio?.std_symbol || sym.split('.')[0];
+  let { data: mergedData } = await supabase.from('merged_fundamentals').select('*').eq('std_symbol', stdSym).maybeSingle();
+  if (!mergedData) {
+    const byCse = await supabase.from('merged_fundamentals').select('*').eq('cse_symbol', sym).maybeSingle();
+    mergedData = byCse.data;
+  }
+  const allReports = (repRes.data as ReportRow[]) || [];
+  const verifiedReports = allReports.filter((r) => {
+    const st = String(r.status || '').toLowerCase();
+    return st === 'valid' || st === 'verified';
+  });
   return {
     company: (compRes.data as Company) || null,
     score: (scoreRes.data as ScoreRow) || null,
     ratio,
     merged: (mergedData as MergedFundamental) || null,
-    reports: (repRes.data as ReportRow[]) || [],
+    reports: verifiedReports.length > 0 ? verifiedReports : allReports,
     prices: (priceRes.data as PriceDaily[]) || [],
     signal: (sigRes.data as TechnicalSignalLatest) || null,
     scans: (scanRes.data as QualitativeScan[]) || [],
