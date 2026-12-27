@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Copy, RefreshCw, Shield, Trash2, UserPlus, X } from 'lucide-react';
+import { Check, Copy, PauseCircle, PlayCircle, RefreshCw, Shield, Trash2, UserPlus, X } from 'lucide-react';
 import { useAuth } from '../lib/auth.tsx';
 import { fmtColomboDate } from '../lib/format.ts';
 import { supabase } from '../lib/supabase.ts';
@@ -9,6 +9,7 @@ interface AllowedEmailRow {
   email: string;
   label: string | null;
   role: 'owner' | 'member' | string;
+  status?: 'active' | 'on_hold' | string;
   created_at: string;
 }
 
@@ -27,6 +28,7 @@ export default function OwnerAccessDrawer({ open, onClose }: OwnerAccessDrawerPr
   const [labelInput, setLabelInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [confirmEmail, setConfirmEmail] = useState<string | null>(null);
+  const [togglingEmail, setTogglingEmail] = useState<string | null>(null);
   const [revokingEmail, setRevokingEmail] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -92,6 +94,33 @@ export default function OwnerAccessDrawer({ open, onClose }: OwnerAccessDrawerPr
       setError('Failed to grant access.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleSetStatus = async (email: string, nextStatus: 'active' | 'on_hold') => {
+    if (!supabase) return;
+    setTogglingEmail(email);
+    setError(null);
+    setNotice(null);
+    try {
+      const { error: rpcErr } = await supabase.rpc('admin_set_allowed_email_status', {
+        p_email: email,
+        p_status: nextStatus,
+      });
+      if (rpcErr) {
+        setError(rpcErr.message || 'Failed to update member status.');
+        return;
+      }
+      setNotice(
+        nextStatus === 'on_hold'
+          ? `Access placed on hold for ${email}.`
+          : `Access resumed for ${email}.`,
+      );
+      await loadRows();
+    } catch {
+      setError('Failed to update member status.');
+    } finally {
+      setTogglingEmail(null);
     }
   };
 
@@ -247,6 +276,7 @@ export default function OwnerAccessDrawer({ open, onClose }: OwnerAccessDrawerPr
               <div className="space-y-2">
                 {rows.map((r) => {
                   const isOwnerRow = r.role === 'owner';
+                  const isOnHold = (r.status || 'active').toLowerCase() === 'on_hold';
                   const confirming = confirmEmail === r.email;
                   return (
                     <div
@@ -265,6 +295,15 @@ export default function OwnerAccessDrawer({ open, onClose }: OwnerAccessDrawerPr
                           >
                             {isOwnerRow ? 'Owner' : 'Member'}
                           </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded border font-semibold uppercase ${
+                              isOnHold
+                                ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                                : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                            }`}
+                          >
+                            {isOnHold ? 'On Hold' : 'Active'}
+                          </span>
                           {r.label && (
                             <span className="px-1.5 py-0.5 rounded border border-slate-800 bg-slate-900 text-slate-300">
                               {r.label}
@@ -275,7 +314,7 @@ export default function OwnerAccessDrawer({ open, onClose }: OwnerAccessDrawerPr
                           </span>
                         </div>
                       </div>
-                      <div className="shrink-0 flex items-center gap-1">
+                      <div className="shrink-0 flex items-center gap-1 flex-wrap justify-end">
                         {isOwnerRow ? (
                           <span className="px-2 py-1 rounded-[8px] border border-slate-800 text-[10px] font-medium text-slate-400">
                             Protected
@@ -299,14 +338,29 @@ export default function OwnerAccessDrawer({ open, onClose }: OwnerAccessDrawerPr
                             </button>
                           </>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmEmail(r.email)}
-                            className="h-7 px-2 rounded-[8px] border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-[10px] font-medium text-rose-300 inline-flex items-center gap-1"
-                          >
-                            <Trash2 size={11} />
-                            Revoke
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              disabled={togglingEmail === r.email}
+                              onClick={() => void handleSetStatus(r.email, isOnHold ? 'active' : 'on_hold')}
+                              className={`h-7 px-2 rounded-[8px] border text-[10px] font-medium inline-flex items-center gap-1 disabled:opacity-60 ${
+                                isOnHold
+                                  ? 'border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300'
+                                  : 'border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300'
+                              }`}
+                            >
+                              {isOnHold ? <PlayCircle size={11} /> : <PauseCircle size={11} />}
+                              {togglingEmail === r.email ? '…' : isOnHold ? 'Resume' : 'Hold'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmEmail(r.email)}
+                              className="h-7 px-2 rounded-[8px] border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-[10px] font-medium text-rose-300 inline-flex items-center gap-1"
+                            >
+                              <Trash2 size={11} />
+                              Revoke
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>

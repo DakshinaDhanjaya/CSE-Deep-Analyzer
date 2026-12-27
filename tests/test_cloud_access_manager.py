@@ -53,7 +53,7 @@ def test_add_allowed_email_inserts_member_and_preserves_owner_role(monkeypatch):
             return httpx.Response(200, json=[])
         if request.method == "POST":
             body = json.loads(request.content.decode())
-            assert body == {"email": "friend@gmail.com", "label": "Friend", "role": "member"}
+            assert body == {"email": "friend@gmail.com", "label": "Friend", "role": "member", "status": "active"}
             return httpx.Response(201, json=[{**body, "created_at": "2026-12-27T00:00:00Z"}])
         return httpx.Response(404)
 
@@ -116,3 +116,44 @@ def test_fastapi_routes_block_invalid_email_and_owner_delete(monkeypatch):
     r_del = client.delete("/api/cloud/allowed-emails/owner@gmail.com")
     assert r_del.status_code == 400
     assert "owner" in r_del.json()["error"].lower()
+
+
+def test_set_allowed_email_status_hold_resume_and_owner_block(monkeypatch):
+    monkeypatch.setattr(cloud_access, "_get_supabase_creds", lambda: ("https://example.supabase.co", "svc-key"))
+
+    def handler(request: httpx.Request):
+        if request.method == "GET" and "owner%40gmail.com" in str(request.url):
+            return httpx.Response(200, json=[{"email": "owner@gmail.com", "label": "Owner", "role": "owner", "status": "active"}])
+        if request.method == "GET" and "friend%40gmail.com" in str(request.url):
+            return httpx.Response(200, json=[{"email": "friend@gmail.com", "label": "Friend", "role": "member", "status": "active"}])
+        if request.method == "PATCH" and "friend%40gmail.com" in str(request.url):
+            body = json.loads(request.content.decode())
+            return httpx.Response(200, json=[{"email": "friend@gmail.com", "label": "Friend", "role": "member", "status": body["status"]}])
+        return httpx.Response(404)
+
+    # Reject invalid status
+    with pytest.raises(cloud_access.CloudAccessError) as exc_bad:
+        cloud_access.set_allowed_email_status("friend@gmail.com", "banned", _client=_mock_client(handler))
+    assert exc_bad.value.status_code == 400
+
+    # Block placing owner on hold
+    with pytest.raises(cloud_access.CloudAccessError) as exc_own:
+        cloud_access.set_allowed_email_status("owner@gmail.com", "on_hold", _client=_mock_client(handler))
+    assert exc_own.value.status_code == 400
+    assert "owner" in exc_own.value.message.lower()
+
+    # Hold and resume member
+    held = cloud_access.set_allowed_email_status("Friend@Gmail.com", "on_hold", _client=_mock_client(handler))
+    assert held["status"] == "on_hold"
+    resumed = cloud_access.set_allowed_email_status("Friend@Gmail.com", "active", _client=_mock_client(handler))
+    assert resumed["status"] == "active"
+
+    # Verify PATCH route wiring
+    monkeypatch.setattr(
+        "server.routes.sync.set_allowed_email_status",
+        lambda email, status: {"email": email, "role": "member", "status": status},
+    )
+    client = TestClient(create_app())
+    r = client.patch("/api/cloud/allowed-emails/friend@gmail.com/status", json={"status": "on_hold"})
+    assert r.status_code == 200
+    assert r.json()["item"]["status"] == "on_hold"

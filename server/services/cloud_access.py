@@ -49,7 +49,7 @@ def list_allowed_emails(*, _client: Optional[httpx.Client] = None) -> List[Dict[
     client = _client if _client is not None else httpx.Client(timeout=20.0)
     try:
         resp = client.get(
-            f'{base_url}/rest/v1/allowed_emails?select=email,label,role,created_at&order=role.desc,created_at.desc',
+            f'{base_url}/rest/v1/allowed_emails?select=email,label,role,status,created_at&order=role.desc,created_at.desc',
             headers=headers,
         )
         if resp.status_code >= 400:
@@ -64,6 +64,7 @@ def list_allowed_emails(*, _client: Optional[httpx.Client] = None) -> List[Dict[
                 'email': str(row.get('email') or '').lower(),
                 'label': row.get('label') or '',
                 'role': row.get('role') or 'member',
+                'status': row.get('status') or 'active',
                 'created_at': row.get('created_at'),
             })
         out.sort(key=lambda r: (0 if r['role'] == 'owner' else 1, str(r.get('created_at') or '')), reverse=False)
@@ -96,7 +97,7 @@ def add_allowed_email(
     try:
         # Check existing row first so we never downgrade an existing 'owner' role
         check_resp = client.get(
-            f'{base_url}/rest/v1/allowed_emails?email=eq.{quote(norm_email, safe="")}&select=email,label,role,created_at',
+            f'{base_url}/rest/v1/allowed_emails?email=eq.{quote(norm_email, safe="")}&select=email,label,role,status,created_at',
             headers=headers,
         )
         if check_resp.status_code >= 400:
@@ -112,6 +113,7 @@ def add_allowed_email(
                     'email': str(existing.get('email') or norm_email).lower(),
                     'label': existing.get('label') or '',
                     'role': existing.get('role') or 'member',
+                    'status': existing.get('status') or 'active',
                     'created_at': existing.get('created_at'),
                 }
             # Update label only — never overwrite role
@@ -131,6 +133,7 @@ def add_allowed_email(
                 'email': str(row.get('email') or norm_email).lower(),
                 'label': row.get('label') or '',
                 'role': row.get('role') or existing.get('role') or 'member',
+                'status': row.get('status') or existing.get('status') or 'active',
                 'created_at': row.get('created_at'),
             }
 
@@ -138,7 +141,7 @@ def add_allowed_email(
         ins_resp = client.post(
             f'{base_url}/rest/v1/allowed_emails?on_conflict=email',
             headers={**headers, 'Prefer': 'return=representation'},
-            json={'email': norm_email, 'label': eff_label, 'role': 'member'},
+            json={'email': norm_email, 'label': eff_label, 'role': 'member', 'status': 'active'},
         )
         if ins_resp.status_code >= 400:
             raise CloudAccessError(
@@ -146,11 +149,68 @@ def add_allowed_email(
                 status_code=502,
             )
         inserted = ins_resp.json()
-        row = inserted[0] if isinstance(inserted, list) and inserted else {'email': norm_email, 'label': eff_label, 'role': 'member'}
+        row = inserted[0] if isinstance(inserted, list) and inserted else {'email': norm_email, 'label': eff_label, 'role': 'member', 'status': 'active'}
         return {
             'email': str(row.get('email') or norm_email).lower(),
             'label': row.get('label') or eff_label,
             'role': row.get('role') or 'member',
+            'status': row.get('status') or 'active',
+            'created_at': row.get('created_at'),
+        }
+    except httpx.HTTPError as exc:
+        raise CloudAccessError(f'Network error contacting Supabase: {exc}', status_code=502) from exc
+    finally:
+        if own_client:
+            client.close()
+
+
+def set_allowed_email_status(
+    email: str,
+    status: str,
+    *,
+    _client: Optional[httpx.Client] = None,
+) -> Dict[str, Any]:
+    norm_email = normalize_and_validate_email(email)
+    norm_status = (status or '').strip().lower()
+    if norm_status not in ('active', 'on_hold'):
+        raise CloudAccessError("Status must be 'active' or 'on_hold'.", status_code=400)
+    base_url, headers = _creds_and_headers()
+    own_client = _client is None
+    client = _client if _client is not None else httpx.Client(timeout=20.0)
+    try:
+        check_resp = client.get(
+            f'{base_url}/rest/v1/allowed_emails?email=eq.{quote(norm_email, safe="")}&select=email,label,role,status,created_at',
+            headers=headers,
+        )
+        if check_resp.status_code >= 400:
+            raise CloudAccessError(
+                f'Failed to check email role in Supabase ({check_resp.status_code}): {check_resp.text[:300]}',
+                status_code=502,
+            )
+        rows = check_resp.json()
+        if not isinstance(rows, list) or not rows:
+            raise CloudAccessError(f'Email {norm_email} is not on the allowlist.', status_code=404)
+        existing = rows[0]
+        if str(existing.get('role') or '').lower() == 'owner' and norm_status != 'active':
+            raise CloudAccessError('Cannot place owner account on hold.', status_code=400)
+
+        patch_resp = client.patch(
+            f'{base_url}/rest/v1/allowed_emails?email=eq.{quote(norm_email, safe="")}',
+            headers={**headers, 'Prefer': 'return=representation'},
+            json={'status': norm_status},
+        )
+        if patch_resp.status_code >= 400:
+            raise CloudAccessError(
+                f'Failed to update member status in Supabase ({patch_resp.status_code}): {patch_resp.text[:300]}',
+                status_code=502,
+            )
+        patched = patch_resp.json()
+        row = patched[0] if isinstance(patched, list) and patched else {**existing, 'status': norm_status}
+        return {
+            'email': str(row.get('email') or norm_email).lower(),
+            'label': row.get('label') or '',
+            'role': row.get('role') or existing.get('role') or 'member',
+            'status': row.get('status') or norm_status,
             'created_at': row.get('created_at'),
         }
     except httpx.HTTPError as exc:

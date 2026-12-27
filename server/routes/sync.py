@@ -12,6 +12,7 @@ from ..services.cloud_access import (
     add_allowed_email,
     list_allowed_emails,
     remove_allowed_email,
+    set_allowed_email_status,
 )
 from ..services.cloud_sync import get_sync_logs, get_sync_status, preview_sync, push_sync
 from ..services.ops_jobs import start_ops_job
@@ -24,6 +25,11 @@ class AllowedEmailBody(BaseModel):
     model_config = ConfigDict(extra='ignore')
     email: str
     label: Optional[str] = Field(default='Invited')
+
+
+class AllowedEmailStatusBody(BaseModel):
+    model_config = ConfigDict(extra='ignore')
+    status: str
 
 
 class SyncRequestBody(BaseModel):
@@ -107,6 +113,15 @@ def api_cloud_list_allowed_emails():
 def api_cloud_add_allowed_email(body: AllowedEmailBody):
     try:
         item = add_allowed_email(body.email, body.label)
+        return {'item': item}
+    except CloudAccessError as exc:
+        return JSONResponse(status_code=exc.status_code, content={'error': exc.message})
+
+
+@cloud_access_router.patch('/allowed-emails/{email:path}/status')
+def api_cloud_set_allowed_email_status(email: str, body: AllowedEmailStatusBody):
+    try:
+        item = set_allowed_email_status(email, body.status)
         return {'item': item}
     except CloudAccessError as exc:
         return JSONResponse(status_code=exc.status_code, content={'error': exc.message})

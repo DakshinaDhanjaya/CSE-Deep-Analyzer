@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { RefreshCw, Shield, Trash2, UserPlus } from 'lucide-react';
+import { PauseCircle, PlayCircle, RefreshCw, Shield, Trash2, UserPlus } from 'lucide-react';
 import { useThemeTokens } from '../theme.js';
 import { SectionCard } from './ui/MetricHelp.js';
 import { StatusBadge } from './ui/PagePrimitives.js';
@@ -8,6 +8,7 @@ interface AllowedEmailItem {
   email: string;
   label?: string | null;
   role: 'owner' | 'member' | string;
+  status?: 'active' | 'on_hold' | string;
   created_at?: string | null;
 }
 
@@ -28,6 +29,7 @@ export default function CloudAccessCard() {
   const [labelInput, setLabelInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [confirmEmail, setConfirmEmail] = useState<string | null>(null);
+  const [togglingEmail, setTogglingEmail] = useState<string | null>(null);
   const [revokingEmail, setRevokingEmail] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -85,6 +87,34 @@ export default function CloudAccessCard() {
       setError('Network error while granting access.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleSetStatus = async (email: string, nextStatus: 'active' | 'on_hold') => {
+    setTogglingEmail(email);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/cloud/allowed-emails/${encodeURIComponent(email)}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error || `Failed to update status (${res.status}).`);
+        return;
+      }
+      setNotice(
+        nextStatus === 'on_hold'
+          ? `Access placed on hold for ${email}.`
+          : `Access resumed for ${email}.`,
+      );
+      await loadList();
+    } catch {
+      setError('Network error while updating member status.');
+    } finally {
+      setTogglingEmail(null);
     }
   };
 
@@ -182,6 +212,7 @@ export default function CloudAccessCard() {
           ) : (
             items.map((item) => {
               const isOwnerRow = item.role === 'owner';
+              const isOnHold = (item.status || 'active').toLowerCase() === 'on_hold';
               const confirming = confirmEmail === item.email;
               return (
                 <div
@@ -194,6 +225,9 @@ export default function CloudAccessCard() {
                     </span>
                     <StatusBadge variant={isOwnerRow ? 'blue' : 'slate'}>
                       {isOwnerRow ? 'Owner' : 'Member'}
+                    </StatusBadge>
+                    <StatusBadge variant={isOnHold ? 'amber' : 'emerald'}>
+                      {isOnHold ? 'On Hold' : 'Active'}
                     </StatusBadge>
                     {item.label && (
                       <span className={`text-[11px] px-1.5 py-0.5 rounded border border-slate-700/60 ${t.muted}`}>
@@ -228,14 +262,29 @@ export default function CloudAccessCard() {
                         </button>
                       </>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmEmail(item.email)}
-                        className="h-7 px-2.5 rounded-[10px] border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-[10px] font-semibold uppercase inline-flex items-center gap-1"
-                      >
-                        <Trash2 size={11} />
-                        Revoke
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={togglingEmail === item.email}
+                          onClick={() => void handleSetStatus(item.email, isOnHold ? 'active' : 'on_hold')}
+                          className={`h-7 px-2.5 rounded-[10px] border text-[10px] font-semibold uppercase inline-flex items-center gap-1 disabled:opacity-50 ${
+                            isOnHold
+                              ? 'border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400'
+                              : 'border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400'
+                          }`}
+                        >
+                          {isOnHold ? <PlayCircle size={11} /> : <PauseCircle size={11} />}
+                          {togglingEmail === item.email ? '...' : isOnHold ? 'Resume' : 'Hold'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmEmail(item.email)}
+                          className="h-7 px-2.5 rounded-[10px] border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-[10px] font-semibold uppercase inline-flex items-center gap-1"
+                        >
+                          <Trash2 size={11} />
+                          Revoke
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
