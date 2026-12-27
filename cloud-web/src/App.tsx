@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout.tsx';
+import PrivateAccessGate from './components/PrivateAccessGate.tsx';
 import { TagExplainerProvider } from './components/TagExplainer.tsx';
 import { AppearanceProvider } from './lib/appearance.tsx';
 import { AuthProvider } from './lib/auth.tsx';
@@ -17,21 +18,23 @@ export default function App() {
     <BrowserRouter>
       <AppearanceProvider>
         <AuthProvider>
-          <TagExplainerProvider methodologyHref="/methodology">
-          <Layout>
-            <Routes>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/recommendations" element={<ScreenerPage />} />
-              <Route path="/company/:symbol" element={<CompanyDetailPage />} />
-              <Route path="/sectors" element={<SectorsPage />} />
-              <Route path="/compare" element={<ComparePage />} />
-              <Route path="/optimizer" element={<OptimizerPage />} />
-              <Route path="/portfolio" element={<PortfolioPage />} />
-              <Route path="/methodology" element={<MethodologyPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </Layout>
-          </TagExplainerProvider>
+          <PrivateAccessGate>
+            <TagExplainerProvider methodologyHref="/methodology">
+              <Layout>
+                <Routes>
+                  <Route path="/" element={<HomePage />} />
+                  <Route path="/recommendations" element={<ScreenerPage />} />
+                  <Route path="/company/:symbol" element={<CompanyDetailPage />} />
+                  <Route path="/sectors" element={<SectorsPage />} />
+                  <Route path="/compare" element={<ComparePage />} />
+                  <Route path="/optimizer" element={<OptimizerPage />} />
+                  <Route path="/portfolio" element={<PortfolioPage />} />
+                  <Route path="/methodology" element={<MethodologyPage />} />
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </Routes>
+              </Layout>
+            </TagExplainerProvider>
+          </PrivateAccessGate>
         </AuthProvider>
       </AppearanceProvider>
     </BrowserRouter>
