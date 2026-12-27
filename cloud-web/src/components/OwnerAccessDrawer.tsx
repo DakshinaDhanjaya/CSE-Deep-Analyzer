@@ -103,7 +103,7 @@ export default function OwnerAccessDrawer({ open, onClose }: OwnerAccessDrawerPr
     setError(null);
     setNotice(null);
     try {
-      const { error: rpcErr } = await supabase.rpc('admin_set_allowed_email_status', {
+      const { data: rpcData, error: rpcErr } = await supabase.rpc('admin_set_allowed_email_status', {
         p_email: email,
         p_status: nextStatus,
       });
@@ -111,14 +111,32 @@ export default function OwnerAccessDrawer({ open, onClose }: OwnerAccessDrawerPr
         setError(rpcErr.message || 'Failed to update member status.');
         return;
       }
+      const returnedRow = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+      const returnedStatus = String((returnedRow as AllowedEmailRow | undefined)?.status ?? '').toLowerCase();
+      if (returnedStatus !== nextStatus) {
+        setError(`Status update did not persist (expected '${nextStatus}', got '${returnedStatus || 'empty'}').`);
+        return;
+      }
+      // Re-fetch authoritative list from Supabase to confirm persistence before showing success
+      const { data: refreshed, error: listErr } = await supabase.rpc('admin_list_allowed_emails');
+      if (listErr) {
+        setError(listErr.message || 'Status updated but failed to verify list.');
+        return;
+      }
+      const nextRows = Array.isArray(refreshed) ? (refreshed as AllowedEmailRow[]) : [];
+      setRows(nextRows);
+      const verifiedRow = nextRows.find((r) => r.email.toLowerCase() === email.toLowerCase());
+      if (!verifiedRow || String(verifiedRow.status ?? '').toLowerCase() !== nextStatus) {
+        setError(`Status verification failed for ${email}: expected '${nextStatus}'.`);
+        return;
+      }
       setNotice(
         nextStatus === 'on_hold'
           ? `Access placed on hold for ${email}.`
           : `Access resumed for ${email}.`,
       );
-      await loadRows();
-    } catch {
-      setError('Failed to update member status.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update member status.');
     } finally {
       setTogglingEmail(null);
     }

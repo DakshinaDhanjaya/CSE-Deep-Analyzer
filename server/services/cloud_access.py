@@ -205,12 +205,23 @@ def set_allowed_email_status(
                 status_code=502,
             )
         patched = patch_resp.json()
-        row = patched[0] if isinstance(patched, list) and patched else {**existing, 'status': norm_status}
+        if not isinstance(patched, list) or not patched:
+            raise CloudAccessError(
+                f'Status update did not affect any row for {norm_email}.',
+                status_code=502,
+            )
+        row = patched[0]
+        persisted_status = str(row.get('status') or '').strip().lower()
+        if persisted_status != norm_status:
+            raise CloudAccessError(
+                f"Status update did not persist for {norm_email} (expected '{norm_status}', got '{persisted_status or 'empty'}').",
+                status_code=502,
+            )
         return {
             'email': str(row.get('email') or norm_email).lower(),
             'label': row.get('label') or '',
             'role': row.get('role') or existing.get('role') or 'member',
-            'status': row.get('status') or norm_status,
+            'status': persisted_status,
             'created_at': row.get('created_at'),
         }
     except httpx.HTTPError as exc:

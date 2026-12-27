@@ -154,6 +154,21 @@ def test_set_allowed_email_status_hold_resume_and_owner_block(monkeypatch):
         lambda email, status: {"email": email, "role": "member", "status": status},
     )
     client = TestClient(create_app())
-    r = client.patch("/api/cloud/allowed-emails/friend@gmail.com/status", json={"status": "on_hold"})
+    r = client.patch("/api/cloud/allowed-emails/friend%40gmail.com/status", json={"status": "on_hold"})
     assert r.status_code == 200
     assert r.json()["item"]["status"] == "on_hold"
+
+
+def test_set_allowed_email_status_errors_if_not_persisted(monkeypatch):
+    monkeypatch.setattr(cloud_access, "_get_supabase_creds", lambda: ("https://example.supabase.co", "svc-key"))
+
+    def empty_patch_handler(request: httpx.Request):
+        if request.method == "GET":
+            return httpx.Response(200, json=[{"email": "friend@gmail.com", "label": "Friend", "role": "member", "status": "active"}])
+        if request.method == "PATCH":
+            return httpx.Response(200, json=[])
+        return httpx.Response(404)
+
+    with pytest.raises(cloud_access.CloudAccessError) as exc:
+        cloud_access.set_allowed_email_status("friend@gmail.com", "on_hold", _client=_mock_client(empty_patch_handler))
+    assert exc.value.status_code == 502

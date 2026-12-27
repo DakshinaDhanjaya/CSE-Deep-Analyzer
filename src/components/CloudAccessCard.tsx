@@ -105,6 +105,14 @@ export default function CloudAccessCard() {
         setError(data.error || `Failed to update status (${res.status}).`);
         return;
       }
+      const updated = data?.item as AllowedEmailItem | undefined;
+      if (!updated || String(updated.status ?? '').toLowerCase() !== nextStatus) {
+        setError(`Status update did not persist (expected '${nextStatus}').`);
+        return;
+      }
+      setItems((prev) =>
+        prev.map((it) => (it.email.toLowerCase() === email.toLowerCase() ? { ...it, ...updated } : it)),
+      );
       setNotice(
         nextStatus === 'on_hold'
           ? `Access placed on hold for ${email}.`
