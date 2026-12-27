@@ -22,3 +22,8 @@ cloud-web/node_modules/
 cloud-web/dist/
 cloud-web/.env
 cloud-web/.env.local
+
+# Local blueprint & launch assets (do not commit)
+SYSTEM_BLUEPRINT_A_TO_Z.md
+docs/blueprint/
+cse_deep_analyzer_launch_studio.html
