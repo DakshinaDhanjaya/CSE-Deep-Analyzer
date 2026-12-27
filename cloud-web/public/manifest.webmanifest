@@ -1,0 +1,16 @@
+﻿{
+  "id": "/",
+  "name": "CSE Deep Analyzer",
+  "short_name": "CSE",
+  "description": "Colombo Stock Exchange fundamental, technical, and market intelligence workspace.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "theme_color": "#0b1020",
+  "background_color": "#0b1020",
+  "icons": [
+    { "src": "/icons/icon-192x192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
