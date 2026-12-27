@@ -19,6 +19,7 @@ import {
   Palette,
   PieChart,
   Search,
+  Shield,
   SlidersHorizontal,
   Sun,
   X,
@@ -31,6 +32,7 @@ import { fmtColomboDate } from '../lib/format.ts';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import CommandPalette from './CommandPalette.tsx';
 import FloatingScrollButtons from './FloatingScrollButtons.tsx';
+import OwnerAccessDrawer from './OwnerAccessDrawer.tsx';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Overview', icon: Activity },
@@ -55,7 +57,7 @@ const COLOR_MODE_OPTIONS: Array<{ id: ColorMode; label: string; icon: React.Comp
 ];
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  const { user, profile, signInWithGoogle, signOut } = useAuth();
+  const { user, profile, isOwner, signInWithGoogle, signOut } = useAuth();
   const {
     uiTheme,
     setUiTheme,
@@ -71,6 +73,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const [syncMeta, setSyncMeta] = useState<SyncMetadata | null>(null);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [accessOpen, setAccessOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
@@ -371,6 +374,24 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             </kbd>
           </button>
 
+          {/* Owner-only Invite & Access Manager Trigger (invisible to all non-owners) */}
+          {isOwner && (
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                setAppearanceOpen(false);
+                setAccessOpen(true);
+              }}
+              aria-label="Open Access & Invites Manager"
+              title="Access & Invites (Owner Only)"
+              className="h-8 px-2 inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-blue-500/35 bg-blue-500/10 text-blue-600 dark:text-blue-300 hover:bg-blue-500/20 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Shield size={13} className="shrink-0" />
+              <span className="hidden sm:inline">Invites</span>
+            </button>
+          )}
+
           {/* Appearance Popover Button (guest + signed-in, fixed width) */}
           <div ref={appearanceRef} className="hidden sm:block relative shrink-0">
             <button
@@ -551,6 +572,18 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                       <Link to="/compare" onClick={() => setMenuOpen(false)} className="block px-2 py-1.5 rounded-[var(--radius-chip)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)]">
                         Compare History
                       </Link>
+                      {isOwner && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            setAccessOpen(true);
+                          }}
+                          className="w-full text-left px-2 py-1.5 rounded-[var(--radius-chip)] hover:bg-blue-500/15 text-blue-600 dark:text-blue-300 flex items-center gap-1.5"
+                        >
+                          <Shield size={12} /> Access &amp; Invites
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -615,6 +648,18 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               >
                 <BookOpen size={15} /> Methodology &amp; Glossary
               </NavLink>
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    setAccessOpen(true);
+                  }}
+                  className="w-full flex items-center gap-2 px-3 py-2 rounded-[var(--radius-control)] text-sm text-blue-600 dark:text-blue-300 bg-blue-500/10 hover:bg-blue-500/20"
+                >
+                  <Shield size={15} /> Access &amp; Invites
+                </button>
+              )}
             </div>
 
             {/* Mobile Appearance Controls */}
@@ -774,6 +819,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         onClose={() => setPaletteOpen(false)}
         companies={companies}
       />
+
+      {isOwner && (
+        <OwnerAccessDrawer
+          open={accessOpen}
+          onClose={() => setAccessOpen(false)}
+        />
+      )}
 
       <FloatingScrollButtons />
     </div>

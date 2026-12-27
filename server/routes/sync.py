@@ -7,10 +7,23 @@ from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..services.cloud_access import (
+    CloudAccessError,
+    add_allowed_email,
+    list_allowed_emails,
+    remove_allowed_email,
+)
 from ..services.cloud_sync import get_sync_logs, get_sync_status, preview_sync, push_sync
 from ..services.ops_jobs import start_ops_job
 
 router = APIRouter(prefix='/api/sync', tags=['sync'])
+cloud_access_router = APIRouter(prefix='/api/cloud', tags=['cloud-access'])
+
+
+class AllowedEmailBody(BaseModel):
+    model_config = ConfigDict(extra='ignore')
+    email: str
+    label: Optional[str] = Field(default='Invited')
 
 
 class SyncRequestBody(BaseModel):
@@ -79,3 +92,30 @@ def api_sync_logs(
     ticker: Optional[str] = Query(default=None),
 ):
     return {'items': get_sync_logs(limit=limit, status=status, ticker=ticker)}
+
+
+@cloud_access_router.get('/allowed-emails')
+def api_cloud_list_allowed_emails():
+    try:
+        items = list_allowed_emails()
+        return {'items': items, 'count': len(items)}
+    except CloudAccessError as exc:
+        return JSONResponse(status_code=exc.status_code, content={'error': exc.message})
+
+
+@cloud_access_router.post('/allowed-emails')
+def api_cloud_add_allowed_email(body: AllowedEmailBody):
+    try:
+        item = add_allowed_email(body.email, body.label)
+        return {'item': item}
+    except CloudAccessError as exc:
+        return JSONResponse(status_code=exc.status_code, content={'error': exc.message})
+
+
+@cloud_access_router.delete('/allowed-emails/{email:path}')
+def api_cloud_remove_allowed_email(email: str):
+    try:
+        res = remove_allowed_email(email)
+        return res
+    except CloudAccessError as exc:
+        return JSONResponse(status_code=exc.status_code, content={'error': exc.message})

@@ -7,6 +7,8 @@ interface AuthContextValue {
   user: User | null;
   profile: UserProfile | null;
   loading: boolean;
+  isOwner: boolean;
+  setIsOwner: (v: boolean) => void;
   signInWithGoogle: (redirectPath?: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -15,6 +17,8 @@ const AuthContext = createContext<AuthContextValue>({
   user: null,
   profile: null,
   loading: false,
+  isOwner: false,
+  setIsOwner: () => {},
   signInWithGoogle: async () => {},
   signOut: async () => {},
 });
@@ -23,6 +27,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(Boolean(supabase));
+  const [isOwner, setIsOwner] = useState(false);
 
   const fetchProfile = async (u: User | null) => {
     if (!supabase || !u) {
@@ -62,6 +67,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       const u = session?.user ?? null;
       setUser(u);
+      if (!u) setIsOwner(false);
       void fetchProfile(u);
       setLoading(false);
     });
@@ -84,10 +90,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await supabase.auth.signOut();
     setUser(null);
     setProfile(null);
+    setIsOwner(false);
   };
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, signInWithGoogle, signOut }}>
+    <AuthContext.Provider value={{ user, profile, loading, isOwner, setIsOwner, signInWithGoogle, signOut }}>
       {children}
     </AuthContext.Provider>
   );

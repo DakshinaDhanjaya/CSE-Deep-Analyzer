@@ -11,7 +11,7 @@ const GATE_ENABLED = String(env.VITE_PRIVATE_ACCESS_GATE ?? 'true').toLowerCase(
 type AccessState = 'checking' | 'signed_out' | 'allowed' | 'denied';
 
 export default function PrivateAccessGate({ children }: { children: React.ReactNode }) {
-  const { user, loading: authLoading, signInWithGoogle, signOut } = useAuth();
+  const { user, loading: authLoading, setIsOwner, signInWithGoogle, signOut } = useAuth();
   const [accessState, setAccessState] = useState<AccessState>('checking');
   const [checkError, setCheckError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
@@ -19,6 +19,7 @@ export default function PrivateAccessGate({ children }: { children: React.ReactN
   useEffect(() => {
     if (!GATE_ENABLED) {
       setAccessState('allowed');
+      setIsOwner(false);
       return;
     }
     if (authLoading) {
@@ -27,35 +28,53 @@ export default function PrivateAccessGate({ children }: { children: React.ReactN
     }
     if (!supabase || !user) {
       setAccessState('signed_out');
+      setIsOwner(false);
       setCheckError(null);
       return;
     }
 
     let cancelled = false;
     setAccessState('checking');
+    setIsOwner(false);
     setCheckError(null);
 
     Promise.resolve(supabase.rpc('is_allowed_user'))
-      .then(({ data, error }) => {
+      .then(async ({ data, error }) => {
         if (cancelled) return;
         if (error) {
           // Fail closed if the allowlist RPC errors or has not been migrated yet.
           setCheckError('Unable to verify account access right now.');
+          setIsOwner(false);
           setAccessState('denied');
           return;
         }
-        setAccessState(data === true ? 'allowed' : 'denied');
+        if (data !== true) {
+          setIsOwner(false);
+          setAccessState('denied');
+          return;
+        }
+        // Only check owner role after authenticated AND allowlisted; fail closed on error.
+        try {
+          const ownerRes = await supabase!.rpc('is_owner_user');
+          if (!cancelled) {
+            setIsOwner(!ownerRes.error && ownerRes.data === true);
+          }
+        } catch {
+          if (!cancelled) setIsOwner(false);
+        }
+        if (!cancelled) setAccessState('allowed');
       })
       .catch(() => {
         if (cancelled) return;
         setCheckError('Unable to verify account access right now.');
+        setIsOwner(false);
         setAccessState('denied');
       });
 
     return () => {
       cancelled = true;
     };
-  }, [user, authLoading]);
+  }, [user, authLoading, setIsOwner]);
 
   if (!GATE_ENABLED || accessState === 'allowed') {
     return <>{children}</>;

@@ -19,6 +19,7 @@ import { getBadgeClass, useThemeTokens } from '../theme.js';
 import { useOpsJobs } from '../lib/useOpsJobs.js';
 import { ActiveJobsBar, JobStatusPill } from './ActiveJobsBar.js';
 import MacroControlPanel from './MacroControlPanel.js';
+import CloudAccessCard from './CloudAccessCard.js';
 import { AuditDrawer, InfoHint, SectionCard } from './ui/MetricHelp.js';
 import { PageHeader, PageShell, StatusBadge } from './ui/PagePrimitives.js';
 
@@ -587,6 +588,8 @@ export default function SystemPage() {
           </div>
         </div>
       </SectionCard>
+
+      <CloudAccessCard />
 
       {/* SECTION 4 — Database Maintenance, Performance Profile & Extra Handling */}
       <SectionCard

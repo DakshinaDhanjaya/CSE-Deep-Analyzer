@@ -92,6 +92,7 @@ def create_app(serve_static: bool = False) -> FastAPI:
     app.include_router(extraction_tier3.keys_router)
     app.include_router(qualitative.router)
     app.include_router(sync.router)
+    app.include_router(sync.cloud_access_router)
     app.include_router(sync_hub.router)
     app.include_router(ops_jobs.router)
     app.include_router(audit.router)
