@@ -751,7 +751,7 @@ def _finalize_scored_record(
         sc.net_rr_ratio = None
         sc.net_upside_pct = None
 
-    # Part A #3: Block speculative R:R on Stage 4 + Caution/High Risk + Forensic/Value Trap/MDD>=50
+    # Keep forensic flag for macro-band hygiene (L936), while suppressing trade targets / Net R:R for ALL Stage 4
     stage4_forensic_block = (
         isinstance(sc.market_stage, str)
         and sc.market_stage.startswith('Stage 4')
@@ -762,7 +762,7 @@ def _finalize_scored_record(
             or (max_dd_val is not None and float(max_dd_val) >= 50.0)
         )
     )
-    if stage4_forensic_block:
+    if isinstance(sc.market_stage, str) and sc.market_stage.startswith('Stage 4'):
         sc.target_price = None
         sc.net_rr_ratio = None
         sc.net_upside_pct = None
@@ -1095,6 +1095,11 @@ def recompute_all_scores() -> Dict[str, Any]:
     try:
         repair_orphan_symbols()
         try:
+            from ..db.companies import reconcile_company_fiscal_year_end_months
+            reconcile_company_fiscal_year_end_months()
+        except Exception:
+            pass
+        try:
             from scripts.technical_analysis import refresh_stale_technical_signals
             refresh_stale_technical_signals()
         except Exception:
@@ -1114,6 +1119,7 @@ def recompute_all_scores() -> Dict[str, Any]:
             latest_px_map[comp.symbol] = cpx.close if cpx else None
 
         reports_cache: Dict[str, List[Any]] = {}
+        effective_reports_map: Dict[str, List[Any]] = {}
 
         _recompute_status['total'] = len(companies)
         raw_computed: List[ScoreRecord] = []
@@ -1127,6 +1133,7 @@ def recompute_all_scores() -> Dict[str, Any]:
                     own_reports = list_reports_by_symbol(company.symbol)
                     reports_cache[company.symbol] = own_reports
                 reports = _resolve_effective_reports(company.symbol, own_reports, reports_cache)
+                effective_reports_map[company.symbol] = reports
                 prices = get_prices_by_symbol(company.symbol)
                 prices_map[company.symbol] = prices
                 price_bars_count_map[company.symbol] = len(prices)
@@ -1231,6 +1238,13 @@ def recompute_all_scores() -> Dict[str, Any]:
             stem = base_symbol(sc.symbol)
             has_voting_sibling = f'{stem}.N0000' in comp_map
             t_pair = tech_pair_map.get(sc.symbol)
+            eff_reps = effective_reports_map.get(sc.symbol) or reports_cache.get(sc.symbol, ())
+            eff_usable_rep = rep_map.get(sc.symbol)
+            if eff_reps:
+                _eff_bundle = select_scoring_reports(eff_reps)
+                if _eff_bundle.latest_annual_or_ttm is not None:
+                    _lat = _eff_bundle.latest_annual_or_ttm
+                    eff_usable_rep = _lat.model_dump() if hasattr(_lat, 'model_dump') else _lat
             finalized.append(
                 _finalize_scored_record(
                     sc,
@@ -1239,7 +1253,7 @@ def recompute_all_scores() -> Dict[str, Any]:
                     price_bars_count=price_bars_count_map.get(sc.symbol, 0),
                     has_voting_sibling=has_voting_sibling,
                     tv=tv_map.get(sc.symbol, {}),
-                    usable_rep=rep_map.get(sc.symbol),
+                    usable_rep=eff_usable_rep,
                     tech_sig=t_pair[0] if t_pair else None,
                     prev_tech_sig=t_pair[1] if t_pair else None,
                     qual_sum=qual_map.get(sc.symbol),
@@ -1248,7 +1262,7 @@ def recompute_all_scores() -> Dict[str, Any]:
                     prices=prices_map.get(sc.symbol, ()),
                     aspi_prices=aspi_prices,
                     raw_rs_out=raw_rs_map,
-                    reports=reports_cache.get(sc.symbol, ()),
+                    reports=eff_reps,
                     valid_market_dates=valid_market_dates,
                 )
             )

@@ -48,12 +48,12 @@ def test_prices_upsert_and_conflict_handling(memory_db: sqlite3.Connection) -> N
     cnt = upsert_prices_bulk(
         [
             PriceBar(symbol='COMB.N0000', date='2026-01-02', open=100, high=105, low=99, close=103, volume=50000, turnover=5150000),
-            PriceBar(symbol='COMB.N0000', date='2026-01-03', open=103, high=108, low=102, close=107, volume=62000, turnover=6634000),
+            PriceBar(symbol='COMB.N0000', date='2026-01-05', open=103, high=108, low=102, close=107, volume=62000, turnover=6634000),
         ]
     )
     assert cnt == 2
 
-    upsert_prices_bulk([PriceBar(symbol='COMB.N0000', date='2026-01-03', close=109, volume=70000, turnover=7630000)])
+    upsert_prices_bulk([PriceBar(symbol='COMB.N0000', date='2026-01-05', close=109, volume=70000, turnover=7630000)])
     series = get_prices_by_symbol('COMB.N0000')
     assert len(series) == 2
     latest = get_latest_price('COMB.N0000')

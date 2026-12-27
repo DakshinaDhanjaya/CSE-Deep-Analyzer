@@ -56,11 +56,18 @@ def test_companies_financials_screener_signals_portfolio_backtest(client: TestCl
     assert sync_res.status_code == 200
     assert sync_res.json()['count'] == 1
 
-    start = datetime.now(timezone.utc) - timedelta(days=90)
+    start = datetime.now(timezone.utc) - timedelta(days=120)
+    trade_dates = []
+    offset = 0
+    while len(trade_dates) < 70:
+        d = start + timedelta(days=offset)
+        offset += 1
+        if d.weekday() < 5:
+            trade_dates.append(d.strftime('%Y-%m-%d'))
     bars = [
         PriceBar(
             symbol='TEST.N0000',
-            date=(start + timedelta(days=i)).strftime('%Y-%m-%d'),
+            date=trade_dates[i],
             open=100 + i * 0.2,
             high=101 + i * 0.2,
             low=99 + i * 0.2,

@@ -971,6 +971,7 @@ def verify_and_persist_tier3(
         stored_reports=stored_reports,
         fye_month=fiscal_year_end_month,
         is_financial=(profile_name in ('bank', 'finance', 'insurance') or is_investment_trust_or_holding(company)),
+        latest_price=latest_px.close if latest_px else None,
     )
     blocking = [i for i in issues if i.severity == 'error']
     if blocking:

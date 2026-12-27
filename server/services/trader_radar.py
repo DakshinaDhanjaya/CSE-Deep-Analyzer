@@ -1,4 +1,5 @@
 import math
+from datetime import date as _date, timedelta as _timedelta
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from .math_utils import (
     compute_downside_vol_and_drawdown,
@@ -94,6 +95,29 @@ def _compute_tr_series(bars: Sequence[Dict[str, Any]]) -> List[float]:
     return trs
 
 
+def _lookup_aspi_on_or_before(
+    aspi_by_date: Dict[str, float],
+    target_date: str,
+    max_days_back: int = 5,
+) -> Optional[float]:
+    """Return ASPI close on ``target_date``, or nearest prior trading date within ``max_days_back`` days."""
+    if not target_date:
+        return None
+    exact = aspi_by_date.get(target_date)
+    if exact is not None:
+        return exact
+    try:
+        dt = _date.fromisoformat(str(target_date)[:10])
+    except ValueError:
+        return None
+    for delta in range(1, max_days_back + 1):
+        cand = (dt - _timedelta(days=delta)).isoformat()
+        val = aspi_by_date.get(cand)
+        if val is not None:
+            return val
+    return None
+
+
 def _compute_window_return(
     stock_bars: Sequence[Dict[str, Any]],
     aspi_by_date: Dict[str, float],
@@ -107,12 +131,11 @@ def _compute_window_return(
     if start_bar['close'] <= 0:
         return None
     stock_ret = ((end_bar['close'] - start_bar['close']) / start_bar['close']) * 100.0
-    aspi_end = aspi_by_date.get(end_bar['date'])
-    aspi_start = aspi_by_date.get(start_bar['date'])
+    aspi_end = _lookup_aspi_on_or_before(aspi_by_date, end_bar['date'])
+    aspi_start = _lookup_aspi_on_or_before(aspi_by_date, start_bar['date'])
     if aspi_end is not None and aspi_start is not None and aspi_start > 0:
         aspi_ret = ((aspi_end - aspi_start) / aspi_start) * 100.0
         return stock_ret - aspi_ret
-    # Avoid comparing mismatched trading dates between illiquid stock bars and ASPI.
     return None
 
 
@@ -130,8 +153,8 @@ def _compute_shifted_window_return(
     start_bar = stock_bars[start_idx]
     if start_bar['close'] <= 0:
         return None
-    aspi_end = aspi_by_date.get(end_bar['date'])
-    aspi_start = aspi_by_date.get(start_bar['date'])
+    aspi_end = _lookup_aspi_on_or_before(aspi_by_date, end_bar['date'])
+    aspi_start = _lookup_aspi_on_or_before(aspi_by_date, start_bar['date'])
     if aspi_end is None or aspi_start is None or aspi_start <= 0:
         return None
     stock_ret = ((end_bar['close'] - start_bar['close']) / start_bar['close']) * 100.0
@@ -407,17 +430,7 @@ def classify_action_and_playbooks(
     out['action_status'] = action_status
     out['action_reason'] = action_reason
     out['playbooks'] = playbooks
-    mdd_252 = radar.get('max_drawdown_252d')
-    stage4_forensic_block = (
-        isinstance(market_stage, str)
-        and market_stage.startswith('Stage 4')
-        and safety_tier in ('Caution', 'High Risk')
-        and (
-            beneish_flag
-            or value_trap_flag
-            or (mdd_252 is not None and float(mdd_252) >= 50.0)
-        )
-    )
+    is_stage4 = isinstance(market_stage, str) and market_stage.startswith('Stage 4')
     if action_status == 'AVOID / EXIT' or rating in ('Sell', 'Strong Sell') or safety_tier == 'High Risk':
         out['target_price'] = None
         out['net_rr_ratio'] = None
@@ -430,7 +443,7 @@ def classify_action_and_playbooks(
             out['rr_invalid_reason'] = 'Value Trap'
         else:
             out['rr_invalid_reason'] = 'High Risk'
-    elif stage4_forensic_block:
+    elif is_stage4:
         out['target_price'] = None
         out['net_rr_ratio'] = None
         out['net_upside_pct'] = None

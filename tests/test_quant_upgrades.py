@@ -441,7 +441,9 @@ def test_strong_fund_stage4_is_wait_for_breakout_not_avoid() -> None:
         red_flags=[],
     )
     assert out['action_status'] == 'WAIT FOR BREAKOUT'
-    assert out['target_price'] == 150.0
+    assert out['target_price'] is None
+    assert out['net_rr_ratio'] is None
+    assert out['rr_invalid_reason'] == 'Stage 4'
 
 
 def test_buy_now_blocked_on_distribution_or_cross_check_warning() -> None:

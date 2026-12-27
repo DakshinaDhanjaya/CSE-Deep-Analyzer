@@ -1017,6 +1017,11 @@ def extract_pdf(
                     unit_multiplier=1,
                 )
 
+    _eff_latest_px: Optional[float] = None
+    if latest_prices_by_symbol and eff_symbol:
+        _eff_latest_px = latest_prices_by_symbol.get(eff_symbol)
+    if _eff_latest_px is None and prices:
+        _eff_latest_px = prices[-1].close
     comp_fp_col = next((c for c in flat_fp_cols if c.period_role == 'comparative'), None)
     issues, val_inputs = run_validation_suite(
         group_current=group_cur,
@@ -1038,6 +1043,7 @@ def extract_pdf(
         comparative_fp_month=comp_fp_col.month if comp_fp_col else None,
         fye_month=fye_month,
         is_financial=(profile_used in ('bank', 'finance', 'insurance')),
+        latest_price=_eff_latest_px,
     )
 
     if not ablate_fields and any(
@@ -1112,6 +1118,7 @@ def extract_pdf(
                 comparative_fp_month=comp_fp_col.month if comp_fp_col else None,
                 fye_month=fye_month,
                 is_financial=(profile_used in ('bank', 'finance', 'insurance')),
+                latest_price=_eff_latest_px,
             )
             t2_err_count = sum(1 for i in t2_issues if i.severity == 'error')
             if t2_err_count < t1_err_count and not any(i.code == 'level_mismatch' and i.severity == 'error' for i in t2_issues):
@@ -1439,6 +1446,7 @@ def bridge_gemini_extraction_to_report(
         provenance={},
         stored_reports=stored,
         fye_month=fye_month,
+        latest_price=latest_prices.get(company.symbol) or fallback_px,
     )
     if fiscal_year is not None:
         future_err = check_implausible_period(

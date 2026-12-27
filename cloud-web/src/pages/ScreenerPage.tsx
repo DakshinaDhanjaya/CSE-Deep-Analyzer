@@ -1810,7 +1810,7 @@ export default function ScreenerPage() {
               </Link>
               <span className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold shrink-0 ${ratingBadgeClass(it.rating)}`}>{it.rating}</span>
             </div>
-            <div className="grid grid-cols-4 gap-2 text-[11px] font-mono">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono">
               <div><div className="text-slate-400 text-[9px]">Score</div>{fmtNum(it.composite, 1)}</div>
               <div><div className="text-slate-400 text-[9px]">MoS%</div>{fmtSigned(it.mos_pct, 1, '%')}</div>
               <div><div className="text-slate-400 text-[9px]">RS</div>{it.rs_rating ?? '—'}</div>

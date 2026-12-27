@@ -744,7 +744,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 end={to === '/'}
                 onClick={() => setMobileOpen(false)}
                 className={({ isActive }) =>
-                  `flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[14px] text-[10px] font-medium transition-colors ${
+                  `flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 min-w-0 rounded-[14px] text-[10px] leading-tight font-medium transition-colors ${
                     isActive
                       ? 'text-[var(--accent-text)] bg-[var(--accent)]/12'
                       : 'text-[var(--text-secondary)]'
@@ -752,18 +752,18 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 }
               >
                 <Icon size={17} />
-                <span className="truncate max-w-full">{label}</span>
+                <span className="truncate max-w-full leading-tight">{label}</span>
               </NavLink>
             ))}
             <button
               type="button"
               onClick={() => setMobileOpen((v) => !v)}
-              className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[14px] text-[10px] font-medium transition-colors ${
+              className={`flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 min-w-0 rounded-[14px] text-[10px] leading-tight font-medium transition-colors ${
                 mobileOpen ? 'text-[var(--accent-text)] bg-[var(--accent)]/12' : 'text-[var(--text-secondary)]'
               }`}
             >
               <MoreHorizontal size={17} />
-              <span>More</span>
+              <span className="truncate max-w-full leading-tight">More</span>
             </button>
           </div>
         </nav>

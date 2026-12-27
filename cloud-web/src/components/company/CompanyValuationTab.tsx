@@ -63,7 +63,9 @@ export default function CompanyValuationTab({
   const justifiedPbEst = q.bankJustifiedPb != null && bvps != null && bvps > 0
     ? q.bankJustifiedPb * bvps * (isNonVoting ? 0.85 : 1)
     : null;
-  const lynchEst = numM('lynch_fv') ?? (eps != null && eps > 0 ? eps * Math.min(20, Math.max(6, (q.epsCagr5y ?? 0.08) * 100 + (ratio?.div_yield ?? 0))) * (isNonVoting ? 0.85 : 1) : null);
+  const lynchEst = finSector
+    ? null
+    : (numM('lynch_fv') ?? (eps != null && eps > 0 ? eps * Math.min(15, Math.max(6, (q.epsCagr5y ?? 0.08) * 100 + (ratio?.div_yield ?? 0))) * (isNonVoting ? 0.85 : 1) : null));
   const ddmEst = numM('ddm_fv') ?? (dps != null && dps > 0 && ke > 0.06 ? (dps * 1.05) / (ke - 0.05) * (isNonVoting ? 0.85 : 1) : null);
   const ncavEst = !finSector ? numM('ncavps') : null;
   const sectorPeEst = numM('sector_pe_fv') ?? null;
@@ -71,7 +73,7 @@ export default function CompanyValuationTab({
   const models = [
     { name: 'Graham Number', term: 'graham', val: grahamEst, excluded: finSector, note: finSector ? 'Not applicable for financial institutions' : '√(22.5 × EPS × BVPS)' },
     { name: 'NCAVPS (Net-Net)', term: 'ncavps', val: ncavEst, excluded: finSector, note: '(Current Assets − Total Liabilities) / Shares' },
-    { name: 'Peter Lynch Fair Value', term: 'lynch', val: lynchEst, excluded: false, note: 'EPS scaled by sustainable growth & dividend yield' },
+    { name: 'Peter Lynch Fair Value', term: 'lynch', val: lynchEst, excluded: finSector, note: finSector ? 'Not applicable for financial institutions' : 'EPS scaled by sustainable growth & dividend yield (capped at 15×)' },
     { name: 'Dividend Discount (DDM)', term: 'ddm', val: ddmEst, excluded: false, note: 'Discounted dividend stream at Cost of Equity' },
     { name: 'Bank Justified P/B', term: 'justified p/b', val: justifiedPbEst, excluded: !finSector && justifiedPbEst == null, note: q.bankJustifiedPb != null ? `Justified ${q.bankJustifiedPb.toFixed(2)}× × BVPS` : '(ROE − g) / (Ke − g)' },
     { name: 'Sector P/E Anchor', term: 'sector p/e', val: sectorPeEst, excluded: false, note: 'Peer median P/E × normalized EPS' },

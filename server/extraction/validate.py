@@ -44,6 +44,7 @@ def run_validation_suite(
     fye_month: Optional[int] = None,
     is_financial: bool = False,
     currency: Optional[str] = None,
+    latest_price: Optional[float] = None,
 ) -> Tuple[List[ValidationIssue], ValidatorInputs]:
     issues: List[ValidationIssue] = []
     mult = int(unit_multiplier or 1)
@@ -278,6 +279,31 @@ def run_validation_suite(
     attr_profit = p_owners if p_owners is not None else p_period
     implied_eps: Optional[float] = None
     eps_diff_pct: Optional[float] = None
+
+    # DPS scale / plausibility guard (blocks dividends_paid leaks & >40% implied yield typos like TJL 202.0)
+    dps_val = primary.get('dividends_per_share')
+    div_paid_val = primary.get('dividends_paid')
+    if dps_val is not None and dps_val > 0:
+        dps_yield_implausible = latest_price is not None and latest_price > 0 and dps_val > float(latest_price) * 0.40
+        dps_abs_implausible = dps_val > 100.0 and (latest_price is None or float(latest_price) < 500.0)
+        dps_paid_leak = (
+            div_paid_val is not None
+            and abs(float(div_paid_val)) >= 1000.0
+            and abs(float(dps_val) - abs(float(div_paid_val)) / 1000.0) / max(float(dps_val), 1.0) <= 0.01
+        )
+        if dps_yield_implausible or dps_abs_implausible or dps_paid_leak:
+            if dps_paid_leak:
+                reason = f'matches abs(dividends_paid)/1000 ({abs(float(div_paid_val)) / 1000.0:,.2f})'
+            elif dps_yield_implausible:
+                reason = f'exceeds 40% of latest price ({float(latest_price):,.2f}, implied yield {dps_val / float(latest_price) * 100.0:.1f}%)'
+            else:
+                reason = f'exceeds 100.00/share with price < 500'
+            issues.append(
+                ValidationIssue(
+                    code='dps_scale_implausible',
+                    message=f'Dividends per share ({dps_val:,.2f}) looks mis-scaled: {reason}',
+                )
+            )
 
     if eps_b is not None and attr_profit is not None:
         if abs(eps_b) > 0.05 and abs(attr_profit) > 0 and ((eps_b > 0) != (attr_profit > 0)):

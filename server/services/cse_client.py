@@ -11,7 +11,129 @@ logger = logging.getLogger(__name__)
 
 MAX_CACHE_ENTRIES = 512
 RETRIABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+SL_TZ = timezone(timedelta(hours=5, minutes=30))
+# Fixed Sri Lankan mercantile holidays observed by CSE (month, day).
+SL_FIXED_HOLIDAYS = frozenset({
+    (1, 1),    # New Year's Day (if declared/mercantile)
+    (2, 4),    # Independence Day
+    (4, 13),   # Sinhala & Tamil New Year Eve
+    (4, 14),   # Sinhala & Tamil New Year Day
+    (5, 1),    # May Day
+    (12, 25),  # Christmas Day
+})
+# Extensible set of variable CSE/CDS closures (Poya days, special holidays) as 'YYYY-MM-DD'.
+SL_SPECIAL_HOLIDAYS: Set[str] = {
+    # Official 2026 CSE/CDS non-fixed market holidays
+    '2026-01-15',  # Thai Pongal
+    '2026-03-02',  # Medin Poya
+    '2026-04-01',  # Bak Poya
+    '2026-04-03',  # Good Friday
+    '2026-05-28',  # Hadji
+    '2026-06-29',  # Poson Poya
+    '2026-07-29',  # Esala Poya
+    '2026-08-26',  # Milad-un-Nabi
+    '2026-08-27',  # Nikini Poya
+    '2026-11-24',  # Il Poya
+    '2026-12-23',  # Unduwap Poya
+    # Official 2027 CSE/CDS non-fixed market holidays
+    '2027-01-15',  # Thai Pongal
+    '2027-01-22',  # Duruthu Poya
+    '2027-03-10',  # Eid-ul-Fitr
+    '2027-03-22',  # Medin Poya
+    '2027-03-26',  # Good Friday
+    '2027-04-20',  # Bak Poya
+    '2027-05-17',  # Hadji
+    '2027-05-19',  # Vesak Poya
+    '2027-05-20',  # Day after Vesak
+    '2027-06-18',  # Poson Poya
+    '2027-08-16',  # Nikini Poya
+    '2027-09-15',  # Binara Poya
+    '2027-10-15',  # Vap Poya
+    '2027-10-28',  # Deepawali
+    '2027-12-13',  # Unduwap Poya
+}
+_TRADE_DATE_KEYS = ('tradeDate', 'marketDate', 'lastTradedDate', 'lastTradedTime', 'trade_date', 'sessionDate', 'date')
 _shared_client: Optional[httpx.AsyncClient] = None
+
+
+def _is_non_trading_day(d) -> bool:
+    """Return True for weekends, fixed SL mercantile holidays, or special CSE closures."""
+    return (
+        d.weekday() >= 5
+        or (d.month, d.day) in SL_FIXED_HOLIDAYS
+        or d.isoformat() in SL_SPECIAL_HOLIDAYS
+    )
+
+
+def _snap_to_weekday(d) -> str:
+    """Walk backward past weekends and Sri Lankan mercantile/special holidays."""
+    for _ in range(14):
+        if not _is_non_trading_day(d):
+            break
+        d = d - timedelta(days=1)
+    return d.isoformat()
+
+
+def _parse_payload_date(val: Any):
+    """Parse CSE API date/timestamp values (ISO, epoch ms/s, DD/MM/YYYY) into an Asia/Colombo date."""
+    if val is None:
+        return None
+    if isinstance(val, (int, float)) and math.isfinite(float(val)):
+        ts = float(val)
+        if ts > 1e12:
+            ts /= 1000.0
+        if ts > 1e9:
+            return datetime.fromtimestamp(ts, tz=SL_TZ).date()
+        return None
+    s = str(val).strip()
+    if not s:
+        return None
+    if s.isdigit():
+        return _parse_payload_date(int(s))
+    try:
+        iso = s.replace('Z', '+00:00')
+        if len(iso) == 10 and iso[4] == '-' and iso[7] == '-':
+            return datetime.fromisoformat(iso).date()
+        dt = datetime.fromisoformat(iso)
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(SL_TZ)
+        return dt.date()
+    except ValueError:
+        pass
+    for fmt in ('%d/%m/%Y', '%d-%m-%Y', '%Y/%m/%d'):
+        try:
+            return datetime.strptime(s[:10], fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def resolve_cse_trading_date(
+    payload: Optional[Dict[str, Any]] = None,
+    *,
+    now_dt: Optional[datetime] = None,
+) -> str:
+    """Resolve the CSE trading date (Mon-Fri, excl. SL holidays, YYYY-MM-DD) in Asia/Colombo (UTC+05:30).
+
+    Prefers an explicit market/trade date from the CSE API payload when present.
+    Otherwise snaps current Asia/Colombo time backward past weekends, fixed Sri Lankan
+    mercantile holidays (01-01, 02-04, 04-13, 04-14, 05-01, 12-25), and SL_SPECIAL_HOLIDAYS
+    (and before 09:30 SL open, steps back at least one calendar day first).
+    """
+    if isinstance(payload, dict):
+        for key in _TRADE_DATE_KEYS:
+            parsed = _parse_payload_date(payload.get(key))
+            if parsed is not None:
+                return _snap_to_weekday(parsed)
+
+    now_utc = now_dt if now_dt is not None else datetime.now(timezone.utc)
+    if now_utc.tzinfo is None:
+        now_utc = now_utc.replace(tzinfo=timezone.utc)
+    sl_now = now_utc.astimezone(SL_TZ)
+    d = sl_now.date()
+    if (sl_now.hour, sl_now.minute) < (9, 30) and d.weekday() == 0:
+        d = d - timedelta(days=3)
+    return _snap_to_weekday(d)
 
 
 def _get_shared_client() -> httpx.AsyncClient:
@@ -303,7 +425,7 @@ async def get_daily_market_summary() -> Dict[str, Any]:
         spp_prev = float(prev.get('spp') or spp_today or 1)
         turnover_val = float(today.get('marketTurnover') or 0)
 
-        today_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        today_date = resolve_cse_trading_date(today)
         if asi_today > 0:
             upsert_prices_bulk(
                 [
@@ -363,7 +485,7 @@ async def get_trade_summary() -> Any:
     data = await fetch_cse_endpoint('tradeSummary', ttl_sec=SHORT_TTL_SEC)
     items = data.get('reqTradeSummery') if isinstance(data, dict) else None
     if isinstance(items, list) and items:
-        today_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        today_date = resolve_cse_trading_date(data)
         bars: List[PriceBar] = []
         companies: List[CompanyRecord] = []
         for item in items:
@@ -489,7 +611,7 @@ async def get_company_info_summary(symbol: str) -> Dict[str, Any]:
                 [
                     PriceBar(
                         symbol=clean,
-                        date=datetime.now(timezone.utc).strftime('%Y-%m-%d'),
+                        date=resolve_cse_trading_date(info),
                         open=float(info['open']) if info.get('open') is not None else None,
                         high=float(info['hiTrade']) if info.get('hiTrade') is not None else None,
                         low=float(info['lowTrade']) if info.get('lowTrade') is not None else None,

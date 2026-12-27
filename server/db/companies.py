@@ -140,9 +140,97 @@ def set_company_fiscal_year_end_month(symbol: str, fiscal_year_end_month: int) -
         )
         ccols = {c[1] for c in db.execute('PRAGMA table_info(companies)').fetchall()}
         if 'sync_status' in ccols:
-            from datetime import datetime, timezone
-            now_iso = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+            now_iso = _now_iso()
             db.execute(
                 "UPDATE companies SET sync_status = 'pending', updated_at = ? WHERE symbol = ?",
                 (now_iso, canon),
             )
+
+
+def reconcile_company_fiscal_year_end_months(db=None) -> int:
+    """Reconcile stale/wrong companies.fiscal_year_end_month from verified Annual reports.
+
+    Uses the latest verified ('valid' + 'auto_verified') Annual report period_end_date
+    months per company (requiring agreement across the latest 2 verified Annual filings,
+    or accepting the latest single filing when the current value is NULL or clearly
+    invalid/non-quarter-end). Marks updated rows sync_status='pending'.
+    """
+    conn = db if db is not None else get_db()
+    rcols = {c[1] for c in conn.execute('PRAGMA table_info(reports)').fetchall()}
+    if 'period_end_date' not in rcols or 'period' not in rcols:
+        return 0
+    has_ext_status = 'extraction_status' in rcols
+    status_clause = (
+        "status = 'valid' AND extraction_status = 'auto_verified'"
+        if has_ext_status
+        else "status = 'valid'"
+    )
+    rows = conn.execute(
+        f"""
+        SELECT symbol, fiscal_year, period_end_date
+        FROM reports
+        WHERE period = 'Annual'
+          AND {status_clause}
+          AND period_end_date IS NOT NULL
+          AND length(period_end_date) >= 10
+        ORDER BY symbol ASC, fiscal_year DESC, period_end_date DESC
+        """
+    ).fetchall()
+
+    by_symbol: dict[str, list[int]] = {}
+    for row in rows:
+        sym = row['symbol'] if hasattr(row, 'keys') else row[0]
+        ped = str(row['period_end_date'] if hasattr(row, 'keys') else row[2])[:10]
+        try:
+            parts = ped.split('-')
+            yr, mo, dy = int(parts[0]), int(parts[1]), int(parts[2])
+            if not (1 <= mo <= 12 and 1 <= dy <= 31):
+                continue
+            # Ignore obvious parser off-by-one Jan-1 / Apr-1 dates when determining true FYE
+            if (mo == 4 and dy == 1) or (mo == 1 and dy == 1):
+                continue
+            by_symbol.setdefault(sym, []).append(mo)
+        except (ValueError, IndexError):
+            continue
+
+    comp_rows = conn.execute(
+        'SELECT symbol, fiscal_year_end_month FROM companies'
+    ).fetchall()
+    ccols = {c[1] for c in conn.execute('PRAGMA table_info(companies)').fetchall()}
+    has_sync = 'sync_status' in ccols
+    has_upd = 'updated_at' in ccols
+    now_iso = _now_iso()
+    updated = 0
+
+    with transaction(conn):
+        for cr in comp_rows:
+            sym = cr['symbol'] if hasattr(cr, 'keys') else cr[0]
+            cur_fye = cr['fiscal_year_end_month'] if hasattr(cr, 'keys') else cr[1]
+            months = by_symbol.get(sym)
+            if not months:
+                continue
+            target_fye: Optional[int] = None
+            if len(months) >= 2 and months[0] == months[1]:
+                target_fye = months[0]
+            elif len(months) >= 1 and (cur_fye is None or cur_fye not in (3, 6, 9, 12)):
+                target_fye = months[0]
+            elif len(months) == 1 and months[0] in (3, 6, 9, 12) and cur_fye != months[0]:
+                target_fye = months[0]
+            if target_fye is not None and target_fye != cur_fye:
+                if has_sync and has_upd:
+                    conn.execute(
+                        "UPDATE companies SET fiscal_year_end_month = ?, sync_status = 'pending', updated_at = ? WHERE symbol = ?",
+                        (target_fye, now_iso, sym),
+                    )
+                elif has_sync:
+                    conn.execute(
+                        "UPDATE companies SET fiscal_year_end_month = ?, sync_status = 'pending' WHERE symbol = ?",
+                        (target_fye, sym),
+                    )
+                else:
+                    conn.execute(
+                        'UPDATE companies SET fiscal_year_end_month = ? WHERE symbol = ?',
+                        (target_fye, sym),
+                    )
+                updated += 1
+    return updated

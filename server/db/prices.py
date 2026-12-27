@@ -1,8 +1,20 @@
+import logging
 import math
+from datetime import date as _date
 from typing import List, Optional
 from ..models import PriceBar
 from ..services.symbols import canonicalize_symbol
 from .connection import get_db, transaction
+
+logger = logging.getLogger(__name__)
+
+
+def _is_weekend_date(date_str: str) -> bool:
+    """Return True if YYYY-MM-DD falls on Saturday (5) or Sunday (6)."""
+    try:
+        return _date.fromisoformat(str(date_str)[:10]).weekday() >= 5
+    except ValueError:
+        return False
 
 
 def _row_to_bar(row) -> PriceBar:
@@ -49,9 +61,13 @@ def upsert_prices_bulk(bars: List[PriceBar]) -> int:
         return 0
     db = get_db()
     count = 0
+    skipped_weekend = 0
     with transaction(db):
         for bar in bars:
             if not bar.symbol or not bar.date or not math.isfinite(bar.close):
+                continue
+            if _is_weekend_date(bar.date):
+                skipped_weekend += 1
                 continue
             db.execute(
                 """INSERT INTO prices (symbol, date, open, high, low, close, volume, turnover)
@@ -75,6 +91,8 @@ def upsert_prices_bulk(bars: List[PriceBar]) -> int:
                 },
             )
             count += 1
+    if skipped_weekend > 0:
+        logger.warning('Rejected %d weekend (Sat/Sun) price bar(s) at DB write boundary', skipped_weekend)
     return count
 
 

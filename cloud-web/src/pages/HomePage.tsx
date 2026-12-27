@@ -77,8 +77,9 @@ export default function HomePage() {
     const accumCount = items.filter((x) => x.smart_money_signal === 'Accumulation').length;
     const sectorMap = new Map<string, number>();
     for (const it of items) sectorMap.set(it.sector, (sectorMap.get(it.sector) || 0) + 1);
+    const sectorCount = sectorMap.size;
     const topSectors = Array.from(sectorMap.entries()).sort((a, b) => b[1] - a[1]).slice(0, 8);
-    return { counts, total, topPicks, rsLeaders, gcCount, volCount, osCount, accumCount, topSectors };
+    return { counts, total, topPicks, rsLeaders, gcCount, volCount, osCount, accumCount, topSectors, sectorCount };
   }, [items]);
 
   const syncedDate = meta?.synced_at ? fmtColomboDate(meta.synced_at) : '—';
@@ -99,7 +100,7 @@ export default function HomePage() {
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-x-4 gap-y-1.5 min-w-0">
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title={`Synced ${syncedDate}`} />
-            <span className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] whitespace-nowrap">Covered</span>
+            <span className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] whitespace-nowrap">Equities</span>
             <span className="text-xs font-semibold num text-[var(--text-primary)]">{items.length}</span>
           </div>
 
@@ -113,7 +114,7 @@ export default function HomePage() {
           <span className="hidden sm:block h-3.5 w-px bg-[var(--border-subtle)]" />
 
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] whitespace-nowrap">Reports</span>
+            <span className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] whitespace-nowrap">Verified Reports</span>
             <span className="text-xs font-semibold num text-[var(--text-primary)]">{meta?.reports_count?.toLocaleString() ?? '—'}</span>
           </div>
 
@@ -418,7 +419,7 @@ export default function HomePage() {
                 Explore by Sector
               </h2>
               <Link to="/sectors" className="text-[11px] font-medium text-[var(--accent-text)] hover:underline whitespace-nowrap">
-                All 20 sectors
+                All {stats.sectorCount} sectors
               </Link>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">

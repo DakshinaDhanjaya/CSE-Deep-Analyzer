@@ -793,7 +793,7 @@ def push_sync(
                 latest_rep = db.execute('SELECT MAX(period_end_date) FROM reports').fetchone()[0] if _table_exists(db, 'reports') else None
                 comp_cnt = int(db.execute('SELECT COUNT(*) FROM companies').fetchone()[0] or 0) if _table_exists(db, 'companies') else 0
                 score_cnt = int(db.execute('SELECT COUNT(*) FROM scores').fetchone()[0] or 0) if _table_exists(db, 'scores') else 0
-                rep_cnt = int(db.execute('SELECT COUNT(*) FROM reports').fetchone()[0] or 0) if _table_exists(db, 'reports') else 0
+                rep_cnt = count_verified_reports_for_sync(db)
                 meta_row = ptc.sanitize_row({
                     'id': 1,
                     'synced_at': now_iso,
@@ -822,6 +822,23 @@ def push_sync(
         'tables': table_results,
         'errors': errors[:100],
     }
+
+
+def count_verified_reports_for_sync(db) -> int:
+    """Count strictly verified reports published to Supabase (valid + auto_verified)."""
+    if not _table_exists(db, 'reports'):
+        return 0
+    rcols = {c[1] for c in db.execute('PRAGMA table_info(reports)').fetchall()}
+    if 'status' in rcols and 'extraction_status' in rcols:
+        return int(
+            db.execute(
+                "SELECT COUNT(*) FROM reports WHERE status = 'valid' AND extraction_status = 'auto_verified'"
+            ).fetchone()[0]
+            or 0
+        )
+    if 'status' in rcols:
+        return int(db.execute("SELECT COUNT(*) FROM reports WHERE status = 'valid'").fetchone()[0] or 0)
+    return int(db.execute('SELECT COUNT(*) FROM reports').fetchone()[0] or 0)
 
 
 def get_sync_logs(

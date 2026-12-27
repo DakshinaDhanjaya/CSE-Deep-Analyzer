@@ -127,7 +127,7 @@ export default function SectorsPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-5 gap-1.5 text-[11px] font-mono tabular-nums">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-[11px] font-mono tabular-nums">
                 <div className="glass-sub p-2"><div className="text-[9px] text-[var(--text-muted)]">Med P/E</div><div>{fmtNum(bm?.median_pe, 1)}</div></div>
                 <div className="glass-sub p-2"><div className="text-[9px] text-[var(--text-muted)]">Med P/B</div><div>{fmtNum(bm?.median_pb, 2)}</div></div>
                 <div className="glass-sub p-2"><div className="text-[9px] text-[var(--text-muted)]">Med ROE</div><div>{bm?.median_roe != null ? `${fmtNum(bm.median_roe * 100, 1)}%` : '—'}</div></div>
