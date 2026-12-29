@@ -4,7 +4,6 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
-  BarChart3,
   BookOpen,
   Briefcase,
   Check,
@@ -319,9 +318,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           </button>
 
           <Link to="/" className="flex items-center gap-2 shrink-0 font-semibold tracking-tight text-sm text-[var(--text-primary)]">
-            <span className="w-6 h-6 brand-icon bg-[var(--accent)] flex items-center justify-center text-white">
-              <BarChart3 size={14} />
-            </span>
+            <img
+              src="/logo.svg"
+              alt="CSE Deep Analyzer"
+              width={24}
+              height={24}
+              className="w-6 h-6 rounded-md object-contain shrink-0"
+            />
             <span className="hidden sm:inline whitespace-nowrap">CSE Deep Analyzer</span>
             <span className="sm:hidden">CSE</span>
           </Link>

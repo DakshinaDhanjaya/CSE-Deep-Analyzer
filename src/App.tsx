@@ -503,9 +503,13 @@ export default function App() {
               )}
             />
           </button>
-          <div className="brand-icon w-7 h-7 flex items-center justify-center ml-0.5 shrink-0">
-            <LayoutDashboard size={15} strokeWidth={1.8} />
-          </div>
+          <img
+            src="/logo.svg"
+            alt="CSE Deep Analyzer"
+            width={28}
+            height={28}
+            className="w-7 h-7 rounded-md object-contain ml-0.5 shrink-0"
+          />
           <h1 className="text-[13px] font-semibold tracking-tight whitespace-nowrap text-[var(--text-primary)]">
             CSE Deep Analyzer
           </h1>

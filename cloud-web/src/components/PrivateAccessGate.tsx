@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Lock, LogOut, ShieldAlert } from 'lucide-react';
+import { LogOut, ShieldAlert } from 'lucide-react';
 import { useAuth } from '../lib/auth.tsx';
 import { supabase } from '../lib/supabase.ts';
 
@@ -193,9 +193,13 @@ export default function PrivateAccessGate({ children }: { children: React.ReactN
     return (
       <div className="min-h-screen w-full bg-[#06070A] text-slate-100 flex items-center justify-center p-6">
         <div className="w-full max-w-md rounded-2xl border border-slate-800/90 bg-[#0B0E14] p-8 shadow-2xl text-center space-y-6">
-          <div className="mx-auto w-12 h-12 rounded-xl border border-blue-500/30 bg-blue-500/10 flex items-center justify-center text-blue-400">
-            <Lock size={22} />
-          </div>
+          <img
+            src="/logo.svg"
+            alt="CSE Deep Analyzer"
+            width={48}
+            height={48}
+            className="mx-auto w-12 h-12 rounded-xl object-contain"
+          />
           <div className="space-y-2">
             <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-slate-500">
               CSE Deep Analyzer
