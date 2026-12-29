@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Bell, Flame, Layers, ShieldAlert, TrendingUp } from 'lucide-react';
-import type { AnnouncementRow, MacroEventOverlay, MacroRegimeSnapshot, QualitativeScan, ScreenerItem, SyncMetadata } from '../types.ts';
+import type { AnnouncementRow, MacroEventOverlay, MacroOfficialIndicator, MacroRegimeSnapshot, QualitativeScan, ScreenerItem, SyncMetadata } from '../types.ts';
+import { MacroReferenceModal, type MacroReferenceTarget } from '../components/MacroReferenceModal.tsx';
+import { Top10MacroPillars } from '../components/Top10MacroPillars.tsx';
 import {
   fetchActiveMacroEvents,
   fetchLatestMacroRegime,
   fetchLatestQualitativeScans,
+  fetchMacroOfficialIndicators,
   fetchRecentAnnouncements,
   fetchScreenerData,
   fetchSyncMetadata,
 } from '../lib/data.ts';
+import { buildMacroReferencePayload } from '../lib/macroReference.ts';
 import { fmtColomboDate, fmtNum, fmtSigned, parseQualitativeItems, qualRiskBadgeClass, ratingBadgeClass } from '../lib/format.ts';
 
 const RATING_ORDER = ['Strong Buy', 'Buy', 'Hold', 'Sell', 'Strong Sell', 'Insufficient data'] as const;
@@ -33,7 +37,9 @@ const RATING_DOT_COLORS: Record<string, string> = {
 export default function HomePage() {
   const [items, setItems] = useState<ScreenerItem[]>([]);
   const [macro, setMacro] = useState<MacroRegimeSnapshot | null>(null);
+  const [macroIndicators, setMacroIndicators] = useState<MacroOfficialIndicator[]>([]);
   const [macroEvents, setMacroEvents] = useState<MacroEventOverlay[]>([]);
+  const [refTarget, setRefTarget] = useState<MacroReferenceTarget | null>(null);
   const [anns, setAnns] = useState<AnnouncementRow[]>([]);
   const [scans, setScans] = useState<QualitativeScan[]>([]);
   const [meta, setMeta] = useState<SyncMetadata | null>(null);
@@ -43,13 +49,15 @@ export default function HomePage() {
     Promise.all([
       fetchScreenerData(),
       fetchLatestMacroRegime(),
+      fetchMacroOfficialIndicators(),
       fetchActiveMacroEvents(),
       fetchRecentAnnouncements(8),
       fetchLatestQualitativeScans(6),
       fetchSyncMetadata(),
-    ]).then(([sc, m, evs, a, q, sm]) => {
+    ]).then(([sc, m, ind, evs, a, q, sm]) => {
       setItems(sc);
       setMacro(m);
+      setMacroIndicators(ind);
       setMacroEvents(evs);
       setAnns(a);
       setScans(q);
@@ -57,6 +65,11 @@ export default function HomePage() {
       setLoading(false);
     });
   }, []);
+
+  const macroRef = useMemo(
+    () => (macroIndicators.length > 0 || macro ? buildMacroReferencePayload(macroIndicators, macro, macroEvents) : null),
+    [macroIndicators, macro, macroEvents],
+  );
 
   const stats = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -271,28 +284,36 @@ export default function HomePage() {
                   )}
                 </span>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-2 xl:grid-cols-5 gap-1.5">
-                {(macro.factors_json || []).slice(0, 5).map((f) => (
-                  <div key={f.key} className="rounded-[var(--radius-chip)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2 py-1.5 min-w-0">
-                    <div className="text-[9px] uppercase tracking-wide text-[var(--text-muted)] truncate">
-                      {f.short_label || f.label}
+              {macroRef ? (
+                <Top10MacroPillars
+                  payload={macroRef}
+                  onInspect={setRefTarget}
+                  compact={false}
+                />
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-2 xl:grid-cols-5 gap-1.5">
+                  {(macro.factors_json || []).slice(0, 5).map((f) => (
+                    <div key={f.key} className="rounded-[var(--radius-chip)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2 py-1.5 min-w-0">
+                      <div className="text-[9px] uppercase tracking-wide text-[var(--text-muted)] truncate">
+                        {f.short_label || f.label}
+                      </div>
+                      <div
+                        className={`text-[11px] num font-semibold mt-0.5 truncate ${
+                          f.score > 0
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : f.score < 0
+                              ? 'text-rose-700 dark:text-rose-400'
+                              : 'text-[var(--text-secondary)]'
+                        }`}
+                        title={f.trend ? `${fmtSigned(f.score, 2)} · ${f.trend}` : fmtSigned(f.score, 2)}
+                      >
+                        {fmtSigned(f.score, 2)}
+                        {f.trend && <span className="text-[9px] font-normal text-[var(--text-muted)]"> · {f.trend}</span>}
+                      </div>
                     </div>
-                    <div
-                      className={`text-[11px] num font-semibold mt-0.5 truncate ${
-                        f.score > 0
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : f.score < 0
-                            ? 'text-rose-700 dark:text-rose-400'
-                            : 'text-[var(--text-secondary)]'
-                      }`}
-                      title={f.trend ? `${fmtSigned(f.score, 2)} · ${f.trend}` : fmtSigned(f.score, 2)}
-                    >
-                      {fmtSigned(f.score, 2)}
-                      {f.trend && <span className="text-[9px] font-normal text-[var(--text-muted)]"> · {f.trend}</span>}
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
               <p className="text-[11px] text-[var(--text-secondary)] leading-snug line-clamp-2">
                 {macro.summary}
               </p>
@@ -512,6 +533,8 @@ export default function HomePage() {
           </section>
         </div>
       </div>
+
+      <MacroReferenceModal target={refTarget} payload={macroRef} onClose={() => setRefTarget(null)} />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeftRight, Bookmark, GitCompare, PieChart } from 'lucide-react';
+import { ArrowLeftRight, Bookmark, GitCompare, Info, PieChart } from 'lucide-react';
+import { MacroReferenceModal, type MacroReferenceTarget } from '../components/MacroReferenceModal.tsx';
 import CompanyFinancialsTab from '../components/company/CompanyFinancialsTab.tsx';
 import CompanyOverviewTab from '../components/company/CompanyOverviewTab.tsx';
 import CompanyRatiosNewsTab from '../components/company/CompanyRatiosNewsTab.tsx';
@@ -10,7 +11,9 @@ import CompanyValuationTab from '../components/company/CompanyValuationTab.tsx';
 import { DualConvictionBadges } from '../components/QuantInsights.tsx';
 import { MetricLabel } from '../components/ui/MetricHelp.tsx';
 import { useAuth } from '../lib/auth.tsx';
-import { fetchCompanies, fetchCompanyBundle } from '../lib/data.ts';
+import { fetchActiveMacroEvents, fetchCompanies, fetchCompanyBundle, fetchLatestMacroRegime, fetchMacroOfficialIndicators } from '../lib/data.ts';
+import { buildMacroReferencePayload } from '../lib/macroReference.ts';
+import { computeReferenceTradeLevels } from '../lib/tradeLevels.ts';
 import {
   fmtMonth,
   fmtNum,
@@ -27,6 +30,9 @@ import type {
   AnnouncementRow,
   Company,
   ComputedRatio,
+  MacroEventOverlay,
+  MacroOfficialIndicator,
+  MacroRegimeSnapshot,
   MergedFundamental,
   PriceDaily,
   QualitativeScan,
@@ -99,6 +105,10 @@ export default function CompanyDetailPage() {
   const [signal, setSignal] = useState<TechnicalSignalLatest | null>(null);
   const [scans, setScans] = useState<QualitativeScan[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementRow[]>([]);
+  const [macro, setMacro] = useState<MacroRegimeSnapshot | null>(null);
+  const [macroIndicators, setMacroIndicators] = useState<MacroOfficialIndicator[]>([]);
+  const [macroEvents, setMacroEvents] = useState<MacroEventOverlay[]>([]);
+  const [refTarget, setRefTarget] = useState<MacroReferenceTarget | null>(null);
   const [watchNotice, setWatchNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -109,7 +119,13 @@ export default function CompanyDetailPage() {
   useEffect(() => {
     setLoading(true);
     setWatchNotice(null);
-    Promise.all([fetchCompanyBundle(decodedSym), fetchCompanies()]).then(([b, list]) => {
+    Promise.all([
+      fetchCompanyBundle(decodedSym),
+      fetchCompanies(),
+      fetchLatestMacroRegime(),
+      fetchMacroOfficialIndicators(),
+      fetchActiveMacroEvents(),
+    ]).then(([b, list, m, ind, evs]) => {
       setCompany(b.company);
       setScore(b.score);
       setRatio(b.ratio);
@@ -120,9 +136,17 @@ export default function CompanyDetailPage() {
       setScans(b.scans);
       setAnnouncements(b.announcements);
       setAllCompanies(list);
+      setMacro(m);
+      setMacroIndicators(ind);
+      setMacroEvents(evs);
       setLoading(false);
     });
   }, [decodedSym]);
+
+  const macroRef = useMemo(
+    () => (macroIndicators.length > 0 || macro ? buildMacroReferencePayload(macroIndicators, macro, macroEvents) : null),
+    [macroIndicators, macro, macroEvents],
+  );
 
   const changeTab = (next: DetailTab) => {
     setTab(next);
@@ -175,7 +199,8 @@ export default function CompanyDetailPage() {
 
   const finSector = isFinancialSector(company.sector);
   const curPrice = ratio?.latest_price ?? signal?.close ?? merged?.cse_close ?? merged?.tv_close ?? null;
-  const netRrBlockReason = computeDetailNetRrBlockReason(score, curPrice);
+  const refLevels = computeReferenceTradeLevels(score, curPrice);
+  const netRrBlockReason = refLevels.setup_gate_reason || computeDetailNetRrBlockReason(score, curPrice);
   const optEx = computeOptExclusion(score);
   const latestScan = scans[0] || null;
   const marketCap = ratio?.market_cap ?? merged?.market_cap ?? company.market_cap ?? null;
@@ -263,18 +288,48 @@ export default function CompanyDetailPage() {
           </div>
           <div className="glass-sub p-2.5">
             <div className="text-[9px] font-sans uppercase text-[var(--text-muted)]"><MetricLabel label="Trade Net R:R" term="net r:r" /></div>
-            {score?.net_rr_ratio != null && score.net_rr_ratio > 0 ? (
+            {refLevels.is_actionable_setup && score?.net_rr_ratio != null ? (
               <div className={`font-bold text-sm mt-0.5 ${score.net_rr_ratio >= 2 ? 'text-emerald-500' : score.net_rr_ratio >= 1.2 ? 'text-amber-500' : 'text-rose-500'}`}>
                 {score.net_rr_ratio.toFixed(2)}x
               </div>
+            ) : refLevels.ref_net_rr_ratio != null ? (
+              <div className="mt-0.5 space-y-0.5">
+                <div className="flex items-center gap-1 flex-wrap">
+                  <span className="font-bold text-xs text-[var(--text-secondary)]">{refLevels.ref_net_rr_ratio.toFixed(2)}x</span>
+                  <span className="px-1 py-0 rounded border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300 text-[8px] font-sans font-semibold">Ref</span>
+                  <span className="px-1 py-0 rounded border text-[8px] font-sans tag-neutral">
+                    <MetricLabel label={netRrBlockReason} term={netRrBlockReason} />
+                  </span>
+                </div>
+                <div className="text-[9px] text-[var(--text-muted)]">
+                  SL {refLevels.ref_stop_loss != null ? refLevels.ref_stop_loss.toFixed(2) : '—'} · T {refLevels.ref_target_price != null ? refLevels.ref_target_price.toFixed(2) : '—'}
+                </div>
+              </div>
             ) : (
-              <div className="text-[10px] font-sans font-semibold text-amber-600 dark:text-amber-300 mt-1">
-                <MetricLabel label={netRrBlockReason} term={netRrBlockReason} />
+              <div className="mt-1 space-y-0.5">
+                <div className="text-[10px] font-sans font-semibold text-amber-600 dark:text-amber-300">
+                  <MetricLabel label={netRrBlockReason} term={netRrBlockReason} />
+                </div>
+                {(refLevels.ref_stop_loss != null || refLevels.ref_target_price != null) && (
+                  <div className="text-[9px] text-[var(--text-muted)]">
+                    SL {refLevels.ref_stop_loss != null ? refLevels.ref_stop_loss.toFixed(2) : '—'} · T {refLevels.ref_target_price != null ? refLevels.ref_target_price.toFixed(2) : '—'}
+                  </div>
+                )}
               </div>
             )}
           </div>
           <div className="glass-sub p-2.5">
-            <div className="text-[9px] font-sans uppercase text-[var(--text-muted)]"><MetricLabel label="Macro 1Y R:R" term="macro 1y r:r" /></div>
+            <div className="flex items-center justify-between gap-1">
+              <div className="text-[9px] font-sans uppercase text-[var(--text-muted)]"><MetricLabel label="Macro 1Y R:R" term="macro 1y r:r" /></div>
+              <button
+                type="button"
+                onClick={() => setRefTarget({ kind: 'sector', sector: company.sector })}
+                className="inline-flex items-center gap-0.5 text-[9px] font-sans text-sky-600 dark:text-sky-400 hover:underline"
+                title={`Why ${company.sector} macro score?`}
+              >
+                <Info size={10} /> Why?
+              </button>
+            </div>
             <div className="font-bold text-sm mt-0.5 text-[var(--text-primary)]">
               {score?.macro_risk_reward_ratio != null ? `${score.macro_risk_reward_ratio.toFixed(2)}x` : '—'}
             </div>
@@ -370,6 +425,8 @@ export default function CompanyDetailPage() {
           announcements={announcements}
         />
       )}
+
+      <MacroReferenceModal target={refTarget} payload={macroRef} onClose={() => setRefTarget(null)} />
     </div>
   );
 }

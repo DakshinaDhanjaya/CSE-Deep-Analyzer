@@ -254,6 +254,20 @@ export interface MacroRegimeSnapshot {
   sector_catalysts_json?: Record<string, string | string[]> | null;
 }
 
+export interface MacroOfficialIndicator {
+  key: string;
+  indicator_key?: string;
+  label: string;
+  value: number | null;
+  text_value: string | null;
+  unit: string;
+  as_of_date: string | null;
+  source_org: string;
+  source_tier: string;
+  source_url: string | null;
+  fetched_at: string | null;
+}
+
 export interface MacroEventOverlay {
   id: string;
   title: string;

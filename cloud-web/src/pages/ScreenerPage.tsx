@@ -8,19 +8,23 @@ import {
   Download,
   ExternalLink,
   GitCompare,
+  Info,
   PieChart,
   Plus,
   RotateCcw,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
-import type { MacroEventOverlay, ScreenerItem } from '../types.ts';
+import type { MacroEventOverlay, MacroOfficialIndicator, MacroRegimeSnapshot, ScreenerItem } from '../types.ts';
+import { MacroReferenceModal, type MacroReferenceTarget } from '../components/MacroReferenceModal.tsx';
 import { DualConvictionBadges, QuantInsightsStrip } from '../components/QuantInsights.tsx';
 import { MetricLabel } from '../components/ui/MetricHelp.tsx';
 import { formatExactLkr } from '../lib/metricGlossary.ts';
+import { buildMacroReferencePayload } from '../lib/macroReference.ts';
 import { extractQuantInsights, extractScoreDrivers } from '../lib/quantInsights.ts';
+import { computeNetRrBlockReason as computeSharedNetRrBlockReason, computeReferenceTradeLevels } from '../lib/tradeLevels.ts';
 import { TagInfoButton } from '../components/TagExplainer.tsx';
-import { fetchActiveMacroEvents, fetchScreenerData } from '../lib/data.ts';
+import { fetchActiveMacroEvents, fetchLatestMacroRegime, fetchMacroOfficialIndicators, fetchScreenerData } from '../lib/data.ts';
 import {
   actionBadgeClass,
   downloadCsv,
@@ -40,31 +44,7 @@ import {
 function computeNetRrBlockReason(it: ScreenerItem): string {
   const backendReason = (it as any).net_rr_block_reason;
   if (typeof backendReason === 'string' && backendReason.trim()) return backendReason.trim();
-  if (it.rating === 'Insufficient data') return 'No Data';
-  if (it.rating === 'Sell' || it.rating === 'Strong Sell') return 'Sell';
-  if (it.safety_tier === 'High Risk') return 'High Risk';
-  const flags = Array.isArray(it.flags_json) ? it.flags_json : [];
-  const note = String(it.rating_note || '').toLowerCase();
-  if (flags.some((f) => String(f).includes('Severely stale')) || note.includes('severely stale')) {
-    return 'Stale >18m';
-  }
-  const q = extractQuantInsights(it as any);
-  const redFlags = Array.isArray(it.red_flags) ? it.red_flags : [];
-  if (q.valueTrapFlag || redFlags.includes('Value Trap Risk')) return 'Value Trap';
-  if (
-    (it.market_stage || '').startsWith('Stage 4') &&
-    (it.action_status === 'AVOID / EXIT' ||
-      ((it.safety_tier === 'Caution' || it.safety_tier === 'High Risk') &&
-        (q.beneishFlag || q.valueTrapFlag || (q.maxDrawdown252d != null && q.maxDrawdown252d >= 50))))
-  ) {
-    return 'Stage 4';
-  }
-  if (it.fair_value != null && it.price != null && it.price > 0 && it.fair_value <= it.price * 1.023) {
-    return 'FV < Px';
-  }
-  if (it.net_rr_ratio === 0) return 'FV < Px';
-  if (it.fair_value == null && !(it.market_stage || '').startsWith('Stage 2')) return 'No FV';
-  return 'No Stop/Target';
+  return computeSharedNetRrBlockReason(it, it.price) || 'No Stop/Target';
 }
 
 function computeCloudOptExclusion(it: ScreenerItem): string | null {
@@ -232,14 +212,29 @@ export default function ScreenerPage() {
   const [sortBy, setSortBy] = useState<SortKey>('actionable');
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
   const [compareTray, setCompareTray] = useState<string[]>([]);
+  const [macroSnap, setMacroSnap] = useState<MacroRegimeSnapshot | null>(null);
+  const [macroIndicators, setMacroIndicators] = useState<MacroOfficialIndicator[]>([]);
+  const [refTarget, setRefTarget] = useState<MacroReferenceTarget | null>(null);
 
   useEffect(() => {
-    void Promise.all([fetchScreenerData(), fetchActiveMacroEvents()]).then(([d, evs]) => {
+    void Promise.all([
+      fetchScreenerData(),
+      fetchActiveMacroEvents(),
+      fetchLatestMacroRegime(),
+      fetchMacroOfficialIndicators(),
+    ]).then(([d, evs, m, ind]) => {
       setItems(d);
       setActiveMacroEvents(evs);
+      setMacroSnap(m);
+      setMacroIndicators(ind);
       setLoading(false);
     });
   }, []);
+
+  const macroRef = useMemo(
+    () => (macroIndicators.length > 0 || macroSnap ? buildMacroReferencePayload(macroIndicators, macroSnap, activeMacroEvents) : null),
+    [macroIndicators, macroSnap, activeMacroEvents],
+  );
 
   const sectors = useMemo(() => Array.from(new Set(items.map((i) => i.sector))).sort(), [items]);
 
@@ -773,17 +768,39 @@ export default function ScreenerPage() {
                       <span className="font-semibold leading-tight truncate text-[var(--text-primary)]" title={s.sector}>
                         {s.sector}
                       </span>
-                      <span
-                        className={`shrink-0 px-1.5 py-0.5 rounded border font-mono tabular-nums text-[9px] font-semibold ${
-                          s.stance === 'Tailwind'
-                            ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
-                            : s.stance === 'Headwind'
-                              ? 'bg-rose-500/15 border-rose-500/35 text-rose-700 dark:text-rose-300'
-                              : 'bg-amber-500/15 border-amber-500/35 text-amber-800 dark:text-amber-300'
-                        }`}
-                      >
-                        {s.macroScore != null ? fmtSigned(s.macroScore, 1) : '—'} · {s.stance}
-                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span
+                          className={`px-1.5 py-0.5 rounded border font-mono tabular-nums text-[9px] font-semibold ${
+                            s.stance === 'Tailwind'
+                              ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                              : s.stance === 'Headwind'
+                                ? 'bg-rose-500/15 border-rose-500/35 text-rose-700 dark:text-rose-300'
+                                : 'bg-amber-500/15 border-amber-500/35 text-amber-800 dark:text-amber-300'
+                          }`}
+                        >
+                          {s.macroScore != null ? fmtSigned(s.macroScore, 1) : '—'} · {s.stance}
+                        </span>
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setRefTarget({ kind: 'sector', sector: s.sector });
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setRefTarget({ kind: 'sector', sector: s.sector });
+                            }
+                          }}
+                          title={`Why ${s.sector} macro score? Open formula & pillar audit`}
+                          aria-label={`Inspect ${s.sector} macro calculation`}
+                          className="p-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        >
+                          <Info size={10} />
+                        </span>
+                      </div>
                     </div>
                     <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[10px] font-mono tabular-nums text-[var(--text-muted)]">
                       <span>Stocks: <strong className="text-[var(--text-primary)]">{s.count}</strong></span>
@@ -1267,31 +1284,79 @@ export default function ScreenerPage() {
                         </td>
 
                         <td className="p-2.5 text-right font-mono">
-                          <div className={`font-bold ${it.net_rr_ratio != null && it.net_rr_ratio >= 2.0 ? 'text-emerald-400' : it.net_rr_ratio != null && it.net_rr_ratio >= 1.2 ? 'text-amber-400' : it.net_rr_ratio != null && it.net_rr_ratio > 0 ? 'text-rose-400' : 'text-slate-500'}`}>
-                            {it.net_rr_ratio != null && it.net_rr_ratio > 0 ? (
-                              `${it.net_rr_ratio.toFixed(2)}x`
-                            ) : (
-                              <span
-                                className="px-1 py-0.5 rounded border text-[8px] font-sans font-normal tag-neutral whitespace-nowrap"
-                                title={`Trade Net R:R unavailable: ${computeNetRrBlockReason(it)}`}
-                              >
-                                {computeNetRrBlockReason(it)}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[9px] text-slate-400 mt-0.5">
-                            {it.stop_loss != null && it.target_price != null ? `SL ${Math.round(it.stop_loss)} · T ${Math.round(it.target_price)}` : '-'}
-                          </div>
+                          {(() => {
+                            const ref = computeReferenceTradeLevels(it, it.price);
+                            const blockReason = ref.setup_gate_reason || computeNetRrBlockReason(it);
+                            if (ref.is_actionable_setup && it.net_rr_ratio != null) {
+                              return (
+                                <>
+                                  <div className={`font-bold ${it.net_rr_ratio >= 2.0 ? 'text-emerald-400' : it.net_rr_ratio >= 1.2 ? 'text-amber-400' : 'text-rose-400'}`}>
+                                    {it.net_rr_ratio.toFixed(2)}x
+                                  </div>
+                                  <div className="text-[9px] text-slate-400 mt-0.5">
+                                    {it.stop_loss != null && it.target_price != null ? `SL ${Math.round(it.stop_loss)} · T ${Math.round(it.target_price)}` : '-'}
+                                  </div>
+                                </>
+                              );
+                            }
+                            if (ref.ref_net_rr_ratio != null) {
+                              return (
+                                <>
+                                  <div className="inline-flex items-center justify-end gap-1 flex-wrap">
+                                    <span className="font-bold text-slate-300">{ref.ref_net_rr_ratio.toFixed(2)}x</span>
+                                    <span className="px-1 py-0 rounded border border-amber-500/30 bg-amber-500/10 text-amber-300 text-[8px] font-sans font-semibold">Ref</span>
+                                    <span className="px-1 py-0 rounded border text-[8px] font-sans font-normal tag-neutral whitespace-nowrap" title={`Action gate: ${blockReason}`}>
+                                      {blockReason}
+                                    </span>
+                                  </div>
+                                  <div className="text-[9px] text-slate-400 mt-0.5">
+                                    {`SL ${ref.ref_stop_loss != null ? Math.round(ref.ref_stop_loss) : '—'} · T ${ref.ref_target_price != null ? Math.round(ref.ref_target_price) : '—'}`}
+                                  </div>
+                                </>
+                              );
+                            }
+                            return (
+                              <>
+                                <div className="font-bold text-slate-500">
+                                  <span
+                                    className="px-1 py-0.5 rounded border text-[8px] font-sans font-normal tag-neutral whitespace-nowrap"
+                                    title={`Trade Net R:R unavailable: ${blockReason}`}
+                                  >
+                                    {blockReason}
+                                  </span>
+                                </div>
+                                <div className="text-[9px] text-slate-400 mt-0.5">
+                                  {ref.ref_stop_loss != null || ref.ref_target_price != null
+                                    ? `SL ${ref.ref_stop_loss != null ? Math.round(ref.ref_stop_loss) : '—'} · T ${ref.ref_target_price != null ? Math.round(ref.ref_target_price) : '—'}`
+                                    : '-'}
+                                </div>
+                              </>
+                            );
+                          })()}
                         </td>
 
                         <td className="p-2.5 text-center" title={it.macro_drivers || undefined}>
-                          <span
-                            data-tag-explain={`Macro: ${macro.label}`}
-                            title={it.macro_drivers ? `SL Macro regime: ${it.macro_drivers}` : `SL Macro stance: ${it.macro_stance || 'Neutral'}`}
-                            className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold cursor-pointer whitespace-nowrap ${macro.cls}`}
-                          >
-                            {macro.label}
-                          </span>
+                          <div className="inline-flex items-center gap-0.5">
+                            <span
+                              data-tag-explain={`Macro: ${macro.label}`}
+                              title={it.macro_drivers ? `SL Macro regime: ${it.macro_drivers}` : `SL Macro stance: ${it.macro_stance || 'Neutral'}`}
+                              className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold cursor-pointer whitespace-nowrap ${macro.cls}`}
+                            >
+                              {macro.label}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setRefTarget({ kind: 'sector', sector: it.sector });
+                              }}
+                              title={`Why ${it.sector} macro score?`}
+                              aria-label={`Inspect ${it.sector} macro formula`}
+                              className="p-0.5 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-700/50"
+                            >
+                              <Info size={10} />
+                            </button>
+                          </div>
                           <div className="text-[9px] text-slate-400 font-mono mt-0.5">
                             {it.macro_impact_score != null ? fmtSigned(it.macro_impact_score, 0) : '-'}
                           </div>
@@ -1375,25 +1440,39 @@ export default function ScreenerPage() {
                           <div>{it.pct_from_52w_high != null ? `${it.pct_from_52w_high.toFixed(1)}%` : '-'}</div>
                           <div className="text-[9px] text-slate-400">VCP {it.vcp_tightness != null ? it.vcp_tightness.toFixed(2) : '-'} · RSI {fmtNum(it.tech?.rsi_14, 0)}</div>
                         </td>
-                        <td className="p-2.5 text-right font-mono whitespace-nowrap">
-                          <div className="text-rose-400 font-semibold">{it.stop_loss != null ? `SL ${it.stop_loss.toFixed(2)}` : 'SL -'}</div>
-                          <div className="text-emerald-400 text-[10px] font-semibold">{it.target_price != null ? `T ${it.target_price.toFixed(2)}` : 'T -'}</div>
-                        </td>
-                        <td className="p-2.5 text-right font-mono">
-                          <div className="font-bold text-white">
-                            {it.net_rr_ratio != null && it.net_rr_ratio > 0 ? (
-                              `${it.net_rr_ratio.toFixed(2)}x`
-                            ) : (
-                              <span
-                                className="px-1 py-0.5 rounded border text-[8px] font-sans font-normal tag-neutral whitespace-nowrap"
-                                title={`Trade Net R:R unavailable: ${computeNetRrBlockReason(it)}`}
-                              >
-                                {computeNetRrBlockReason(it)}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[9px] text-slate-400">{emaLabel}</div>
-                        </td>
+                        {(() => {
+                          const ref = computeReferenceTradeLevels(it, it.price);
+                          const blockReason = ref.setup_gate_reason || computeNetRrBlockReason(it);
+                          return (
+                            <>
+                              <td className="p-2.5 text-right font-mono whitespace-nowrap">
+                                <div className="text-rose-400 font-semibold">{ref.ref_stop_loss != null ? `SL ${ref.ref_stop_loss.toFixed(2)}` : 'SL -'}</div>
+                                <div className="text-emerald-400 text-[10px] font-semibold">{ref.ref_target_price != null ? `T ${ref.ref_target_price.toFixed(2)}` : 'T -'}</div>
+                              </td>
+                              <td className="p-2.5 text-right font-mono">
+                                <div className="font-bold text-white">
+                                  {ref.is_actionable_setup && it.net_rr_ratio != null ? (
+                                    `${it.net_rr_ratio.toFixed(2)}x`
+                                  ) : ref.ref_net_rr_ratio != null ? (
+                                    <span className="inline-flex items-center justify-end gap-1 flex-wrap">
+                                      <span className="text-slate-300">{ref.ref_net_rr_ratio.toFixed(2)}x</span>
+                                      <span className="px-1 py-0 rounded border border-amber-500/30 bg-amber-500/10 text-amber-300 text-[8px] font-sans font-semibold">Ref</span>
+                                      <span className="px-1 py-0 rounded border text-[8px] font-sans font-normal tag-neutral whitespace-nowrap">{blockReason}</span>
+                                    </span>
+                                  ) : (
+                                    <span
+                                      className="px-1 py-0.5 rounded border text-[8px] font-sans font-normal tag-neutral whitespace-nowrap"
+                                      title={`Trade Net R:R unavailable: ${blockReason}`}
+                                    >
+                                      {blockReason}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[9px] text-slate-400">{emaLabel}</div>
+                              </td>
+                            </>
+                          );
+                        })()}
                       </>
                     )}
 
@@ -1655,30 +1734,46 @@ export default function ScreenerPage() {
                                   : '—'}
                               </div>
                             </div>
-                            <div>
-                              <div className="text-[9px] font-sans font-semibold uppercase tracking-wider text-[var(--text-muted)]">Stop-Loss</div>
-                              <div className="font-bold text-rose-700 dark:text-rose-400">
-                                {it.stop_loss != null ? `Rs. ${it.stop_loss.toFixed(2)}` : '—'}
-                              </div>
-                            </div>
-                            <div>
-                              <div className="text-[9px] font-sans font-semibold uppercase tracking-wider text-[var(--text-muted)]">Target Price</div>
-                              <div className="font-bold text-emerald-700 dark:text-emerald-400">
-                                {it.target_price != null ? `Rs. ${it.target_price.toFixed(2)}` : '—'}
-                              </div>
-                            </div>
-                            <div>
-                              <div className="text-[9px] font-sans font-semibold uppercase tracking-wider text-[var(--text-muted)]"><MetricLabel label="Net R:R" term="net r:r" /></div>
-                              <div className="font-bold text-[var(--text-primary)]">
-                                {it.net_rr_ratio != null && it.net_rr_ratio > 0 ? (
-                                  `${it.net_rr_ratio.toFixed(2)}x`
-                                ) : (
-                                  <span className="inline-flex px-1.5 py-0.5 rounded border text-[9px] font-sans font-normal tag-neutral">
-                                    <MetricLabel label={computeNetRrBlockReason(it)} term={computeNetRrBlockReason(it)} />
-                                  </span>
-                                )}
-                              </div>
-                            </div>
+                            {(() => {
+                              const ref = computeReferenceTradeLevels(it, it.price);
+                              const blockReason = ref.setup_gate_reason || computeNetRrBlockReason(it);
+                              return (
+                                <>
+                                  <div>
+                                    <div className="text-[9px] font-sans font-semibold uppercase tracking-wider text-[var(--text-muted)]">Stop-Loss</div>
+                                    <div className="font-bold text-rose-700 dark:text-rose-400">
+                                      {ref.ref_stop_loss != null ? `Rs. ${ref.ref_stop_loss.toFixed(2)}` : '—'}
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <div className="text-[9px] font-sans font-semibold uppercase tracking-wider text-[var(--text-muted)]">Target Price</div>
+                                    <div className="font-bold text-emerald-700 dark:text-emerald-400">
+                                      {ref.ref_target_price != null ? `Rs. ${ref.ref_target_price.toFixed(2)}` : '—'}
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <div className="text-[9px] font-sans font-semibold uppercase tracking-wider text-[var(--text-muted)]"><MetricLabel label="Net R:R" term="net r:r" /></div>
+                                    <div className="font-bold text-[var(--text-primary)]">
+                                      {ref.is_actionable_setup && it.net_rr_ratio != null ? (
+                                        `${it.net_rr_ratio.toFixed(2)}x`
+                                      ) : ref.ref_net_rr_ratio != null ? (
+                                        <span className="inline-flex items-center gap-1 flex-wrap">
+                                          <span className="text-[var(--text-secondary)]">{ref.ref_net_rr_ratio.toFixed(2)}x</span>
+                                          <span className="px-1 py-0 rounded border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300 text-[8px] font-sans font-semibold">Ref</span>
+                                          <span className="inline-flex px-1 py-0 rounded border text-[8px] font-sans font-normal tag-neutral">
+                                            <MetricLabel label={blockReason} term={blockReason} />
+                                          </span>
+                                        </span>
+                                      ) : (
+                                        <span className="inline-flex px-1.5 py-0.5 rounded border text-[9px] font-sans font-normal tag-neutral">
+                                          <MetricLabel label={blockReason} term={blockReason} />
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </>
+                              );
+                            })()}
                             <div>
                               <div className="text-[9px] font-sans font-semibold uppercase tracking-wider text-[var(--text-muted)]">RS vs ASPI</div>
                               <div className="font-bold text-[var(--text-primary)]">
@@ -1893,6 +1988,8 @@ export default function ScreenerPage() {
           </div>,
           document.body,
         )}
+
+      <MacroReferenceModal target={refTarget} payload={macroRef} onClose={() => setRefTarget(null)} />
     </div>
   );
 }

@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Info } from 'lucide-react';
+import { MacroReferenceModal, type MacroReferenceTarget } from '../components/MacroReferenceModal.tsx';
 import { MetricLabel } from '../components/ui/MetricHelp.tsx';
-import type { MacroRegimeSnapshot, ScreenerItem, SectorBenchmark } from '../types.ts';
-import { fetchLatestMacroRegime, fetchScreenerData, fetchSectorBenchmarks } from '../lib/data.ts';
+import type { MacroEventOverlay, MacroOfficialIndicator, MacroRegimeSnapshot, ScreenerItem, SectorBenchmark } from '../types.ts';
+import { fetchActiveMacroEvents, fetchLatestMacroRegime, fetchMacroOfficialIndicators, fetchScreenerData, fetchSectorBenchmarks } from '../lib/data.ts';
 import { fmtNum, fmtSigned, isFinancialSector, ratingBadgeClass } from '../lib/format.ts';
+import { buildMacroReferencePayload } from '../lib/macroReference.ts';
 
 function getMacroStance(score: number): { label: 'Tailwind' | 'Neutral' | 'Headwind'; cls: string } {
   if (score >= 12) {
@@ -28,16 +31,32 @@ export default function SectorsPage() {
   const [items, setItems] = useState<ScreenerItem[]>([]);
   const [benchmarks, setBenchmarks] = useState<SectorBenchmark[]>([]);
   const [macro, setMacro] = useState<MacroRegimeSnapshot | null>(null);
+  const [macroIndicators, setMacroIndicators] = useState<MacroOfficialIndicator[]>([]);
+  const [macroEvents, setMacroEvents] = useState<MacroEventOverlay[]>([]);
+  const [refTarget, setRefTarget] = useState<MacroReferenceTarget | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    Promise.all([fetchScreenerData(), fetchSectorBenchmarks(), fetchLatestMacroRegime()]).then(([sc, bm, m]) => {
+    Promise.all([
+      fetchScreenerData(),
+      fetchSectorBenchmarks(),
+      fetchLatestMacroRegime(),
+      fetchMacroOfficialIndicators(),
+      fetchActiveMacroEvents(),
+    ]).then(([sc, bm, m, ind, evs]) => {
       setItems(sc);
       setBenchmarks(bm);
       setMacro(m);
+      setMacroIndicators(ind);
+      setMacroEvents(evs);
       setLoading(false);
     });
   }, []);
+
+  const macroRef = useMemo(
+    () => (macroIndicators.length > 0 || macro ? buildMacroReferencePayload(macroIndicators, macro, macroEvents) : null),
+    [macroIndicators, macro, macroEvents],
+  );
 
   const rows = useMemo(() => {
     const bmMap = new Map(benchmarks.map((b) => [b.sector, b]));
@@ -114,12 +133,26 @@ export default function SectorsPage() {
                 </div>
                 <div className="flex flex-col items-end gap-1 shrink-0">
                   {macroImpact != null && st && (
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border inline-flex items-center gap-1 tabular-nums ${st.cls}`}>
-                      <MetricLabel
-                        label={`Macro: ${fmtSigned(macroImpact, 1)} · ${st.label}`}
-                        term="1y macro range"
-                      />
-                    </span>
+                    <div className="inline-flex items-center gap-1">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border inline-flex items-center gap-1 tabular-nums ${st.cls}`}>
+                        <MetricLabel
+                          label={`Macro: ${fmtSigned(macroImpact, 1)} · ${st.label}`}
+                          term="1y macro range"
+                        />
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRefTarget({ kind: 'sector', sector });
+                        }}
+                        aria-label={`Inspect ${sector} macro formula and contributions`}
+                        title="Why this macro score? Open formula & pillar audit"
+                        className="p-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-inset)] hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      >
+                        <Info size={11} />
+                      </button>
+                    </div>
                   )}
                   <Link to={`/recommendations?sector=${encodeURIComponent(sector)}`} className="text-[11px] text-sky-600 dark:text-sky-400 hover:underline">
                     Screen →
@@ -148,6 +181,8 @@ export default function SectorsPage() {
           );
         })}
       </div>
+
+      <MacroReferenceModal target={refTarget} payload={macroRef} onClose={() => setRefTarget(null)} />
     </div>
   );
 }

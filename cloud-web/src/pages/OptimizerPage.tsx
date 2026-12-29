@@ -2,9 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Copy, Download, Save, ShieldCheck, Trash2 } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import type { OptimizerScenarioRow, ScreenerItem } from '../types.ts';
+import type { MacroEventOverlay, MacroOfficialIndicator, MacroRegimeSnapshot, OptimizerScenarioRow, ScreenerItem } from '../types.ts';
+import { MacroReferenceModal, type MacroReferenceTarget } from '../components/MacroReferenceModal.tsx';
+import { Top10MacroPillars } from '../components/Top10MacroPillars.tsx';
 import { useAuth } from '../lib/auth.tsx';
-import { fetchScreenerData } from '../lib/data.ts';
+import { fetchActiveMacroEvents, fetchLatestMacroRegime, fetchMacroOfficialIndicators, fetchScreenerData } from '../lib/data.ts';
+import { buildMacroReferencePayload } from '../lib/macroReference.ts';
 import { actionBadgeClass, downloadCsv, fmtCompactLkr, fmtNum, ratingBadgeClass, safetyBadgeClass } from '../lib/format.ts';
 import {
   RISK_PROFILE_PRESETS,
@@ -41,6 +44,10 @@ const SECTOR_BAR_COLORS = [
 export default function OptimizerPage() {
   const { user, signInWithGoogle } = useAuth();
   const [items, setItems] = useState<ScreenerItem[]>([]);
+  const [macro, setMacro] = useState<MacroRegimeSnapshot | null>(null);
+  const [macroIndicators, setMacroIndicators] = useState<MacroOfficialIndicator[]>([]);
+  const [macroEvents, setMacroEvents] = useState<MacroEventOverlay[]>([]);
+  const [refTarget, setRefTarget] = useState<MacroReferenceTarget | null>(null);
   const [loading, setLoading] = useState(true);
   const [scenarios, setScenarios] = useState<OptimizerScenarioRow[]>([]);
   const [scenarioName, setScenarioName] = useState('');
@@ -89,10 +96,25 @@ export default function OptimizerPage() {
   }, [user?.id]);
 
   useEffect(() => {
-    void fetchScreenerData()
-      .then(setItems)
+    void Promise.all([
+      fetchScreenerData(),
+      fetchLatestMacroRegime(),
+      fetchMacroOfficialIndicators(),
+      fetchActiveMacroEvents(),
+    ])
+      .then(([sc, m, ind, evs]) => {
+        setItems(sc);
+        setMacro(m);
+        setMacroIndicators(ind);
+        setMacroEvents(evs);
+      })
       .finally(() => setLoading(false));
   }, []);
+
+  const macroRef = useMemo(
+    () => (macroIndicators.length > 0 || macro ? buildMacroReferencePayload(macroIndicators, macro, macroEvents) : null),
+    [macroIndicators, macro, macroEvents],
+  );
 
   const loadScenarios = async () => {
     if (!supabase || !user) {
@@ -801,6 +823,19 @@ export default function OptimizerPage() {
           )}
         </div>
       </div>
+
+      {macroRef && (
+        <section className="glass-card p-3.5 min-w-0">
+          <Top10MacroPillars
+            payload={macroRef}
+            onInspect={setRefTarget}
+            compact
+            mutedPalette
+          />
+        </section>
+      )}
+
+      <MacroReferenceModal target={refTarget} payload={macroRef} onClose={() => setRefTarget(null)} />
     </div>
   );
 }

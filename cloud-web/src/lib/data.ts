@@ -4,6 +4,7 @@ import type {
   Company,
   ComputedRatio,
   MacroEventOverlay,
+  MacroOfficialIndicator,
   MacroRegimeSnapshot,
   MergedFundamental,
   OptimizerInput,
@@ -264,6 +265,34 @@ export async function fetchLatestMacroRegime(): Promise<MacroRegimeSnapshot | nu
     .limit(1)
     .maybeSingle();
   return (data as MacroRegimeSnapshot) || null;
+}
+
+export async function fetchMacroOfficialIndicators(): Promise<MacroOfficialIndicator[]> {
+  if (!supabase) return [];
+  try {
+    const { data, error } = await supabase
+      .from('macro_official_indicators')
+      .select('indicator_key, label, value, text_value, unit, as_of_date, source_org, source_tier, source_url, fetched_at');
+    if (error || !Array.isArray(data)) return [];
+    return (data as Record<string, unknown>[]).map((row) => {
+      const k = String(row.indicator_key || row.key || '');
+      return {
+        key: k,
+        indicator_key: k,
+        label: String(row.label || k),
+        value: numOrNull(row.value),
+        text_value: typeof row.text_value === 'string' ? row.text_value : null,
+        unit: typeof row.unit === 'string' ? row.unit : '',
+        as_of_date: typeof row.as_of_date === 'string' ? row.as_of_date : null,
+        source_org: typeof row.source_org === 'string' ? row.source_org : '',
+        source_tier: typeof row.source_tier === 'string' ? row.source_tier : '',
+        source_url: typeof row.source_url === 'string' ? row.source_url : null,
+        fetched_at: typeof row.fetched_at === 'string' ? row.fetched_at : null,
+      };
+    });
+  } catch {
+    return [];
+  }
 }
 
 export async function fetchSectorBenchmarks(): Promise<SectorBenchmark[]> {

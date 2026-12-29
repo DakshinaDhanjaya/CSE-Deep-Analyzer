@@ -62,6 +62,15 @@ export default function MethodologyPage() {
           <strong>Valuation &amp; Execution Rules:</strong> Financials emphasize <strong>Bank Justified P/B</strong> and DDM rather than Graham/NCAVPS. Non-voting <code>.X0000</code> shares reflect a <strong>0.85×</strong> adjustment relative to voting <code>.N0000</code> shares. Trade <strong>Net R:R</strong> deducts realistic ~2.24% CSE round-trip transaction fees (<code>1.023×</code> hurdle) and is suppressed on Sell, High Risk, Value Trap, or overvalued stocks.
         </p>
         <p>
+          <strong>Action Gate vs. Reference Display:</strong> Actionable trade signals remain strictly gated (e.g. <code>Stage 4</code>, <code>Sell</code>, <code>High Risk</code>, <code>Value Trap</code>, <code>FV &lt; Px</code>). When a stock is gated, the UI still surfaces additive read-only <strong>Ref</strong> Stop Loss, Target (<code>min(FV, 2×Price)</code> if <code>FV &gt; 1.023×Price</code>), and fee-adjusted <strong>Net R:R</strong> (or partial <code>SL X · T —</code>) so investors can audit the exact underlying math without weakening any gate.
+        </p>
+        <p>
+          <strong>SL Macro &amp; Political Regime (<code>top10_v2_calibrated</code>):</strong> Weighted across 10 pillars — CBSL Rates &amp; Curve (18%), Inflation/CCPI (14%), FX USD/LKR (13%), FX Reserves &amp; Cover (10%), Fiscal &amp; Tax (10%), IMF &amp; Debt (9%), GDP &amp; Credit (8%), Remittances &amp; Tourism (7%), Commodities &amp; Freight (6%), and Political &amp; Regulatory (5%). Sourced from CBSL, IMF DataMapper, World Bank, ICE Brent, and SLTDA, with strict <code>≤90d</code> release-date integrity (monthly CBSL <code>CCPI</code> is displayed separately from IMF projected annual CPI). Sector scores use <code>sector_ratio = sum(beta × score × weight × freshness × confidence) / sum(|beta| × weight × freshness × confidence)</code>; clicking any pillar or <code>ⓘ</code> opens the read-only <em>Reference &amp; Audit Only</em> modal showing <code>Delta (×10 num.)</code> contributions.
+        </p>
+        <p>
+          <strong>Local Workbench vs. Cloud PWA:</strong> Live data fetching, report extraction, scoring recomputes, and macro refresh run exclusively on the local desktop workbench. This Cloud Web app is a <strong>read-only investor PWA</strong> presenting synced Supabase snapshots and deterministic client-side audit helpers.
+        </p>
+        <p>
           <strong>Hard Risk Caps:</strong> Negative Equity or Going Concern flags cap composite score at <strong>35.0</strong>; Altman Distress Zone, Paper-Profit Trap, or Interest Coverage &lt; 1.0× cap at <strong>49.0</strong>; High Risk safety tier caps at <strong>54.0</strong>.
         </p>
       </section>
