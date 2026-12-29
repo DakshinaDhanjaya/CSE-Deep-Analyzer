@@ -487,12 +487,12 @@ export default function PortfolioPage() {
       )}
 
       {/* Watchlist */}
-      <section className="glass-card p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <section className="glass-card p-4 space-y-3 min-w-0 overflow-x-hidden">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0">
           <h2 className="text-sm font-bold text-[var(--text-primary)]">Watchlist</h2>
-          <div className="flex gap-1.5 items-center">
-            <TickerAutocomplete items={items} value={newWatchSym} onChange={setNewWatchSym} placeholder="COMB.N0000" className="w-40" />
-            <button type="button" onClick={() => void addWatch()} className="px-2.5 py-1.5 btn-primary font-semibold text-xs flex items-center gap-1">
+          <div className="flex gap-1.5 items-center w-full sm:w-auto min-w-0">
+            <TickerAutocomplete items={items} value={newWatchSym} onChange={setNewWatchSym} placeholder="COMB.N0000" className="flex-1 sm:w-40 min-w-0" />
+            <button type="button" onClick={() => void addWatch()} className="px-2.5 py-1.5 btn-primary font-semibold text-xs flex items-center gap-1 shrink-0 whitespace-nowrap">
               <Plus size={12} /> Add
             </button>
           </div>
@@ -500,8 +500,98 @@ export default function PortfolioPage() {
         {watchlist.length === 0 ? (
           <div className="text-xs text-[var(--text-muted)]">Your watchlist is empty.</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs font-mono tabular-nums">
+          <>
+            {/* Mobile Compact Watchlist Cards (< md) */}
+            <div className="md:hidden space-y-2 min-w-0">
+              {watchlist.map((w) => {
+                const it = itemMap.get(w.symbol);
+                const changed = Boolean(w.last_seen_rating && it && w.last_seen_rating !== it.rating);
+                return (
+                  <div key={w.symbol} className="glass-sub p-3 space-y-2 min-w-0">
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <Link to={`/company/${encodeURIComponent(w.symbol)}`} className="font-mono font-bold text-sm text-blue-500 hover:underline break-all">
+                            {w.symbol}
+                          </Link>
+                          {changed && it && (
+                            <button
+                              type="button"
+                              onClick={() => void ackWatch(w.symbol, it.rating)}
+                              className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-800 dark:text-amber-200 text-[9px] inline-flex items-center gap-0.5 shrink-0"
+                            >
+                              <Check size={9} /> Was {w.last_seen_rating}
+                            </button>
+                          )}
+                        </div>
+                        {it?.name && (
+                          <div className="text-[11px] text-[var(--text-muted)] truncate">{it.name}</div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${w.symbol} from watchlist`}
+                        onClick={() => void removeWatch(w.symbol)}
+                        className="p-1 text-[var(--text-muted)] hover:text-rose-500 shrink-0"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-[11px] font-mono tabular-nums min-w-0">
+                      <div className="min-w-0">
+                        <div className="text-[9px] uppercase text-[var(--text-muted)]">Price</div>
+                        <div className="font-semibold truncate">{fmtNum(it?.price)}</div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[9px] uppercase text-[var(--text-muted)]">FV / MoS</div>
+                        <div className="truncate">
+                          {fmtNum(it?.fair_value)}{' '}
+                          {it?.mos_pct != null && (
+                            <span className={`text-[10px] ${it.mos_pct >= 15 ? 'text-emerald-500' : 'text-[var(--text-muted)]'}`}>
+                              ({it.mos_pct > 0 ? '+' : ''}{it.mos_pct.toFixed(0)}%)
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[9px] uppercase text-[var(--text-muted)]">Score / R:R</div>
+                        <div className="truncate">
+                          {fmtNum(it?.composite, 1)}
+                          {' · '}
+                          {it?.net_rr_ratio != null ? (
+                            <span className="text-emerald-500 font-semibold">{it.net_rr_ratio.toFixed(1)}×</span>
+                          ) : '—'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1 min-w-0">
+                      <span className={`px-1.5 py-0.5 rounded border text-[9px] font-medium ${ratingBadgeClass(it?.rating)}`}>
+                        {it?.rating || '—'}
+                      </span>
+                      {it?.safety_tier && (
+                        <span className={`px-1.5 py-0.5 rounded border text-[9px] font-medium ${safetyBadgeClass(it.safety_tier)}`}>
+                          {it.safety_tier}
+                        </span>
+                      )}
+                      {it?.market_stage && (
+                        <span className="px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[9px] text-[var(--text-secondary)]">
+                          {shortStage(it.market_stage)}
+                        </span>
+                      )}
+                      {it?.macro_stance && (
+                        <span className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold ${macroPillClass(it.macro_stance)}`}>
+                          {it.macro_stance}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Watchlist Table (>= md) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-xs font-mono tabular-nums">
               <thead className="text-[10px] uppercase text-[var(--text-muted)] border-b border-[var(--border-subtle)]">
                 <tr>
                   <th className="py-2 text-left">Ticker</th>
@@ -556,14 +646,15 @@ export default function PortfolioPage() {
                 })}
               </tbody>
             </table>
-          </div>
+            </div>
+          </>
         )}
       </section>
 
       {user && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 min-w-0">
           {/* Holdings Table */}
-          <section className="lg:col-span-2 glass-card p-4 space-y-3">
+          <section className="lg:col-span-2 glass-card p-4 space-y-3 min-w-0 overflow-x-hidden">
             <h2 className="text-sm font-bold text-[var(--text-primary)]">Holdings (Fee-Adjusted 1.12%/side)</h2>
             <div className="flex flex-wrap gap-2 text-xs items-center">
               <TickerAutocomplete items={items} value={hSym} onChange={setHSym} placeholder="Ticker" className="w-36" />
@@ -572,8 +663,63 @@ export default function PortfolioPage() {
               <button type="button" onClick={() => void addHolding()} className="px-3 py-1.5 btn-primary font-semibold">+ Add Holding</button>
             </div>
             {holdings.length > 0 && (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs font-mono tabular-nums">
+              <>
+                {/* Mobile Compact Holdings Cards (< md) */}
+                <div className="md:hidden space-y-2 min-w-0">
+                  {holdings.map((h) => {
+                    const it = itemMap.get(h.symbol);
+                    const px = it?.price ?? h.buy_price;
+                    const grossCost = h.quantity * h.buy_price;
+                    const mv = h.quantity * px;
+                    const netCost = grossCost * (1 + CSE_FEE_RATE);
+                    const netExit = mv * (1 - CSE_FEE_RATE);
+                    const netPnl = netExit - netCost;
+                    const netPct = netCost > 0 ? (netPnl / netCost) * 100 : 0;
+                    const bePx = h.buy_price * ((1 + CSE_FEE_RATE) / (1 - CSE_FEE_RATE));
+                    return (
+                      <div key={h.id} className="glass-sub p-3 space-y-2 min-w-0">
+                        <div className="flex items-start justify-between gap-2 min-w-0">
+                          <div className="min-w-0">
+                            <Link to={`/company/${encodeURIComponent(h.symbol)}`} className="font-mono font-bold text-sm text-blue-500 hover:underline">
+                              {h.symbol}
+                            </Link>
+                            <div className="text-[11px] font-mono text-[var(--text-muted)]">
+                              {h.quantity.toLocaleString()} @ {fmtNum(px)} · BE {bePx.toFixed(2)}
+                            </div>
+                          </div>
+                          <button type="button" aria-label={`Delete ${h.symbol} holding`} onClick={() => void deleteHolding(h.id)} className="p-1 text-[var(--text-muted)] hover:text-rose-500 shrink-0">
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 text-[11px] font-mono tabular-nums">
+                          <div className="min-w-0">
+                            <div className="text-[9px] uppercase text-[var(--text-muted)]">Net P&amp;L</div>
+                            <div className={`font-semibold truncate ${netPnl >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
+                              {fmtCompactLkr(netPnl)} ({netPct.toFixed(1)}%)
+                            </div>
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[9px] uppercase text-[var(--text-muted)]">FV / MoS</div>
+                            <div className="truncate">{fmtNum(it?.fair_value)} {it?.mos_pct != null ? `(${it.mos_pct.toFixed(0)}%)` : ''}</div>
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[9px] uppercase text-[var(--text-muted)]">Net R:R</div>
+                            <div className="truncate">{it?.net_rr_ratio != null ? `${it.net_rr_ratio.toFixed(2)}×` : '—'}</div>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className={`px-1.5 py-0.5 rounded border text-[9px] ${ratingBadgeClass(it?.rating)}`}>{it?.rating || '—'}</span>
+                          {it?.safety_tier && <span className={`px-1.5 py-0.5 rounded border text-[9px] ${safetyBadgeClass(it.safety_tier)}`}>{it.safety_tier}</span>}
+                          {it?.macro_stance && <span className={`px-1.5 py-0.5 rounded border text-[9px] ${macroPillClass(it.macro_stance)}`}>{it.macro_stance}</span>}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Holdings Table (>= md) */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-xs font-mono tabular-nums">
                   <thead>
                     <tr className="text-[var(--text-muted)] border-b border-[var(--border-subtle)] text-right text-[10px] uppercase">
                       <th className="py-2 text-left">Ticker</th>
@@ -631,7 +777,8 @@ export default function PortfolioPage() {
                     })}
                   </tbody>
                 </table>
-              </div>
+                </div>
+              </>
             )}
           </section>
 

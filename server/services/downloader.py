@@ -825,8 +825,8 @@ async def process_download_job(
         try:
             already_dl, existing_path = _check_existing_downloaded(item.report_path, target_path, legacy_pdf_map)
             if already_dl and existing_path:
-                existing_bytes = Path(existing_path).read_bytes()
-                sha256 = hashlib.sha256(existing_bytes).hexdigest()
+                existing_bytes = await asyncio.to_thread(Path(existing_path).read_bytes)
+                sha256 = await asyncio.to_thread(lambda: hashlib.sha256(existing_bytes).hexdigest())
                 upsert_downloaded_file(
                     symbol=item.symbol,
                     report_path=item.report_path,
@@ -866,16 +866,18 @@ async def process_download_job(
                         if not skip_extract:
                             update_download_item(item.id, status='extracting')
                             prices = get_prices_by_symbol(item.symbol, 120)
-                            ext_res, _ = await asyncio.to_thread(
-                                extract_and_save_pdf,
-                                existing_path,
-                                company=comp,
-                                prices=prices,
-                                fiscal_year_hint=item.fiscal_year,
-                                period_hint='Annual' if item.report_type == 'Annual' else item.fiscal_period,
-                                recompute=False,
-                                gemini_fallback=gemini_fallback,
-                            )
+                            def _extract_existing_guarded():
+                                with PDF_EXTRACT_SEM:
+                                    return extract_and_save_pdf(
+                                        existing_path,
+                                        company=comp,
+                                        prices=prices,
+                                        fiscal_year_hint=item.fiscal_year,
+                                        period_hint='Annual' if item.report_type == 'Annual' else item.fiscal_period,
+                                        recompute=False,
+                                        gemini_fallback=gemini_fallback,
+                                    )
+                            ext_res, _ = await asyncio.to_thread(_extract_existing_guarded)
                             ext_status = ext_res.extraction_status
                             extracted_any = True
 

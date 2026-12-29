@@ -540,14 +540,21 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                   : macroContext.macro_coverage != null
                     ? Math.round(macroContext.macro_coverage * 100)
                     : null;
+              const missingCats = Array.isArray(macroContext.top10_macro?.categories)
+                ? macroContext.top10_macro.categories
+                    .filter((c: any) => c?.status === 'missing')
+                    .map((c: any) => String(c.key || '').replace(/_/g, ' '))
+                    .filter(Boolean)
+                : [];
+              const missingNote = missingCats.length > 0 ? ` | Missing: ${missingCats.join(', ')}` : '';
               return (
                 <StatusBadge
                   variant={effMacro >= 10 ? 'emerald' : effMacro <= -10 ? 'rose' : 'slate'}
-                  title={`Active SL Macro Regime (${macroContext.macro_regime_version || 'top10_v2_calibrated'} | ${macroContext.as_of_date || ''} | ${macroContext.source || ''})`}
+                  title={`Active SL Macro Regime (${macroContext.macro_regime_version || 'top10_v2_calibrated'} | ${macroContext.as_of_date || ''} | ${macroContext.source || ''})${missingNote}`}
                 >
                   SL Macro: {macroContext.regime_label} ({effMacro >= 0 ? '+' : ''}
                   {effMacro}
-                  {covPct != null ? ` · Cov ${covPct}%` : ''})
+                  {covPct != null ? ` · Cov ${covPct}%${covPct < 80 ? ' (Partial)' : ''}` : ''})
                 </StatusBadge>
               );
             })()}

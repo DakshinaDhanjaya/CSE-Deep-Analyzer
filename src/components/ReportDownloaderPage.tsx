@@ -348,20 +348,43 @@ export default function ReportDownloaderPage({
 
   useEffect(() => {
     if (!scanState || scanState.status !== 'scanning' || !scanState.scan_id) return;
-    const timer = setInterval(async () => {
+    let cancelled = false;
+    let timerId: number | null = null;
+    const ac = new AbortController();
+    const scanId = scanState.scan_id;
+
+    const tick = async () => {
+      if (cancelled) return;
       try {
-        const res = await fetch(`/api/downloader/scan/${scanState.scan_id}`);
-        const data: DownloadScanState = await res.json();
-        setScanState(data);
-        if (data.status === 'completed') {
-          const autoKeys = new Set(data.items.filter((i) => !i.already_downloaded).map((i) => i.key));
-          setSelectedKeys(autoKeys);
+        const res = await fetch(`/api/downloader/scan/${scanId}`, { signal: ac.signal });
+        if (cancelled) return;
+        if (res.ok) {
+          const data: DownloadScanState = await res.json();
+          if (cancelled) return;
+          setScanState(data);
+          if (data.status === 'completed') {
+            const autoKeys = new Set(data.items.filter((i) => !i.already_downloaded).map((i) => i.key));
+            setSelectedKeys(autoKeys);
+            return;
+          }
+          if (data.status === 'failed') {
+            return;
+          }
         }
       } catch {
-        return;
+        if (cancelled) return;
       }
-    }, 450);
-    return () => clearInterval(timer);
+      if (!cancelled) {
+        timerId = window.setTimeout(tick, 750);
+      }
+    };
+
+    timerId = window.setTimeout(tick, 600);
+    return () => {
+      cancelled = true;
+      ac.abort();
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
   }, [scanState?.status, scanState?.scan_id]);
 
   useEffect(() => {

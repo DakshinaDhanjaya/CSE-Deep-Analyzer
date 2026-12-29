@@ -76,10 +76,19 @@ export default function HomePage() {
     const osCount = items.filter((x) => x.tech?.signal_rsi_oversold).length;
     const accumCount = items.filter((x) => x.smart_money_signal === 'Accumulation').length;
     const sectorMap = new Map<string, number>();
-    for (const it of items) sectorMap.set(it.sector, (sectorMap.get(it.sector) || 0) + 1);
+    let covSum = 0;
+    let covCnt = 0;
+    for (const it of items) {
+      sectorMap.set(it.sector, (sectorMap.get(it.sector) || 0) + 1);
+      if (it.macro_coverage != null && Number.isFinite(Number(it.macro_coverage))) {
+        covSum += Number(it.macro_coverage);
+        covCnt += 1;
+      }
+    }
+    const macroCovPct = covCnt > 0 ? Math.round((covSum / covCnt) * 100) : null;
     const sectorCount = sectorMap.size;
     const topSectors = Array.from(sectorMap.entries()).sort((a, b) => b[1] - a[1]).slice(0, 8);
-    return { counts, total, topPicks, rsLeaders, gcCount, volCount, osCount, accumCount, topSectors, sectorCount };
+    return { counts, total, topPicks, rsLeaders, gcCount, volCount, osCount, accumCount, topSectors, sectorCount, macroCovPct };
   }, [items]);
 
   const syncedDate = meta?.synced_at ? fmtColomboDate(meta.synced_at) : '—';
@@ -249,6 +258,14 @@ export default function HomePage() {
                     {fmtSigned(macro.overall_macro_score, 1)}
                   </strong>
                   <span className="text-[var(--text-muted)]"> · {fmtNum(macro.volatility_multiplier, 2)}x</span>
+                  {stats.macroCovPct != null && (
+                    <span
+                      className={stats.macroCovPct < 80 ? 'text-amber-600 dark:text-amber-400' : 'text-[var(--text-muted)]'}
+                      title="Freshness-weighted coverage across the Top-10 Sri Lanka macro pillars (partial when upstream series are missing or stale)"
+                    >
+                      {' '}· Cov {stats.macroCovPct}%
+                    </span>
+                  )}
                   {macro.as_of_date && (
                     <span className="hidden sm:inline text-[var(--text-muted)]"> · {macro.as_of_date}</span>
                   )}

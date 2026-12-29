@@ -275,6 +275,19 @@ export default function MacroControlPanel() {
   const top10 = macro?.top10_macro;
   const cats: Top10Category[] = Array.isArray(top10?.categories) ? top10.categories : [];
   const covPct = top10?.coverage != null ? Math.round(Number(top10.coverage) * 100) : null;
+  const effMacroScore =
+    top10?.overall_score != null
+      ? Number(top10.overall_score)
+      : macro?.overall_macro_score != null
+        ? Number(macro.overall_macro_score)
+        : null;
+  const legacyScoreDiff =
+    top10?.overall_score != null &&
+    macro?.overall_macro_score != null &&
+    Math.abs(Number(top10.overall_score) - Number(macro.overall_macro_score)) >= 0.5
+      ? Number(macro.overall_macro_score)
+      : null;
+  const missingCount = cats.filter((c) => c.status === 'missing').length;
   const activeCount = events.filter((e) => e.status === 'active').length;
   const checkJob = ops.jobsByKey['macro_refresh'];
   const forceJob = ops.jobsByKey['macro_refresh_force'];
@@ -290,7 +303,7 @@ export default function MacroControlPanel() {
             customHelp="Weighted freshness-adjusted coverage of the 10 Sri Lanka macro pillars. Runs asynchronously in the background; cached values are never wiped on network failures."
           />
         }
-        subtitle={`${macro ? `${macro.regime_label} (${Number(macro.overall_macro_score || 0) >= 0 ? '+' : ''}${Number(macro.overall_macro_score || 0).toFixed(1)}/100) · ` : ''}${covPct != null ? `Effective Coverage: ${covPct}%` : 'Loading coverage...'}${top10?.event_overlay_pts ? ` · Active Global Events: ${top10.event_overlay_pts >= 0 ? '+' : ''}${top10.event_overlay_pts}` : ''}`}
+        subtitle={`${macro ? `${macro.regime_label}${effMacroScore != null ? ` (${effMacroScore >= 0 ? '+' : ''}${effMacroScore.toFixed(1)}/100)` : ''}${legacyScoreDiff != null ? ` [Legacy 6-factor: ${legacyScoreDiff >= 0 ? '+' : ''}${legacyScoreDiff.toFixed(1)}]` : ''} · ` : ''}${covPct != null ? `Effective Coverage: ${covPct}%${missingCount > 0 ? ` (${missingCount} missing)` : ''}` : 'Loading coverage...'}${top10?.event_overlay_pts ? ` · Active Global Events: ${top10.event_overlay_pts >= 0 ? '+' : ''}${top10.event_overlay_pts}` : ''}`}
         badge={
           covPct != null ? (
             <StatusBadge variant={covPct >= 80 ? 'emerald' : covPct >= 60 ? 'amber' : 'rose'}>
