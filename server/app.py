@@ -109,6 +109,11 @@ def create_app(serve_static: bool = False) -> FastAPI:
             async def spa_fallback(full_path: str):
                 candidate = (dist_dir / full_path).resolve()
                 if full_path and candidate.is_relative_to(dist_root) and candidate.is_file():
+                    if candidate.name in ('favicon.ico', 'logo.svg', 'app-icon.png'):
+                        return FileResponse(
+                            str(candidate),
+                            headers={'Cache-Control': 'no-cache, must-revalidate'},
+                        )
                     return FileResponse(str(candidate))
                 index_file = dist_dir / 'index.html'
                 if index_file.exists():
