@@ -45,7 +45,7 @@ def normalize_pdf_path(path_str: Optional[str]) -> str:
     """Return a canonical case-insensitive absolute path key using pure string ops."""
     if not path_str or not str(path_str).strip():
         return ''
-    raw = str(path_str).strip()
+    raw = str(path_str).strip().replace('\\', '/')
     return os.path.normcase(os.path.normpath(os.path.abspath(raw))).lower()
 
 

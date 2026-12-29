@@ -1153,7 +1153,7 @@ _live_ext_cache: Tuple[float, Dict[str, str]] = (0.0, {})
 
 
 def _fast_norm_path(p: str) -> str:
-    return os.path.normcase(os.path.normpath(str(p).strip()))
+    return os.path.normcase(os.path.normpath(str(p).strip().replace('\\', '/')))
 
 
 def _get_live_ext_map() -> Dict[str, str]:
