@@ -108,26 +108,44 @@ export default function OwnerAccessDrawer({ open, onClose }: OwnerAccessDrawerPr
         p_status: nextStatus,
       });
       if (rpcErr) {
-        setError(rpcErr.message || 'Failed to update member status.');
+        const detail = rpcErr.details ? ` (${rpcErr.details})` : '';
+        setError(`${rpcErr.message || 'Failed to update member status.'}${detail}`);
         return;
       }
       const returnedRow = Array.isArray(rpcData) ? rpcData[0] : rpcData;
       const returnedStatus = String((returnedRow as AllowedEmailRow | undefined)?.status ?? '').toLowerCase();
       if (returnedStatus !== nextStatus) {
-        setError(`Status update did not persist (expected '${nextStatus}', got '${returnedStatus || 'empty'}').`);
+        const devPayload =
+          import.meta.env.DEV && returnedRow !== undefined ? ` · row=${JSON.stringify(returnedRow)}` : '';
+        setError(
+          `Status update did not persist (expected '${nextStatus}', got '${returnedStatus || 'missing'}').${devPayload}`,
+        );
         return;
       }
       // Re-fetch authoritative list from Supabase to confirm persistence before showing success
       const { data: refreshed, error: listErr } = await supabase.rpc('admin_list_allowed_emails');
       if (listErr) {
-        setError(listErr.message || 'Status updated but failed to verify list.');
+        const detail = listErr.details ? ` (${listErr.details})` : '';
+        setError(`Status updated, but failed to verify list: ${listErr.message || 'unknown error'}${detail}`);
         return;
       }
       const nextRows = Array.isArray(refreshed) ? (refreshed as AllowedEmailRow[]) : [];
       setRows(nextRows);
       const verifiedRow = nextRows.find((r) => r.email.toLowerCase() === email.toLowerCase());
-      if (!verifiedRow || String(verifiedRow.status ?? '').toLowerCase() !== nextStatus) {
-        setError(`Status verification failed for ${email}: expected '${nextStatus}'.`);
+      if (!verifiedRow) {
+        setError(`Status verification failed for ${email}: row missing from admin_list_allowed_emails().`);
+        return;
+      }
+      const verifiedStatus = String(verifiedRow.status ?? '').toLowerCase();
+      if (verifiedStatus !== nextStatus) {
+        const devPayload = import.meta.env.DEV ? ` · row=${JSON.stringify(verifiedRow)}` : '';
+        setError(
+          `Status verification failed for ${email}: expected '${nextStatus}', got '${verifiedStatus || 'missing'}'.` +
+            (verifiedStatus === ''
+              ? ' Re-run owner_access_status_realtime.sql and NOTIFY pgrst, \'reload schema\' in Supabase SQL Editor.'
+              : '') +
+            devPayload,
+        );
         return;
       }
       setNotice(

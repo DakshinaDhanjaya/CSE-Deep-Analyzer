@@ -171,7 +171,9 @@ REVOKE ALL ON FUNCTION public.admin_add_allowed_email(TEXT, TEXT) FROM PUBLIC, a
 GRANT EXECUTE ON FUNCTION public.admin_add_allowed_email(TEXT, TEXT) TO authenticated;
 
 -- 6. New owner-only RPC: Hold or Resume member access ('active' | 'on_hold')
-CREATE OR REPLACE FUNCTION public.admin_set_allowed_email_status(
+DROP FUNCTION IF EXISTS public.admin_set_allowed_email_status(TEXT, TEXT);
+
+CREATE FUNCTION public.admin_set_allowed_email_status(
     p_email  TEXT,
     p_status TEXT
 )
@@ -285,3 +287,6 @@ BEGIN
 EXCEPTION
     WHEN duplicate_object THEN NULL;
 END $$;
+
+-- 9. Refresh PostgREST schema cache so RPC return columns stay in sync immediately
+NOTIFY pgrst, 'reload schema';
