@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+import calendar
 import html as html_lib
 import math
 import re
@@ -811,6 +812,114 @@ def _fetch_live_usd_lkr_spot() -> Optional[Tuple[float, str, str, str]]:
     return None
 
 
+_MONTH_NAME_TO_NUM: Dict[str, int] = {
+    'january': 1, 'february': 2, 'march': 3, 'april': 4,
+    'may': 5, 'june': 6, 'july': 7, 'august': 8,
+    'september': 9, 'october': 10, 'november': 11, 'december': 12,
+}
+
+
+def _parse_release_month_end_date(text: str, fallback: str) -> str:
+    """Derive YYYY-MM-DD month-end date from CBSL release slug/title (e.g. 'october-2026')."""
+    if not text:
+        return fallback
+    m = re.search(
+        r'\b(january|february|march|april|may|june|july|august|september|october|november|december)[\s\-_]+(20\d{2})\b',
+        text,
+        re.I,
+    )
+    if not m:
+        return fallback
+    mo = _MONTH_NAME_TO_NUM[m.group(1).lower()]
+    yr = int(m.group(2))
+    last_day = calendar.monthrange(yr, mo)[1]
+    return f'{yr:04d}-{mo:02d}-{last_day:02d}'
+
+
+def _parse_cbsl_external_sector_html(html_text: str, source_url: str, fallback_date: str) -> Dict[str, Dict[str, Any]]:
+    """Deterministically parse Gross Reserves, Workers' Remittances YoY, and Tourism Earnings YoY from CBSL release HTML."""
+    out: Dict[str, Dict[str, Any]] = {}
+    txt = _strip_html(html_text)
+    rel_date = _parse_release_month_end_date(source_url, '') or _parse_release_month_end_date(txt[:600], fallback_date)
+
+    # Gross official reserves (GOR) ... US$ 7.1 billion
+    m_res = re.search(
+        r'Gross official reserves(?:\s*\(GOR\))?[^.]{0,160}?(?:US\$|\$)\s*(\d{1,2}(?:\.\d{1,2})?)\s*billion',
+        txt,
+        re.I,
+    )
+    if m_res:
+        val_r = float(m_res.group(1))
+        if 0.5 <= val_r <= 25.0:
+            out['gross_reserves_usd_bn'] = {
+                'label': 'Gross Official Reserves (CBSL)',
+                'value': round(val_r, 2),
+                'unit': 'USD Bn',
+                'as_of_date': rel_date,
+                'source_org': 'Central Bank of Sri Lanka',
+                'source_tier': 'Tier 1',
+                'source_url': source_url,
+            }
+
+    # Workers' remittances increased/decreased by 3.3% (year-on-year)
+    m_rem = re.search(
+        r'Workers.{0,3}\s+remittances\s+(increased|decreased|rose|fell|declined|grew|dropped)\s+by\s+(\d{1,3}(?:\.\d{1,2})?)\s*%',
+        txt,
+        re.I,
+    )
+    if m_rem:
+        verb = m_rem.group(1).lower()
+        val_rem = float(m_rem.group(2))
+        if verb in ('decreased', 'fell', 'declined', 'dropped') and val_rem > 0:
+            val_rem = -val_rem
+        if -60.0 <= val_rem <= 200.0:
+            out['remittances_yoy_pct'] = {
+                'label': 'Worker Remittances YoY (CBSL)',
+                'value': round(val_rem, 2),
+                'unit': '%',
+                'as_of_date': rel_date,
+                'source_org': 'Central Bank of Sri Lanka',
+                'source_tier': 'Tier 1',
+                'source_url': source_url,
+            }
+
+    # Tourism earnings were estimated at US$ 193 million ..., reflecting a 3.5% increase/decrease
+    m_tour = re.search(
+        r'tourism earnings[^.]{0,120}?(?:reflecting|recording|marking|showing)?\s*(?:a|an)?\s*(\d{1,3}(?:\.\d{1,2})?)\s*%\s*(increase|decrease|rise|decline|drop|growth)',
+        txt,
+        re.I,
+    )
+    if not m_tour:
+        m_tour = re.search(
+            r'tourism earnings[^.]{0,90}?(increased|decreased|rose|fell|declined|grew|dropped)\s+by\s+(\d{1,3}(?:\.\d{1,2})?)\s*%',
+            txt,
+            re.I,
+        )
+        if m_tour:
+            t_verb = m_tour.group(1).lower()
+            val_t = float(m_tour.group(2))
+        else:
+            t_verb = ''
+            val_t = None
+    else:
+        val_t = float(m_tour.group(1))
+        t_verb = m_tour.group(2).lower()
+    if val_t is not None:
+        if t_verb in ('decrease', 'decreased', 'decline', 'declined', 'drop', 'dropped', 'fell') and val_t > 0:
+            val_t = -val_t
+        if -80.0 <= val_t <= 300.0:
+            out['tourism_revenue_yoy_pct'] = {
+                'label': 'Tourism Earnings YoY (CBSL)',
+                'value': round(val_t, 2),
+                'unit': '%',
+                'as_of_date': rel_date,
+                'source_org': 'Central Bank of Sri Lanka',
+                'source_tier': 'Tier 1',
+                'source_url': source_url,
+            }
+    return out
+
+
 def _fetch_cbsl_direct_indicators() -> Tuple[Dict[str, Dict[str, Any]], List[Dict[str, str]]]:
     parsed: Dict[str, Dict[str, Any]] = {}
     news_items: List[Dict[str, str]] = []
@@ -860,6 +969,7 @@ def _fetch_cbsl_direct_indicators() -> Tuple[Dict[str, Dict[str, Any]], List[Dic
             seen_hrefs: set[str] = set()
             mpr_url = ''
             ccpi_url = ''
+            ext_url = ''
             for href, raw_title in links:
                 if href in seen_hrefs:
                     continue
@@ -882,96 +992,119 @@ def _fetch_cbsl_direct_indicators() -> Tuple[Dict[str, Dict[str, Any]], List[Dic
                     mpr_url = full_url
                 if not ccpi_url and 'ccpi-inflation' in low_href:
                     ccpi_url = full_url
+                if not ext_url and 'external-sector-performance' in low_href:
+                    ext_url = full_url
 
-            if mpr_url:
+            def _get_page(page_url: str) -> str:
+                if not page_url:
+                    return ''
                 try:
-                    rm = requests.get(mpr_url, headers=_BROWSER_HEADERS, timeout=8)
-                    if rm.status_code == 200:
-                        tm = _strip_html(rm.text)
-                        m_opr2 = re.search(
-                            r'(?:Overnight Policy Rate|OPR)[^.]{0,120}?(?:to|at)\s+(\d{1,2}\.\d{1,2})\s*(?:%|per\s*cent)',
-                            tm,
-                            re.I,
-                        )
-                        if m_opr2:
-                            val2 = float(m_opr2.group(1))
-                            if 3.0 <= val2 <= 25.0:
-                                parsed['cbsl_opr_pct'] = {
-                                    'label': 'CBSL OPR',
-                                    'value': val2,
-                                    'unit': '%',
-                                    'as_of_date': today_iso,
-                                    'source_org': 'Central Bank of Sri Lanka',
-                                    'source_tier': 'Tier 1',
-                                    'source_url': mpr_url,
-                                }
-                        m_st = re.search(r'decided to (increase|raise|hike|maintain|hold|reduce|cut|lower)', tm, re.I)
-                        if m_st:
-                            verb = m_st.group(1).lower()
-                            stance = 'tightening' if verb in ('increase', 'raise', 'hike') else 'easing' if verb in ('reduce', 'cut', 'lower') else 'neutral'
-                            parsed['cbsl_policy_stance'] = {
-                                'label': 'CBSL Policy Stance',
-                                'text_value': stance,
-                                'unit': '',
+                    rr = requests.get(page_url, headers=_BROWSER_HEADERS, timeout=8)
+                    return rr.text if rr.status_code == 200 else ''
+                except Exception:
+                    return ''
+
+            with ThreadPoolExecutor(max_workers=3) as sub_pool:
+                f_mpr = sub_pool.submit(_get_page, mpr_url)
+                f_ccpi = sub_pool.submit(_get_page, ccpi_url)
+                f_ext = sub_pool.submit(_get_page, ext_url)
+                mpr_html = f_mpr.result()
+                ccpi_html = f_ccpi.result()
+                ext_html = f_ext.result()
+
+            if mpr_url and mpr_html:
+                try:
+                    tm = _strip_html(mpr_html)
+                    m_opr2 = re.search(
+                        r'(?:Overnight Policy Rate|OPR)[^.]{0,120}?(?:to|at)\s+(\d{1,2}\.\d{1,2})\s*(?:%|per\s*cent)',
+                        tm,
+                        re.I,
+                    )
+                    if m_opr2:
+                        val2 = float(m_opr2.group(1))
+                        if 3.0 <= val2 <= 25.0:
+                            parsed['cbsl_opr_pct'] = {
+                                'label': 'CBSL OPR',
+                                'value': val2,
+                                'unit': '%',
                                 'as_of_date': today_iso,
                                 'source_org': 'Central Bank of Sri Lanka',
                                 'source_tier': 'Tier 1',
                                 'source_url': mpr_url,
                             }
-                        m_srr2 = re.search(
-                            r'Statutory Reserve Ratio[^.]{0,100}?(?:to|at)\s+(\d{1,2}\.\d{1,2})\s*(?:%|per\s*cent)',
-                            tm,
-                            re.I,
-                        )
-                        if m_srr2:
-                            val_s2 = float(m_srr2.group(1))
-                            if 0.5 <= val_s2 <= 15.0:
-                                parsed['cbsl_srr_pct'] = {
-                                    'label': 'CBSL SRR',
-                                    'value': val_s2,
-                                    'unit': '%',
-                                    'as_of_date': today_iso,
-                                    'source_org': 'Central Bank of Sri Lanka',
-                                    'source_tier': 'Tier 1',
-                                    'source_url': mpr_url,
-                                }
-                        for ni in news_items:
-                            if ni['url'] == mpr_url:
-                                m_dec = re.search(r'(The Monetary Policy Board.{0,220})', tm)
-                                if m_dec:
-                                    ni['snippet'] = m_dec.group(1)[:220]
-                                break
+                    m_st = re.search(r'decided to (increase|raise|hike|maintain|hold|reduce|cut|lower)', tm, re.I)
+                    if m_st:
+                        verb = m_st.group(1).lower()
+                        stance = 'tightening' if verb in ('increase', 'raise', 'hike') else 'easing' if verb in ('reduce', 'cut', 'lower') else 'neutral'
+                        parsed['cbsl_policy_stance'] = {
+                            'label': 'CBSL Policy Stance',
+                            'text_value': stance,
+                            'unit': '',
+                            'as_of_date': today_iso,
+                            'source_org': 'Central Bank of Sri Lanka',
+                            'source_tier': 'Tier 1',
+                            'source_url': mpr_url,
+                        }
+                    m_srr2 = re.search(
+                        r'Statutory Reserve Ratio[^.]{0,100}?(?:to|at)\s+(\d{1,2}\.\d{1,2})\s*(?:%|per\s*cent)',
+                        tm,
+                        re.I,
+                    )
+                    if m_srr2:
+                        val_s2 = float(m_srr2.group(1))
+                        if 0.5 <= val_s2 <= 15.0:
+                            parsed['cbsl_srr_pct'] = {
+                                'label': 'CBSL SRR',
+                                'value': val_s2,
+                                'unit': '%',
+                                'as_of_date': today_iso,
+                                'source_org': 'Central Bank of Sri Lanka',
+                                'source_tier': 'Tier 1',
+                                'source_url': mpr_url,
+                            }
+                    for ni in news_items:
+                        if ni['url'] == mpr_url:
+                            m_dec = re.search(r'(The Monetary Policy Board.{0,220})', tm)
+                            if m_dec:
+                                ni['snippet'] = m_dec.group(1)[:220]
+                            break
                 except Exception:
                     pass
 
-            if ccpi_url:
+            if ccpi_url and ccpi_html:
                 try:
-                    rc = requests.get(ccpi_url, headers=_BROWSER_HEADERS, timeout=8)
-                    if rc.status_code == 200:
-                        tc = _strip_html(rc.text)
-                        m_ccpi = re.search(
-                            r'(?:headline inflation|CCPI)[^.]{0,140}?(?:increased|accelerated|decelerated|eased|remained|stood|at|to)\s+(\-?\d{1,2}\.\d{1,2})\s*%',
-                            tc,
-                            re.I,
-                        )
-                        if m_ccpi:
-                            val_c = float(m_ccpi.group(1))
-                            if -10.0 <= val_c <= 80.0:
-                                parsed['ccpi_yoy_pct'] = {
-                                    'label': 'Monthly CCPI YoY',
-                                    'value': val_c,
-                                    'unit': '%',
-                                    'as_of_date': today_iso,
-                                    'source_org': 'Central Bank of Sri Lanka',
-                                    'source_tier': 'Tier 1',
-                                    'source_url': ccpi_url,
-                                }
-                        for ni in news_items:
-                            if ni['url'] == ccpi_url:
-                                m_cs = re.search(r'(CCPI[^.]{0,200}\.)', tc)
-                                if m_cs:
-                                    ni['snippet'] = m_cs.group(1)[:220]
-                                break
+                    tc = _strip_html(ccpi_html)
+                    m_ccpi = re.search(
+                        r'(?:headline inflation|CCPI)[^.]{0,140}?(?:increased|accelerated|decelerated|eased|remained|stood|at|to)\s+(\-?\d{1,2}\.\d{1,2})\s*%',
+                        tc,
+                        re.I,
+                    )
+                    if m_ccpi:
+                        val_c = float(m_ccpi.group(1))
+                        if -10.0 <= val_c <= 80.0:
+                            ccpi_dt = _parse_release_month_end_date(ccpi_url, today_iso)
+                            parsed['ccpi_yoy_pct'] = {
+                                'label': 'Monthly CCPI YoY',
+                                'value': val_c,
+                                'unit': '%',
+                                'as_of_date': ccpi_dt,
+                                'source_org': 'Central Bank of Sri Lanka',
+                                'source_tier': 'Tier 1',
+                                'source_url': ccpi_url,
+                            }
+                    for ni in news_items:
+                        if ni['url'] == ccpi_url:
+                            m_cs = re.search(r'(CCPI[^.]{0,200}\.)', tc)
+                            if m_cs:
+                                ni['snippet'] = m_cs.group(1)[:220]
+                            break
+                except Exception:
+                    pass
+
+            if ext_url and ext_html:
+                try:
+                    ext_parsed = _parse_cbsl_external_sector_html(ext_html, ext_url, today_iso)
+                    parsed.update(ext_parsed)
                 except Exception:
                     pass
     except Exception:
@@ -1329,17 +1462,42 @@ def fetch_all_official_indicators(force_live: bool = True) -> Tuple[Dict[str, Di
     if not force_live and cached:
         return cached, build_source_badges(cached)
 
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        fut_fx = pool.submit(_fetch_live_usd_lkr_spot)
-        fut_cbsl = pool.submit(_fetch_cbsl_direct_indicators)
-        fut_cbsl_wk = pool.submit(_fetch_cbsl_weekly_indicators)
-        fut_sltda = pool.submit(_fetch_sltda_tourism_indicator)
-        fut_brent = pool.submit(_fetch_brent_crude_fuel_shock)
+    wb_specs = [
+        ('wb_gdp_growth_pct', 'World Bank Real GDP Growth', 'NY.GDP.MKTP.KD.ZG', '%'),
+        ('wb_cpi_yoy_pct', 'World Bank CPI Inflation', 'FP.CPI.TOTL.ZG', '%'),
+        ('wb_fx_reserves_usd', 'World Bank Gross FX Reserves', 'FI.RES.TOTL.CD', 'USD'),
+        ('wb_current_account_pct', 'World Bank Current Account (% GDP)', 'BN.CAB.XOKA.GD.ZS', '% GDP'),
+    ]
+    imf_specs = [
+        ('imf_gdp_growth_pct', 'IMF Projected Real GDP Growth', 'NGDP_RPCH', '%'),
+        ('imf_cpi_yoy_pct', 'IMF Projected CPI Inflation', 'PCPIPCH', '%'),
+        ('imf_gross_debt_gdp_pct', 'IMF General Govt Gross Debt (% GDP)', 'GGXWDG_NGDP', '% GDP'),
+        ('imf_fiscal_balance_gdp_pct', 'IMF Fiscal Net Lending (% GDP)', 'GGXCNL_NGDP', '% GDP'),
+    ]
+
+    def _safe_call(fn, *args):
+        try:
+            return fn(*args)
+        except Exception:
+            return None
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        fut_fx = pool.submit(_safe_call, _fetch_live_usd_lkr_spot)
+        fut_cbsl = pool.submit(_safe_call, _fetch_cbsl_direct_indicators)
+        fut_cbsl_wk = pool.submit(_safe_call, _fetch_cbsl_weekly_indicators)
+        fut_sltda = pool.submit(_safe_call, _fetch_sltda_tourism_indicator)
+        fut_brent = pool.submit(_safe_call, _fetch_brent_crude_fuel_shock)
+        wb_futs = {spec: pool.submit(_safe_call, _fetch_world_bank_indicator, spec[2]) for spec in wb_specs}
+        imf_futs = {spec: pool.submit(_safe_call, _fetch_imf_indicator, spec[2]) for spec in imf_specs}
+
         fx_res = fut_fx.result()
-        cbsl_direct, _ = fut_cbsl.result()
-        cbsl_weekly = fut_cbsl_wk.result()
-        sltda_data = fut_sltda.result()
-        brent_data = fut_brent.result()
+        cbsl_pair = fut_cbsl.result()
+        cbsl_direct = cbsl_pair[0] if isinstance(cbsl_pair, tuple) else {}
+        cbsl_weekly = fut_cbsl_wk.result() or {}
+        sltda_data = fut_sltda.result() or {}
+        brent_data = fut_brent.result() or {}
+        wb_results = {spec: fut.result() for spec, fut in wb_futs.items()}
+        imf_results = {spec: fut.result() for spec, fut in imf_futs.items()}
 
     if fx_res is not None:
         fx_val, fx_dt, fx_org, fx_url = fx_res
@@ -1370,55 +1528,35 @@ def fetch_all_official_indicators(force_live: bool = True) -> Tuple[Dict[str, Di
                 source_url=str(c_obj.get('source_url') or 'https://www.cbsl.gov.lk'),
             )
 
-    wb_specs = [
-        ('wb_gdp_growth_pct', 'World Bank Real GDP Growth', 'NY.GDP.MKTP.KD.ZG', '%'),
-        ('wb_cpi_yoy_pct', 'World Bank CPI Inflation', 'FP.CPI.TOTL.ZG', '%'),
-        ('wb_fx_reserves_usd', 'World Bank Gross FX Reserves', 'FI.RES.TOTL.CD', 'USD'),
-        ('wb_current_account_pct', 'World Bank Current Account (% GDP)', 'BN.CAB.XOKA.GD.ZS', '% GDP'),
-    ]
-    for key, label, code, unit in wb_specs:
-        try:
-            res = _fetch_world_bank_indicator(code)
-            if res is not None:
-                val, dt, url = res
-                cached[key] = save_official_indicator(
-                    conn,
-                    key=key,
-                    label=label,
-                    value=val,
-                    unit=unit,
-                    as_of_date=dt,
-                    source_org='World Bank',
-                    source_tier='Tier 2',
-                    source_url=url,
-                )
-        except Exception:
-            pass
+    for (key, label, _code, unit), res in wb_results.items():
+        if res is not None:
+            val, dt, url = res
+            cached[key] = save_official_indicator(
+                conn,
+                key=key,
+                label=label,
+                value=val,
+                unit=unit,
+                as_of_date=dt,
+                source_org='World Bank',
+                source_tier='Tier 2',
+                source_url=url,
+            )
 
-    imf_specs = [
-        ('imf_gdp_growth_pct', 'IMF Projected Real GDP Growth', 'NGDP_RPCH', '%'),
-        ('imf_cpi_yoy_pct', 'IMF Projected CPI Inflation', 'PCPIPCH', '%'),
-        ('imf_gross_debt_gdp_pct', 'IMF General Govt Gross Debt (% GDP)', 'GGXWDG_NGDP', '% GDP'),
-        ('imf_fiscal_balance_gdp_pct', 'IMF Fiscal Net Lending (% GDP)', 'GGXCNL_NGDP', '% GDP'),
-    ]
-    for key, label, code, unit in imf_specs:
-        try:
-            res = _fetch_imf_indicator(code)
-            if res is not None:
-                val, dt, url = res
-                cached[key] = save_official_indicator(
-                    conn,
-                    key=key,
-                    label=label,
-                    value=val,
-                    unit=unit,
-                    as_of_date=dt,
-                    source_org='IMF DataMapper',
-                    source_tier='Tier 2',
-                    source_url=url,
-                )
-        except Exception:
-            pass
+    for (key, label, _code, unit), res in imf_results.items():
+        if res is not None:
+            val, dt, url = res
+            cached[key] = save_official_indicator(
+                conn,
+                key=key,
+                label=label,
+                value=val,
+                unit=unit,
+                as_of_date=dt,
+                source_org='IMF DataMapper',
+                source_tier='Tier 2',
+                source_url=url,
+            )
 
     cse_data = _fetch_local_cse_context(conn)
     for key, (val, dt, url) in cse_data.items():

@@ -2168,7 +2168,7 @@ def _call_gemini_grounded(key_row: Dict[str, Any], prompt: str) -> Tuple[Dict[st
             'maxOutputTokens': 2048,
         },
     }
-    resp = requests.post(endpoint, headers=headers, json=grounded_payload, timeout=45)
+    resp = requests.post(endpoint, headers=headers, json=grounded_payload, timeout=15)
     if resp.status_code == 400:
         plain_payload = {
             'contents': [{'parts': [{'text': prompt}]}],
@@ -2179,7 +2179,7 @@ def _call_gemini_grounded(key_row: Dict[str, Any], prompt: str) -> Tuple[Dict[st
                 'maxOutputTokens': 2048,
             },
         }
-        resp = requests.post(endpoint, headers=headers, json=plain_payload, timeout=45)
+        resp = requests.post(endpoint, headers=headers, json=plain_payload, timeout=15)
     if resp.status_code >= 400:
         raise _GeminiHttpError(resp.status_code, f'HTTP {resp.status_code}: {resp.text[:240]}', dict(resp.headers))
     data = resp.json()
@@ -2208,10 +2208,10 @@ def _call_openai_compat_macro(key_row: Dict[str, Any], prompt: str) -> Tuple[Dic
     }
     if provider == 'groq' and ('gpt-oss' in model or 'qwen' in model):
         payload['reasoning_effort'] = 'low'
-    resp = requests.post(url, headers=headers, json=payload, timeout=45)
+    resp = requests.post(url, headers=headers, json=payload, timeout=15)
     if resp.status_code == 400 and 'json_validate_failed' in resp.text:
         payload.pop('response_format', None)
-        resp = requests.post(url, headers=headers, json=payload, timeout=45)
+        resp = requests.post(url, headers=headers, json=payload, timeout=15)
     if resp.status_code >= 400:
         raise _GeminiHttpError(resp.status_code, f'HTTP {resp.status_code}: {resp.text[:240]}', dict(resp.headers))
     data = resp.json()
@@ -2224,11 +2224,17 @@ def _run_keys_call_with_rotation(
     keys: List[Dict[str, Any]],
     prompt: str,
     start_idx: int,
+    budget_sec: float = 28.0,
 ) -> Tuple[Optional[Dict[str, Any]], Optional[str], Optional[str], str, List[Dict[str, Any]]]:
+    import time
     n = len(keys)
     last_err = ''
     events: List[Dict[str, Any]] = []
+    deadline = time.monotonic() + budget_sec
     for offset in range(n):
+        if offset > 0 and time.monotonic() >= deadline:
+            last_err = last_err or 'LLM slot time budget exhausted'
+            break
         k = keys[(start_idx + offset) % n]
         prov = str(k.get('provider') or '').lower()
         try:
@@ -2318,12 +2324,32 @@ def refresh_macro_regime_with_ai(force: bool = False) -> Dict[str, Any]:
             err_slots[idx] = er
 
     direct_live_keys: set[str] = set()
-    for dk in ('usd_lkr_spot', 'cbsl_opr_pct', 'cbsl_policy_stance', 'cbsl_srr_pct', 'ccpi_yoy_pct'):
+    for dk in (
+        'usd_lkr_spot',
+        'cbsl_opr_pct',
+        'cbsl_policy_stance',
+        'cbsl_srr_pct',
+        'ccpi_yoy_pct',
+        'gross_reserves_usd_bn',
+        'remittances_yoy_pct',
+        'tourism_revenue_yoy_pct',
+    ):
         d_obj = indicators.get(dk)
-        if isinstance(d_obj, dict) and (
-            (dk == 'usd_lkr_spot' and d_obj.get('source_org') in ('ExchangeRate-API', 'Currency-API') and d_obj.get('value') is not None)
-            or (str(d_obj.get('source_url') or '').startswith('https://www.cbsl.gov.lk/') and d_obj.get('as_of_date') == today_str)
-        ):
+        if not isinstance(d_obj, dict):
+            continue
+        is_fx_live = (
+            dk == 'usd_lkr_spot'
+            and d_obj.get('source_org') in ('ExchangeRate-API', 'Currency-API')
+            and d_obj.get('value') is not None
+        )
+        d_age = compute_staleness_days(str(d_obj.get('as_of_date') or ''), now_dt=now)
+        is_cbsl_recent = (
+            str(d_obj.get('source_url') or '').startswith('https://www.cbsl.gov.lk/')
+            and (d_obj.get('value') is not None or d_obj.get('text_value') is not None)
+            and d_age is not None
+            and d_age <= 90
+        )
+        if is_fx_live or is_cbsl_recent:
             direct_live_keys.add(dk)
 
     missing_idxs = [i for i in range(4) if parsed_slots[i] is None]
@@ -2654,6 +2680,30 @@ def refresh_macro_regime_with_ai(force: bool = False) -> Dict[str, Any]:
     used_model = used_models[0] if used_models else None
     last_err = next((e for e in err_slots if e), 'No active AI key' if not all_keys else '')
 
+    raw_summary = str((c_sec or {}).get('summary') or '')[:500]
+    ccpi_ind = indicators.get('ccpi_yoy_pct') if isinstance(indicators.get('ccpi_yoy_pct'), dict) else None
+    imf_cpi_ind = indicators.get('imf_cpi_yoy_pct') if isinstance(indicators.get('imf_cpi_yoy_pct'), dict) else None
+    if raw_summary and ccpi_ind and ccpi_ind.get('value') is not None:
+        ccpi_v = float(ccpi_ind['value'])
+        ccpi_dt = str(ccpi_ind.get('as_of_date') or '')[:10]
+        if imf_cpi_ind and imf_cpi_ind.get('value') is not None:
+            imf_v = float(imf_cpi_ind['value'])
+            raw_summary = re.sub(
+                r'\bCPI inflation of\s+' + re.escape(f'{imf_v:.1f}') + r'%',
+                f'IMF projected annual CPI of {imf_v:.1f}% (latest monthly CBSL CCPI YoY: {ccpi_v:.2f}% as of {ccpi_dt})',
+                raw_summary,
+                flags=re.I,
+            )
+            if f'{ccpi_v:.2f}%' not in raw_summary and f'{ccpi_v:.1f}%' not in raw_summary:
+                raw_summary = f"{raw_summary} Latest monthly CCPI YoY: {ccpi_v:.2f}% ({ccpi_dt})."[:500]
+    if not raw_summary:
+        parts_s = [f'Deterministic CBSL/IMF/World Bank macro assessment ({overall:+.1f}/100).']
+        if ccpi_ind and ccpi_ind.get('value') is not None:
+            parts_s.append(f"Monthly CCPI YoY {float(ccpi_ind['value']):.2f}% ({str(ccpi_ind.get('as_of_date') or '')[:10]}).")
+        if imf_cpi_ind and imf_cpi_ind.get('value') is not None:
+            parts_s.append(f"IMF projected annual CPI {float(imf_cpi_ind['value']):.1f}% ({imf_cpi_ind.get('as_of_date') or ''}).")
+        raw_summary = ' '.join(parts_s)[:500]
+
     snap = {
         'as_of_date': today_str,
         'source': 'official_grounded',
@@ -2662,8 +2712,7 @@ def refresh_macro_regime_with_ai(force: bool = False) -> Dict[str, Any]:
         'volatility_multiplier': vol_mult,
         'factors': factors,
         'sector_tilts': sector_tilts,
-        'summary': str((c_sec or {}).get('summary') or '')[:500]
-        or f'Deterministic CBSL/IMF/World Bank macro assessment ({overall:+.1f}/100).',
+        'summary': raw_summary,
         'catalysts': forward_risks[:5],
         'official_indicators': indicators,
         'sources': merged_sources[:15],

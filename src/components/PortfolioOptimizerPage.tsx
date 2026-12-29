@@ -588,35 +588,67 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
   const handleRefreshMacro = async (force = false) => {
     setMacroLoading(true);
     setMacroNotice(null);
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 60000);
+    const jobKey = force ? 'macro_refresh_force' : 'macro_refresh';
     try {
-      const res = await fetch(`/api/macro-regime/refresh?force=${force ? 'true' : 'false'}`, {
+      const startRes = await fetch(`/api/macro-regime/refresh?force=${force ? 'true' : 'false'}&background=true`, {
         method: 'POST',
-        signal: controller.signal,
       });
-      const rawText = await res.text();
-      let data: any = null;
+      const startRaw = await startRes.text();
+      let startData: any = null;
       try {
-        data = rawText ? JSON.parse(rawText) : null;
+        startData = startRaw ? JSON.parse(startRaw) : null;
       } catch {
-        throw new Error(`HTTP ${res.status}: ${rawText.slice(0, 180) || res.statusText}`);
+        throw new Error(`HTTP ${startRes.status}: ${startRaw.slice(0, 180) || startRes.statusText}`);
       }
-      if (!res.ok) {
-        throw new Error(data?.detail || data?.message || `HTTP ${res.status}`);
+      if (!startRes.ok) {
+        throw new Error(startData?.detail || startData?.message || `HTTP ${startRes.status}`);
       }
-      if (data?.snapshot) setMacroSnapshot(data.snapshot);
-      if (data?.diagnostics) setMacroDiagnostics(data.diagnostics);
-      if (data?.message) setMacroNotice(data.message);
-      await runAnalysis(false, enableMacroOverlay, undefined, true);
+      if (startData?.snapshot) {
+        setMacroSnapshot(startData.snapshot);
+        if (startData?.diagnostics) setMacroDiagnostics(startData.diagnostics);
+        if (startData?.message) setMacroNotice(startData.message);
+        await runAnalysis(false, enableMacroOverlay, undefined, true);
+        return;
+      }
+
+      setMacroNotice(
+        startData?.already_running
+          ? 'Macro refresh is already running in the background…'
+          : force
+          ? 'Force re-fetching official SL macro sources in background…'
+          : 'Checking official SL macro sources in background…'
+      );
+
+      // Bounded non-overlapping setTimeout poll against /api/ops/jobs/{jobKey}
+      const deadline = Date.now() + 120000;
+      let finished = false;
+      while (Date.now() < deadline) {
+        await new Promise((r) => window.setTimeout(r, 1500));
+        const jr = await fetch(`/api/ops/jobs/${encodeURIComponent(jobKey)}`);
+        if (!jr.ok) continue;
+        const jd = await jr.json();
+        const st = String(jd?.job?.state || jd?.state || '').toLowerCase();
+        if (st === 'completed' || st === 'done' || st === 'idle') {
+          const curRes = await fetch('/api/macro-regime/current');
+          if (curRes.ok) {
+            const cur = await curRes.json();
+            if (cur) setMacroSnapshot(cur);
+          }
+          setMacroNotice(jd?.job?.message || 'SL macro regime refreshed.');
+          await runAnalysis(false, enableMacroOverlay, undefined, true);
+          finished = true;
+          break;
+        }
+        if (st === 'failed' || st === 'stopped' || st === 'cancelled') {
+          throw new Error(jd?.job?.error || jd?.job?.message || 'Macro refresh failed.');
+        }
+      }
+      if (!finished) {
+        setMacroNotice('Macro refresh is still finishing in the background. Existing cached macro data remains active.');
+      }
     } catch (err: any) {
-      if (err?.name === 'AbortError') {
-        setMacroNotice('Macro refresh timed out after 60s. Existing cached macro data remains active.');
-      } else {
-        setMacroNotice(err?.message || 'Failed to refresh live Sri Lanka macro regime.');
-      }
+      setMacroNotice(err?.message || 'Failed to refresh live Sri Lanka macro regime.');
     } finally {
-      window.clearTimeout(timer);
       setMacroLoading(false);
     }
   };
