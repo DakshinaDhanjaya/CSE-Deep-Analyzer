@@ -729,7 +729,7 @@ export const GLOSSARY_ITEMS: GlossaryItem[] = [
     id: 'synced-snapshot',
     term: 'Read-Only Synced Snapshot',
     category: 'Data & Share Classes',
-    definition: 'Cloud Web displays periodically synced verified CSE filings, daily end-of-day prices, and official macro releases — not live intraday brokerage order-book quotes.',
+    definition: 'Cloud Web displays periodically synced verified CSE ordinary equities, daily end-of-day prices, and official macro releases — not live intraday order-book quotes. Non-equity units (.U0000), rights (.R0000), and 0-equity buckets such as Listed Equity are excluded from equity screener and sector views.',
   },
   {
     id: 'consolidated',

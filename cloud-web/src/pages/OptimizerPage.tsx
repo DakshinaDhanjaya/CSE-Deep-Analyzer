@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Check, Copy, Download, Save, ShieldCheck, Trash2 } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { MacroEventOverlay, MacroOfficialIndicator, MacroRegimeSnapshot, OptimizerScenarioRow, ScreenerItem } from '../types.ts';
@@ -43,6 +43,18 @@ const SECTOR_BAR_COLORS = [
 
 export default function OptimizerPage() {
   const { user, signInWithGoogle } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedSymbols = useMemo(() => {
+    const raw = searchParams.get('symbols') || '';
+    return Array.from(
+      new Set(
+        raw
+          .split(',')
+          .map((s) => s.trim().toUpperCase())
+          .filter(Boolean),
+      ),
+    ).slice(0, 12);
+  }, [searchParams]);
   const [items, setItems] = useState<ScreenerItem[]>([]);
   const [macro, setMacro] = useState<MacroRegimeSnapshot | null>(null);
   const [macroIndicators, setMacroIndicators] = useState<MacroOfficialIndicator[]>([]);
@@ -296,6 +308,43 @@ export default function OptimizerPage() {
           </button>
         </div>
       </div>
+
+      {/* Requested symbols banner (from ?symbols=... links) */}
+      {requestedSymbols.length > 0 && (
+        <div className="rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1.5 text-[var(--text-secondary)]">
+            <span className="font-semibold text-[var(--text-primary)]">Focused Symbols:</span>
+            {requestedSymbols.map((sym) => {
+              const inPlan = result.holdings.some((h) => h.symbol === sym);
+              return (
+                <Link
+                  key={sym}
+                  to={`/company/${encodeURIComponent(sym)}`}
+                  className={`px-1.5 py-0.5 rounded border font-mono text-[10px] hover:underline ${
+                    inPlan
+                      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                  }`}
+                  title={inPlan ? 'Included in current optimal portfolio' : 'Not selected under current caps/trap shields'}
+                >
+                  {sym} {inPlan ? '✓' : '—'}
+                </Link>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const next = new URLSearchParams(searchParams);
+              next.delete('symbols');
+              setSearchParams(next, { replace: true });
+            }}
+            className="text-[10px] font-mono text-[var(--text-muted)] hover:text-[var(--text-primary)] underline"
+          >
+            Clear
+          </button>
+        </div>
+      )}
 
       {/* Shielded Traps Active Banner */}
       <div className="rounded-[var(--radius-control)] border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">

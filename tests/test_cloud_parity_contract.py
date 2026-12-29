@@ -55,3 +55,30 @@ def test_cloud_types_include_macro_official_indicator():
         assert f'{field}:' in types_ts
     data_ts = (REPO_ROOT / 'cloud-web' / 'src' / 'lib' / 'data.ts').read_text(encoding='utf-8')
     assert "select('indicator_key," in data_ts
+
+
+def test_no_hardcoded_contradictory_sector_counts():
+    cmd_ts = (REPO_ROOT / 'cloud-web' / 'src' / 'components' / 'CommandPalette.tsx').read_text(encoding='utf-8')
+    assert '20 CSE sector' not in cmd_ts
+    dash_ts = (REPO_ROOT / 'src' / 'components' / 'Dashboard.tsx').read_text(encoding='utf-8')
+    assert 'All 20 Sectors' not in dash_ts
+    assert 'Hide 20 Sectors' not in dash_ts
+    recs_ts = (REPO_ROOT / 'src' / 'components' / 'RecommendationsPage.tsx').read_text(encoding='utf-8')
+    assert 'All ${visibleSectors.length} Sectors' in recs_ts
+    assert 'Hide ${visibleSectors.length} Sectors' in recs_ts
+
+
+def test_sector_url_query_roundtrip_for_special_chars():
+    from urllib.parse import parse_qs, quote, unquote
+
+    for sec in (
+        'Food, Beverage & Tobacco',
+        'Commercial & Professional Services',
+        'Real Estate Management & Development',
+        'Health Care Equipment & Services',
+    ):
+        qs = f'sector={quote(sec, safe="")}'
+        parsed = parse_qs(qs)['sector'][0]
+        assert parsed == sec
+        assert unquote(quote(sec, safe='')) == sec
+

@@ -1181,14 +1181,15 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
           })
           .sort((a, b) => b.macroScore - a.macroScore);
 
-        const topRes = allSectors.slice(0, 3);
-        const botHead = [...allSectors].slice(-3).reverse();
+        const visibleSectors = allSectors.filter((s) => s.count > 0);
+        const topRes = visibleSectors.slice(0, 3);
+        const botHead = [...visibleSectors].slice(-3).reverse();
         const activeInters = macroContext?.interactions
           ? (Object.entries(macroContext.interactions) as Array<
               [string, { active: boolean; label: string; intensity: number; sectors: string[] }]
             >).filter(([, v]) => v?.active)
           : [];
-        if (allSectors.length === 0 && activeInters.length === 0) return null;
+        if (visibleSectors.length === 0 && activeInters.length === 0) return null;
         return (
           <div className="space-y-2">
             <div className={`${t.card} px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono`}>
@@ -1249,7 +1250,7 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                   onClick={() => setShowAllSectors((v) => !v)}
                   className={`px-2 py-0.5 text-[10px] font-sans font-semibold ${t.secondaryBtn}`}
                 >
-                  {showAllSectors ? `Hide ${allSectors.length} Sectors ▴` : `All ${allSectors.length} Sectors ▾`}
+                  {showAllSectors ? `Hide ${visibleSectors.length} Sectors ▴` : `All ${visibleSectors.length} Sectors ▾`}
                 </button>
                 {activeInters.map(([k, inter]) => (
                   <StatusBadge
@@ -1279,9 +1280,7 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                 )}
               </div>
             </div>
-            {showAllSectors && (() => {
-              const visibleSectors = allSectors.filter((s) => s.count > 0);
-              return (
+            {showAllSectors && (
               <div className={`${t.card} p-3.5 space-y-2.5`}>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
                   <span className={`font-bold uppercase tracking-wider ${t.heading}`}>
@@ -1345,8 +1344,7 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                   ))}
                 </div>
               </div>
-              );
-            })()}
+            )}
           </div>
         );
       })() : null}

@@ -56,7 +56,7 @@ export default function CommandPalette({ open, onClose, companies }: CommandPale
     const navCommands: PaletteItem[] = [
       { id: 'nav-home', label: 'Overview', sublabel: 'Market pulse & top ranked stocks', group: 'Navigation', icon: Activity, onSelect: () => navigate('/') },
       { id: 'nav-screener', label: 'Screener', sublabel: 'Playbooks, radar & filters', group: 'Navigation', icon: SlidersHorizontal, onSelect: () => navigate('/recommendations') },
-      { id: 'nav-sectors', label: 'Sectors', sublabel: '20 CSE sector benchmarks', group: 'Navigation', icon: Layers, onSelect: () => navigate('/sectors') },
+      { id: 'nav-sectors', label: 'Sectors', sublabel: 'Active CSE sector benchmarks & macro tilts', group: 'Navigation', icon: Layers, onSelect: () => navigate('/sectors') },
       { id: 'nav-compare', label: 'Compare', sublabel: 'Side-by-side peer analysis', group: 'Navigation', icon: GitCompare, onSelect: () => navigate('/compare') },
       { id: 'nav-optimizer', label: 'Optimizer', sublabel: 'Portfolio weights & macro tilts', group: 'Navigation', icon: PieChart, onSelect: () => navigate('/optimizer') },
       { id: 'nav-portfolio', label: 'Portfolio', sublabel: 'Holdings & watchlist', group: 'Navigation', icon: Briefcase, onSelect: () => navigate('/portfolio') },

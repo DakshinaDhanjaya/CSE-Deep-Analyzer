@@ -322,13 +322,22 @@ export default function Dashboard({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowSectorMacroGrid((v) => !v)}
-              className={`px-3 py-1 text-[11px] uppercase ${t.secondaryBtn}`}
-            >
-              {showSectorMacroGrid ? 'Hide 20 Sectors ▴' : 'All 20 Sectors ▾'}
-            </button>
+            {(() => {
+              const populatedCount = new Set(
+                screenerRows
+                  .filter((r) => r.sector && typeof r.macro_impact_score === 'number' && Number.isFinite(r.macro_impact_score))
+                  .map((r) => r.sector)
+              ).size;
+              return (
+                <button
+                  type="button"
+                  onClick={() => setShowSectorMacroGrid((v) => !v)}
+                  className={`px-3 py-1 text-[11px] uppercase ${t.secondaryBtn}`}
+                >
+                  {showSectorMacroGrid ? `Hide ${populatedCount} Sectors ▴` : `All ${populatedCount} Sectors ▾`}
+                </button>
+              );
+            })()}
             {onOpenOptimizer && (
               <button
                 type="button"
@@ -357,7 +366,7 @@ export default function Dashboard({
             fallbackMap.set(sm.sector, sm.macro_impact_score);
           }
         }
-        const secSet = new Set<string>([...Array.from(bySec.keys()), ...Array.from(fallbackMap.keys())]);
+        const secSet = new Set<string>(Array.from(bySec.keys()));
         const list = Array.from(secSet)
           .map((sec) => {
             const vals = bySec.get(sec) || [];
@@ -365,6 +374,7 @@ export default function Dashboard({
             const stance = avg >= 12 ? 'Tailwind' : avg <= -12 ? 'Headwind' : 'Neutral';
             return { sector: sec, score: avg, stance, count: vals.length };
           })
+          .filter((s) => s.count > 0)
           .sort((a, b) => b.score - a.score);
         return (
           <div className={`${t.card} p-3.5 space-y-2.5`}>
