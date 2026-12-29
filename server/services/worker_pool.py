@@ -16,6 +16,7 @@ import os
 import sys
 import threading
 from concurrent.futures import Future, ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from typing import Any, Callable, Optional, TypeVar
 
 logger = logging.getLogger(__name__)
@@ -62,17 +63,50 @@ def get_pdf_worker_pool() -> ProcessPoolExecutor:
         return _executor
 
 
+def _reset_pool_if_broken(broken_pool: ProcessPoolExecutor) -> None:
+    """Discard a crashed/broken ProcessPoolExecutor so the next call spawns a fresh worker."""
+    global _executor
+    with _pool_lock:
+        if _executor is broken_pool:
+            _executor = None
+    try:
+        broken_pool.shutdown(wait=False, cancel_futures=True)
+    except Exception:
+        pass
+
+
 def submit_pdf_task(fn: Callable[..., T], *args: Any, **kwargs: Any) -> Future[T]:
     """Submit a pure-CPU top-level picklable PDF function to the isolated low-priority worker pool."""
     pool = get_pdf_worker_pool()
-    return pool.submit(fn, *args, **kwargs)
+    try:
+        return pool.submit(fn, *args, **kwargs)
+    except BrokenProcessPool:
+        _reset_pool_if_broken(pool)
+        fresh = get_pdf_worker_pool()
+        return fresh.submit(fn, *args, **kwargs)
 
 
-async def run_pdf_task_async(fn: Callable[..., T], *args: Any) -> T:
-    """Await a pure-CPU top-level picklable PDF function off the FastAPI event loop and GIL."""
+async def run_pdf_task_async(
+    fn: Callable[..., T],
+    *args: Any,
+    timeout: Optional[float] = None,
+) -> T:
+    """Await a top-level picklable PDF function off the FastAPI event loop and CPython GIL."""
     loop = asyncio.get_running_loop()
     pool = get_pdf_worker_pool()
-    return await loop.run_in_executor(pool, fn, *args)
+    try:
+        coro = loop.run_in_executor(pool, fn, *args)
+        if timeout is not None and timeout > 0:
+            return await asyncio.wait_for(coro, timeout=timeout)
+        return await coro
+    except BrokenProcessPool:
+        logger.warning('PDF worker pool crashed (BrokenProcessPool); resetting pool for retry.')
+        _reset_pool_if_broken(pool)
+        fresh = get_pdf_worker_pool()
+        coro = loop.run_in_executor(fresh, fn, *args)
+        if timeout is not None and timeout > 0:
+            return await asyncio.wait_for(coro, timeout=timeout)
+        return await coro
 
 
 def shutdown_pdf_worker_pool() -> None:

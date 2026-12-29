@@ -61,6 +61,90 @@ from .job_runtime import (
     register_job,
     unregister_job,
 )
+from .worker_pool import run_pdf_task_async
+
+DOWNLOAD_EXTRACT_TIMEOUT_SEC = 180.0
+
+
+def classify_download_error(error: Optional[str]) -> Optional[str]:
+    """Classify a download/extraction failure into 'upstream_blocked' vs 'retryable'."""
+    if not error or not str(error).strip():
+        return None
+    el = str(error).lower()
+    if 'http 403' in el or 'http 404' in el or 'http 410' in el:
+        return 'upstream_blocked'
+    return 'retryable'
+
+
+def _worker_extract_and_save_pdf(
+    pdf_path: str,
+    company_dict: Dict[str, Any],
+    prices_dicts: List[Dict[str, Any]],
+    fiscal_year_hint: Optional[int],
+    period_hint: Optional[str],
+    gemini_fallback: bool,
+) -> Dict[str, Any]:
+    """Top-level picklable worker executing PDF extraction in an isolated ProcessPoolExecutor.
+
+    Prevents PyMuPDF / pdfplumber from holding the FastAPI process's CPython GIL.
+    Uses plain dicts for Windows `spawn` picklability and closes its own SQLite connection cleanly.
+    """
+    from ..db.connection import close_db
+    from ..extraction.pipeline import extract_and_save_pdf as _extract_and_save
+    from ..models import CompanyRecord as _CompanyRecord, PriceBar as _PriceBar
+
+    try:
+        comp = _CompanyRecord(**company_dict)
+        prices = [_PriceBar(**p) for p in prices_dicts]
+        ext_res, saved_rep = _extract_and_save(
+            pdf_path,
+            company=comp,
+            prices=prices,
+            fiscal_year_hint=fiscal_year_hint,
+            period_hint=period_hint,
+            recompute=False,
+            gemini_fallback=gemini_fallback,
+        )
+        return {
+            'extraction_status': ext_res.extraction_status,
+            'report_id': saved_rep.id if saved_rep is not None else None,
+            'issues': [i.code for i in (ext_res.validation_issues or []) if i.severity == 'error'],
+        }
+    finally:
+        close_db()
+
+
+async def run_download_extraction_isolated(
+    pdf_path: str,
+    *,
+    company: CompanyRecord,
+    prices: List[PriceBar],
+    fiscal_year_hint: Optional[int],
+    period_hint: Optional[str],
+    gemini_fallback: bool = False,
+    timeout_sec: float = DOWNLOAD_EXTRACT_TIMEOUT_SEC,
+) -> Dict[str, Any]:
+    """Run PDF extraction in a low-priority subprocess guarded by PDF_EXTRACT_SEM and timeout."""
+    comp_dict = company.model_dump()
+    price_dicts = [p.model_dump() for p in prices]
+
+    def _acquire_sync() -> None:
+        PDF_EXTRACT_SEM.acquire()
+
+    await asyncio.to_thread(_acquire_sync)
+    try:
+        return await run_pdf_task_async(
+            _worker_extract_and_save_pdf,
+            pdf_path,
+            comp_dict,
+            price_dicts,
+            fiscal_year_hint,
+            period_hint,
+            gemini_fallback,
+            timeout=timeout_sec,
+        )
+    finally:
+        PDF_EXTRACT_SEM.release()
 from .sectors import expand_scope_to_companies, normalize_sector
 from .symbols import base_symbol
 
@@ -866,19 +950,15 @@ async def process_download_job(
                         if not skip_extract:
                             update_download_item(item.id, status='extracting')
                             prices = get_prices_by_symbol(item.symbol, 120)
-                            def _extract_existing_guarded():
-                                with PDF_EXTRACT_SEM:
-                                    return extract_and_save_pdf(
-                                        existing_path,
-                                        company=comp,
-                                        prices=prices,
-                                        fiscal_year_hint=item.fiscal_year,
-                                        period_hint='Annual' if item.report_type == 'Annual' else item.fiscal_period,
-                                        recompute=False,
-                                        gemini_fallback=gemini_fallback,
-                                    )
-                            ext_res, _ = await asyncio.to_thread(_extract_existing_guarded)
-                            ext_status = ext_res.extraction_status
+                            ext_out = await run_download_extraction_isolated(
+                                existing_path,
+                                company=comp,
+                                prices=prices,
+                                fiscal_year_hint=item.fiscal_year,
+                                period_hint='Annual' if item.report_type == 'Annual' else item.fiscal_period,
+                                gemini_fallback=gemini_fallback,
+                            )
+                            ext_status = ext_out.get('extraction_status')
                             extracted_any = True
 
                 update_download_item(
@@ -942,20 +1022,15 @@ async def process_download_job(
                 if comp is not None:
                     update_download_item(item.id, status='extracting')
                     prices = get_prices_by_symbol(item.symbol, 120)
-                    def _extract_guarded():
-                        with PDF_EXTRACT_SEM:
-                            return extract_and_save_pdf(
-                                effective_path,
-                                company=comp,
-                                prices=prices,
-                                fiscal_year_hint=item.fiscal_year,
-                                period_hint='Annual' if item.report_type == 'Annual' else item.fiscal_period,
-                                recompute=False,
-                                gemini_fallback=gemini_fallback,
-                            )
-
-                    ext_res, _ = await asyncio.to_thread(_extract_guarded)
-                    ext_status = ext_res.extraction_status
+                    ext_out = await run_download_extraction_isolated(
+                        effective_path,
+                        company=comp,
+                        prices=prices,
+                        fiscal_year_hint=item.fiscal_year,
+                        period_hint='Annual' if item.report_type == 'Annual' else item.fiscal_period,
+                        gemini_fallback=gemini_fallback,
+                    )
+                    ext_status = ext_out.get('extraction_status')
                     extracted_any = True
                     extracted_count += 1
                     if extracted_count % 15 == 0:
@@ -1055,13 +1130,18 @@ def cancel_download_job(job_id: str) -> Optional[DownloadJobRecord]:
     return update_download_job_status(job_id, 'cancelled', finished=True)
 
 
-def retry_failed_download_job(job_id: str, auto_resume: bool = True) -> Optional[DownloadJobRecord]:
+def retry_failed_download_job(
+    job_id: str,
+    auto_resume: bool = True,
+    include_upstream_blocked: bool = False,
+) -> Optional[DownloadJobRecord]:
     job = get_download_job(job_id)
     if job is None:
         return None
-    retried = retry_failed_download_items(job_id)
+    retried = retry_failed_download_items(job_id, include_upstream_blocked=include_upstream_blocked)
     recompute_download_job_counts(job_id)
-    append_download_job_log(job_id, f'Re-queued {retried} failed item(s)')
+    scope_lbl = 'all failed' if include_upstream_blocked else 'retryable (excl. HTTP 403/404/410)'
+    append_download_job_log(job_id, f'Re-queued {retried} {scope_lbl} item(s)')
     if retried > 0 and auto_resume:
         update_download_job_status(job_id, 'paused')
         return resume_download_job(job_id)
@@ -1111,6 +1191,8 @@ def build_job_detail(job_id: str) -> Optional[Dict[str, Any]]:
     serialized_items: List[Dict[str, Any]] = []
     for it in items:
         d = it.model_dump()
+        if it.status == 'failed':
+            d['failure_category'] = classify_download_error(it.error)
         if it.target_path:
             live_st = live_ext_by_path.get(_fast_norm_path(it.target_path))
             if live_st:

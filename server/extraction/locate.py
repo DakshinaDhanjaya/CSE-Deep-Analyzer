@@ -54,7 +54,10 @@ def _clean_lines(text: str) -> List[str]:
 
 
 def extract_printed_page_label(page: pymupdf.Page) -> Optional[str]:
-    pdf_label = (page.get_label() or '').strip()
+    try:
+        pdf_label = (page.get_label() or '').strip()
+    except (IndexError, ValueError, RuntimeError):
+        pdf_label = ''
     if pdf_label:
         return pdf_label
 

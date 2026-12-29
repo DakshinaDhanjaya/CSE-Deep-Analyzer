@@ -315,14 +315,32 @@ def cancel_pending_download_items(job_id: str) -> int:
         return int(cur.rowcount)
 
 
-def retry_failed_download_items(job_id: str) -> int:
+def retry_failed_download_items(
+    job_id: str,
+    *,
+    include_upstream_blocked: bool = False,
+) -> int:
     db = get_db()
     now = _now_iso()
     with transaction(db):
-        cur = db.execute(
-            "UPDATE download_items SET status = 'pending', error = NULL, updated_at = ? WHERE job_id = ? AND status = 'failed'",
-            (now, job_id),
-        )
+        if include_upstream_blocked:
+            cur = db.execute(
+                "UPDATE download_items SET status = 'pending', error = NULL, updated_at = ? WHERE job_id = ? AND status = 'failed'",
+                (now, job_id),
+            )
+        else:
+            cur = db.execute(
+                """
+                UPDATE download_items
+                   SET status = 'pending', error = NULL, updated_at = ?
+                 WHERE job_id = ?
+                   AND status = 'failed'
+                   AND COALESCE(LOWER(error), '') NOT LIKE '%http 403%'
+                   AND COALESCE(LOWER(error), '') NOT LIKE '%http 404%'
+                   AND COALESCE(LOWER(error), '') NOT LIKE '%http 410%'
+                """,
+                (now, job_id),
+            )
         return int(cur.rowcount)
 
 

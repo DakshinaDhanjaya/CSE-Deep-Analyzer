@@ -197,9 +197,16 @@ async def downloader_cancel_job(job_id: str):
 
 
 @router.post('/jobs/{job_id}/retry')
-async def downloader_retry_job(job_id: str):
+async def downloader_retry_job(
+    job_id: str,
+    include_upstream_blocked: bool = Query(default=False),
+):
     _require_online()
-    job = retry_failed_download_job(job_id, auto_resume=True)
+    job = retry_failed_download_job(
+        job_id,
+        auto_resume=True,
+        include_upstream_blocked=include_upstream_blocked,
+    )
     if job is None:
         raise HTTPException(status_code=404, detail='Download job not found')
     detail = await asyncio.to_thread(build_job_detail, job_id)
