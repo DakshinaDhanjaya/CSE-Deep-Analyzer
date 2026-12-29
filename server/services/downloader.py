@@ -47,6 +47,7 @@ from ..models import (
     DownloadJobRecord,
     DownloadPreviewItem,
     DownloadScopeConfig,
+    PriceBar,
     ReportRecord,
 )
 from .cse_client import get_financial_announcements_feed
