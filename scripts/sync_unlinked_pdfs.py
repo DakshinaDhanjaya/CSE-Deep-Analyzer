@@ -23,6 +23,7 @@ from server.db.prices import get_prices_by_symbol
 from server.db.reports import list_reports_by_symbol
 from server.extraction.pipeline import extract_and_save_pdf
 from server.services.pdf_cache import is_valid_pdf_buffer
+from server.services.pipeline_counts import normalize_pdf_path
 from server.services.tier3_backfill import get_verification_summary, select_priority_needs_review_candidates
 
 
@@ -32,11 +33,11 @@ def _snapshot(db: Any) -> Dict[str, Any]:
     dl_count = db.execute('SELECT COUNT(*) FROM downloaded_files').fetchone()[0]
     rep_count = db.execute('SELECT COUNT(*) FROM reports').fetchone()[0]
     rep_paths = {
-        str(Path(r[0]).resolve()).lower()
+        normalize_pdf_path(r[0])
         for r in db.execute("SELECT DISTINCT pdf_path FROM reports WHERE pdf_path IS NOT NULL AND TRIM(pdf_path) != ''").fetchall()
     }
     dl_paths = [
-        str(Path(r[0]).resolve()).lower()
+        normalize_pdf_path(r[0])
         for r in db.execute("SELECT local_path FROM downloaded_files WHERE local_path IS NOT NULL AND TRIM(local_path) != ''").fetchall()
     ]
     unlinked = sum(1 for p in dl_paths if p not in rep_paths)

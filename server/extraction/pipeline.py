@@ -1585,10 +1585,13 @@ def extract_and_save_pdf(
             }
             saved_report, _ = upsert_report(stub_payload)
     else:
-        is_annual = (period_hint or '').strip().lower() == 'annual'
-        if res.fiscal_year_end_month is not None and (
+        # Only populate an unset company FYE from an auto_verified quarter-end filing.
+        # Existing company FYEs are reconciled solely by reconcile_company_fiscal_year_end_months()
+        # across agreeing verified Annual filings so a mis-parsed/needs_review report can never regress them.
+        if (
             company.fiscal_year_end_month is None
-            or (is_annual and company.fiscal_year_end_month != res.fiscal_year_end_month)
+            and res.extraction_status == 'auto_verified'
+            and res.fiscal_year_end_month in (3, 6, 9, 12)
         ):
             set_company_fiscal_year_end_month(company.symbol, res.fiscal_year_end_month)
         # 0-API secondary deterministic fill for missing dividends_paid / dividends_per_share / shares_outstanding

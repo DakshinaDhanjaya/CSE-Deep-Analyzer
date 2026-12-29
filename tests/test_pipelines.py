@@ -2178,19 +2178,16 @@ def test_fetch_and_extract_latest_for_symbol(pipeline_db: sqlite3.Connection, tm
 
     called = {'extract': 0, 'recompute': 0}
 
-    class FakeExtResult:
-        extraction_status = 'auto_verified'
-
-    def fake_extract(pdf_path: str, **kwargs):
+    async def fake_extract_isolated(pdf_path: str, **kwargs):
         called['extract'] += 1
-        return FakeExtResult(), None
+        return {'extraction_status': 'auto_verified', 'report_id': None, 'issues': []}
 
     def fake_recompute(sym: str):
         called['recompute'] += 1
         return None
 
     monkeypatch.setattr('server.services.downloader.fetch_company_announcements_cached', fake_feed)
-    monkeypatch.setattr('server.services.downloader.extract_and_save_pdf', fake_extract)
+    monkeypatch.setattr('server.services.downloader.run_download_extraction_isolated', fake_extract_isolated)
     monkeypatch.setattr('server.services.recompute.recompute_score_for_symbol', fake_recompute)
 
     res = asyncio.run(
@@ -2210,10 +2207,10 @@ def test_fetch_and_extract_latest_for_symbol(pipeline_db: sqlite3.Connection, tm
     assert called['extract'] >= 1
     assert called['recompute'] == 1
 
-    class FakeReviewResult:
-        extraction_status = 'needs_review'
+    async def fake_review_isolated(*a, **kw):
+        return {'extraction_status': 'needs_review', 'report_id': None, 'issues': []}
 
-    monkeypatch.setattr('server.services.downloader.extract_and_save_pdf', lambda *a, **kw: (FakeReviewResult(), None))
+    monkeypatch.setattr('server.services.downloader.run_download_extraction_isolated', fake_review_isolated)
     res_review = asyncio.run(
         fetch_and_extract_latest_for_symbol(
             'HNB.N0000',

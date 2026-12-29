@@ -1189,10 +1189,17 @@ def build_job_detail(job_id: str) -> Optional[Dict[str, Any]]:
 
     by_company: Dict[str, Dict[str, Any]] = {}
     serialized_items: List[Dict[str, Any]] = []
+    upstream_blocked_count = 0
+    retryable_failed_count = 0
     for it in items:
         d = it.model_dump()
         if it.status == 'failed':
-            d['failure_category'] = classify_download_error(it.error)
+            cat = classify_download_error(it.error)
+            d['failure_category'] = cat
+            if cat == 'upstream_blocked':
+                upstream_blocked_count += 1
+            else:
+                retryable_failed_count += 1
         if it.target_path:
             live_st = live_ext_by_path.get(_fast_norm_path(it.target_path))
             if live_st:
@@ -1222,6 +1229,8 @@ def build_job_detail(job_id: str) -> Optional[Dict[str, Any]]:
 
     per_company = sorted(by_company.values(), key=lambda c: c['symbol'])
     job_payload = job.model_dump()
+    job_payload['upstream_blocked_items'] = upstream_blocked_count
+    job_payload['retryable_failed_items'] = retryable_failed_count
     ctrl = _active_job_controls.get(job_id)
     if ctrl is not None:
         job_payload['state'] = ctrl.state
@@ -1483,20 +1492,19 @@ async def fetch_and_extract_latest_for_symbol(
                 source_url=f'{CSE_CDN_BASE}/{filing.report_path.lstrip("/")}',
             )
 
-        ext_res, _ = await asyncio.to_thread(
-            extract_and_save_pdf,
+        ext_meta = await run_download_extraction_isolated(
             effective_path,
             company=comp,
             prices=prices,
             fiscal_year_hint=filing.fiscal_year,
             period_hint='Annual' if filing.report_type == 'Annual' else filing.fiscal_period,
-            recompute=False,
             gemini_fallback=False,
         )
         extracted_count += 1
-        if ext_res.extraction_status == 'auto_verified':
+        ext_status = ext_meta.get('extraction_status')
+        if ext_status == 'auto_verified':
             auto_verified_count += 1
-        elif ext_res.extraction_status == 'needs_review':
+        elif ext_status == 'needs_review':
             needs_review_count += 1
 
     recomputed = False

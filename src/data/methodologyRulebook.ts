@@ -552,7 +552,7 @@ export const METHODOLOGY_RULEBOOK: RulebookEntry[] = [
         'Stage 2 Advancing stocks above rising SMA150/200 offer the cleanest institutional trend alignment.',
         'If Timing reads WAIT FOR BREAKOUT, set an alert rather than buying prematurely inside resistance.',
       ],
-      example: 'BUY NOW (Aligned) = Fundamentals + Stage 2 + Volume all agree.',
+      example: 'BUY NOW (Aligned) = Buy/Strong Buy + safety gates (not illiquid, no cross-check warning, no quarterly deterioration, Smart Money != Distribution) + RS >= 50 + (Stage 2 OR Stage 1 + Bullish + RS >= 60) + Net R:R >= 1.8.',
     },
     si: {
       title: '3. ප්‍රවණතා අදියර සහ Timing ලේබලය',
@@ -561,7 +561,7 @@ export const METHODOLOGY_RULEBOOK: RulebookEntry[] = [
         'SMA150/200 ට ඉහළින් පවතින Stage 2 කොටස් වඩාත් ශක්තිමත් ප්‍රවණතාවක් පෙන්වයි.',
         'WAIT FOR BREAKOUT පෙන්වන විට කලබල නොවී Breakout එක තෙක් රැඳී සිටින්න.',
       ],
-      example: 'BUY NOW (Aligned) = මූලික අගය + Stage 2 + පරිමාව සියල්ල එකඟ වීම.',
+      example: 'BUY NOW (Aligned) = Buy/Strong Buy + ආරක්ෂක කොන්දේසි (ද්‍රවශීල, cross-check අනතුරු ඇඟවීම් නැති, කාර්තු පිරිහීම් නැති, Smart Money != Distribution) + RS >= 50 + (Stage 2 හෝ Stage 1 + Bullish + RS >= 60) + Net R:R >= 1.8.',
     },
   },
   {

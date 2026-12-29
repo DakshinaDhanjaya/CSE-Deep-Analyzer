@@ -593,6 +593,29 @@ def _patch_row_by_natural_key(
         return False, 0, str(exc)[:240]
 
 
+def _fetch_existing_sync_metadata_price_date(
+    url: str,
+    service_key: str,
+    client: httpx.Client,
+) -> Optional[str]:
+    """Read the currently stored Supabase sync_metadata.latest_price_date (id=1)."""
+    endpoint = f'{url}/rest/v1/sync_metadata'
+    headers = {
+        'apikey': service_key,
+        'Authorization': f'Bearer {service_key}',
+    }
+    try:
+        resp = client.get(endpoint, params={'id': 'eq.1', 'select': 'latest_price_date'}, headers=headers, timeout=15.0)
+        if 200 <= resp.status_code < 300 and resp.content:
+            data = resp.json()
+            if isinstance(data, list) and data:
+                val = data[0].get('latest_price_date')
+                return str(val) if val else None
+    except Exception:
+        pass
+    return None
+
+
 def push_sync(
     *,
     scope: str = 'all_pending',
@@ -601,6 +624,7 @@ def push_sync(
     verified_only: bool = True,
     conflict_mode: str = 'upsert',
     _poster: Optional[Callable[[str, List[Dict[str, Any]], str], Tuple[bool, str]]] = None,
+    _existing_meta_fetcher: Optional[Callable[[], Optional[str]]] = None,
 ) -> Dict[str, Any]:
     if scope not in ('all_pending', 'selected_tickers', 'full_resync'):
         raise ValueError(f'Invalid scope: {scope}')
@@ -785,26 +809,48 @@ def push_sync(
                 'failed': t_failed,
             })
 
-        # Keep Supabase sync_metadata (id=1) fresh so cloud-web header shows latest sync date
+        # Keep Supabase sync_metadata (id=1) fresh so cloud-web header shows latest sync date.
+        # Only advance latest_price_date when prices_daily was actually synced in this run;
+        # on Quick Sync / partial sync without prices_daily, preserve the remote value.
         if total_synced > 0:
             try:
                 user_ver = int(db.execute('PRAGMA user_version').fetchone()[0] or 0)
-                latest_p_date = db.execute('SELECT MAX(date) FROM prices').fetchone()[0] if _table_exists(db, 'prices') else None
+                prices_daily_synced = any(
+                    r['table'] == 'prices_daily' and r['synced'] > 0 and r['failed'] == 0
+                    for r in table_results
+                )
+                if prices_daily_synced:
+                    latest_p_date = db.execute('SELECT MAX(date) FROM prices').fetchone()[0] if _table_exists(db, 'prices') else None
+                    meta_latest_price_date = ptc._empty_to_none(latest_p_date)
+                    include_price_date = True
+                else:
+                    if _existing_meta_fetcher is not None:
+                        meta_latest_price_date = _existing_meta_fetcher()
+                        include_price_date = meta_latest_price_date is not None
+                    elif ctx_client is not None:
+                        meta_latest_price_date = _fetch_existing_sync_metadata_price_date(url, service_key, ctx_client)
+                        include_price_date = meta_latest_price_date is not None
+                    else:
+                        meta_latest_price_date = None
+                        include_price_date = False
+
                 latest_rep = db.execute('SELECT MAX(period_end_date) FROM reports').fetchone()[0] if _table_exists(db, 'reports') else None
                 comp_cnt = int(db.execute('SELECT COUNT(*) FROM companies').fetchone()[0] or 0) if _table_exists(db, 'companies') else 0
                 score_cnt = int(db.execute('SELECT COUNT(*) FROM scores').fetchone()[0] or 0) if _table_exists(db, 'scores') else 0
                 rep_cnt = count_verified_reports_for_sync(db)
-                meta_row = ptc.sanitize_row({
+                raw_meta: Dict[str, Any] = {
                     'id': 1,
                     'synced_at': now_iso,
                     'db_user_version': user_ver,
-                    'latest_price_date': ptc._empty_to_none(latest_p_date),
                     'latest_report_period': ptc._empty_to_none(latest_rep),
                     'companies_count': comp_cnt,
                     'scores_count': score_cnt,
                     'reports_count': rep_cnt,
                     'notes': 'Updated via in-app Cloud Sync',
-                })
+                }
+                if include_price_date:
+                    raw_meta['latest_price_date'] = meta_latest_price_date
+                meta_row = ptc.sanitize_row(raw_meta)
                 meta_ok, meta_err = _send('sync_metadata', [meta_row], ctx_client)
                 if not meta_ok:
                     logger.warning('Failed to update Supabase sync_metadata: %s', meta_err)

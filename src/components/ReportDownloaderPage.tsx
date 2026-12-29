@@ -107,6 +107,7 @@ export default function ReportDownloaderPage({
   const [exportDir, setExportDir] = useState('data/exports');
   const [busy, setBusy] = useState<string | null>(null);
   const [jobControlPending, setJobControlPending] = useState<'pause' | 'resume' | 'cancel' | 'retry' | null>(null);
+  const [includeUpstreamBlocked, setIncludeUpstreamBlocked] = useState<boolean>(false);
   const [offlineMode, setOfflineMode] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -585,7 +586,8 @@ export default function ReportDownloaderPage({
       prev && prev.job.id === jobId ? { ...prev, job: { ...prev.job, state: optimisticState } as any } : prev
     );
     try {
-      const res = await fetch(`/api/downloader/jobs/${jobId}/${action}`, { method: 'POST' });
+      const query = action === 'retry' && includeUpstreamBlocked ? '?include_upstream_blocked=true' : '';
+      const res = await fetch(`/api/downloader/jobs/${jobId}/${action}${query}`, { method: 'POST' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || `Failed to ${action}`);
       if (data.detail) setActiveJobDetail(data.detail);
@@ -1632,14 +1634,65 @@ export default function ReportDownloaderPage({
               >
                 <XCircle size={11} /> {jobControlPending === 'cancel' || (job as any).state === 'stopping' ? 'Stopping...' : 'Stop'}
               </button>
-              <button
-                type="button"
-                onClick={() => runJobControl(job.id, 'retry')}
-                disabled={job.failed_items === 0}
-                className={`px-2.5 py-1 ${getBadgeClass('red', t.isDark)} rounded-lg text-[10px] font-bold uppercase disabled:opacity-40 flex items-center gap-1`}
-              >
-                <RotateCcw size={11} /> Retry Failed ({job.failed_items})
-              </button>
+              {job.failed_items > 0 && (() => {
+                const blockedCnt = job.upstream_blocked_items ?? 0;
+                const retryableCnt = job.retryable_failed_items ?? Math.max(0, job.failed_items - blockedCnt);
+                const targetRetryCnt = includeUpstreamBlocked ? job.failed_items : retryableCnt;
+                return (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {blockedCnt > 0 && (
+                      <span
+                        title="Permanent HTTP 403/404/410 CDN blocks — skipped by default on retry unless opted in"
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-mono ${getBadgeClass('amber', t.isDark)}`}
+                      >
+                        Blocked 403/404: {blockedCnt}
+                      </span>
+                    )}
+                    <span className={`px-2 py-0.5 rounded-md text-[10px] font-mono ${getBadgeClass('red', t.isDark)}`}>
+                      Retryable: {retryableCnt}
+                    </span>
+                    {blockedCnt > 0 && (
+                      <label
+                        className={`inline-flex items-center gap-1 text-[10px] font-mono cursor-pointer select-none ${t.textMuted}`}
+                        title="Include permanently blocked HTTP 403/404/410 URLs when retrying"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={includeUpstreamBlocked}
+                          onChange={(e) => setIncludeUpstreamBlocked(e.target.checked)}
+                          className="rounded border-slate-500"
+                        />
+                        Include 403/404
+                      </label>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => runJobControl(job.id, 'retry')}
+                      disabled={targetRetryCnt === 0 || jobControlPending !== null}
+                      title={
+                        targetRetryCnt === 0
+                          ? 'All failed items are upstream-blocked (HTTP 403/404/410). Enable "Include 403/404" to force retry.'
+                          : includeUpstreamBlocked
+                          ? 'Retry all failed items including HTTP 403/404/410'
+                          : 'Retry only retryable failures (skips HTTP 403/404/410)'
+                      }
+                      className={`px-2.5 py-1 ${getBadgeClass('red', t.isDark)} rounded-lg text-[10px] font-bold uppercase disabled:opacity-40 flex items-center gap-1`}
+                    >
+                      <RotateCcw size={11} /> Retry Failed ({targetRetryCnt})
+                    </button>
+                  </div>
+                );
+              })()}
+              {job.failed_items === 0 && (
+                <button
+                  type="button"
+                  onClick={() => runJobControl(job.id, 'retry')}
+                  disabled
+                  className={`px-2.5 py-1 ${getBadgeClass('red', t.isDark)} rounded-lg text-[10px] font-bold uppercase disabled:opacity-40 flex items-center gap-1`}
+                >
+                  <RotateCcw size={11} /> Retry Failed (0)
+                </button>
+              )}
             </div>
           </div>
 
@@ -1924,7 +1977,15 @@ export default function ReportDownloaderPage({
                     </td>
                     <td className="p-2 text-[10px] truncate max-w-md">
                       {it.error ? (
-                        <span className={t.isDark ? 'text-rose-400' : 'text-red-700'}>{it.error}</span>
+                        <span className="inline-flex items-center gap-1.5">
+                          {it.failure_category === 'upstream_blocked' && (
+                            <StatusBadge variant="amber">403/404 Blocked</StatusBadge>
+                          )}
+                          {it.failure_category === 'retryable' && (
+                            <StatusBadge variant="red">Retryable</StatusBadge>
+                          )}
+                          <span className={t.isDark ? 'text-rose-400' : 'text-red-700'}>{it.error}</span>
+                        </span>
                       ) : (
                         <span className={`${t.textSecondary} inline-flex items-center gap-1.5`}>
                           <span>

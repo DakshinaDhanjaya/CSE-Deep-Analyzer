@@ -1323,6 +1323,8 @@ export interface DownloadJobRecord {
   completed_items: number;
   skipped_items: number;
   failed_items: number;
+  upstream_blocked_items?: number;
+  retryable_failed_items?: number;
   preset_id: string | null;
   logs: string[];
   created_at: string;
@@ -1349,6 +1351,7 @@ export interface DownloadItemRecord {
   deduped_from_path: string | null;
   status: 'pending' | 'downloading' | 'extracting' | 'done' | 'skipped' | 'failed' | 'cancelled';
   extraction_status: string | null;
+  failure_category?: 'upstream_blocked' | 'retryable' | null;
   error: string | null;
   attempts: number;
   created_at: string;
