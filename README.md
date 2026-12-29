@@ -180,11 +180,13 @@ cse-stock-analysis-main/
     3. `RS >= 50`
     4. Either `Stage 2 (Uptrend)` **or** (`Stage 1 (Basing)` **and** `tech_bullish` **and** `RS >= 60`)
     5. `Net R:R >= 1.8`
-  - **SL Macro Toggle:** Both local `RecommendationsPage.tsx` (`Apply SL Macro`) and `cloud-web` `ScreenerPage.tsx` (`SL Macro: ON/OFF (Base)`) let users toggle macro conditioning on/off cleanly.
+  - **SL Macro Toggle & Sector Cards:** Both local `RecommendationsPage.tsx` (`Apply SL Macro`) and `cloud-web` `ScreenerPage.tsx` (`SL Macro: ON/OFF (Base)`) toggle macro conditioning cleanly. Local `RecommendationsPage.tsx` also exposes additive read-only reference trade levels (`ref_stop_loss`, `ref_target_price`, `ref_net_rr_ratio` with a `Ref` badge + gate reason such as `Stage 4` and honest partial `SL X · T —` display) while keeping persisted `Stage 4`/`Sell`/`High Risk` suppression intact, hides `0`-stock sector cards (e.g., `Listed Equity`), and adds an `ⓘ` audit button on every sector card. *(Note: `cloud-web/` currently keeps its shorter `MethodologyPage.tsx` and persisted-only `SL`/`T`/`Net R:R` views.)*
 
 ### 4.6 Sri Lanka Macro Regime Engine
 - **Engine (`server/services/macro_regime.py`, `macro_sources.py`):** Implements the `top10_v2_calibrated` 10-pillar Sri Lankan macro model with walk-forward calibrated sector sensitivities (`scripts/calibrate_macro_sectors.py`) and bounded `macro_event_overlays`.
-- **Coverage Transparency:** Missing official feeds stay explicit (`status="missing"`), reflected directly in `macro_coverage` (`~0.75` currently because 3 pillars lack structured automated feeds — see Section 9).
+- **Parallel Fetching & Timeout Protection:** Official sources (incl. World Bank & IMF) run concurrently via `ThreadPoolExecutor`, CBSL External Sector Performance HTML parser extracts `gross_reserves_usd_bn`, `remittances_yoy_pct`, and `tourism_revenue_yoy_pct` with true release dates, `direct_live_keys` (`<=90d` CBSL guard) prevents LLM fallbacks from overwriting official release dates, LLM requests cap at `15s` (`28s` per-slot budget), and `PortfolioOptimizerPage.tsx` polls `background=true` via `/api/ops/jobs/{jobKey}`.
+- **Read-Only Macro Reference Modal:** `GET /api/macro-regime/reference` powers `src/components/MacroReferenceModal.tsx` (`Reference & Audit Only — Not a Recommendation`), showing official sources/dates, keyword/rubric rules (e.g., `imf_eff_review`), and sector beta math (`Delta (×10 num.)` → `sum(Delta ÷ 10) / denominator = Raw Ratio`).
+- **Coverage Transparency:** Missing official feeds stay explicit (`status="missing"`), reflected directly in `macro_coverage` (never fabricated).
 - **Legacy Note:** `macro_regime_snapshots.overall_macro_score` stores the legacy 6-factor score alongside the live `top10_macro.overall_score` payload.
 
 ### 4.7 LLM / Gemini Key Pool & Fallbacks
@@ -238,7 +240,7 @@ Mounted in `server/app.py` (plus `/api/health`):
 | `signals.py` | `/api/signals`, `/api/announcements` | Technical signals, radar & announcements |
 | `portfolio.py` | `/api/portfolio` | Holdings, transactions & watchlist CRUD |
 | `portfolio_optimizer.py` | `/api/portfolio-optimizer` | Portfolio optimization & macro overlay plans |
-| `macro_regime.py` | `/api/macro-regime` | SL Macro regime, indicators & event overlays CRUD |
+| `macro_regime.py` | `/api/macro-regime` | SL Macro regime, indicators, event overlays CRUD & `/reference` audit |
 | `backtest.py` | `/api/backtest` | Historical fee-adjusted backtesting |
 | `downloader.py` | `/api/downloader` | Scan, jobs, pause/resume/stop, retry (`include_upstream_blocked`) |
 | `ingestion.py` | `/api/ingestion` | PDF ingestion queue & manual uploads |

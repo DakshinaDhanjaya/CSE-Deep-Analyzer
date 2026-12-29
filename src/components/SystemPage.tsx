@@ -24,8 +24,8 @@ import { AuditDrawer, InfoHint, SectionCard } from './ui/MetricHelp.js';
 import { PageHeader, PageShell, StatusBadge } from './ui/PagePrimitives.js';
 
 const CSE_DEFAULT_SETTINGS = {
-  pillar_weights: { valuation: 0.30, quality: 0.30, growth: 0.20, momentum: 0.20, liquidity: 0 },
-  risk_free_rate: 0.095,
+  pillar_weights: { valuation: 30, quality: 25, growth: 20, momentum: 15, liquidity: 0 },
+  risk_free_rate: 0.10,
   stale_filing_warn_days: 110,
   stale_filing_cap_days: 390,
   tv_divergence_threshold_pct: 35.0,
@@ -357,7 +357,7 @@ export default function SystemPage() {
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className={`text-[11px] font-mono ${t.muted}`}>
-                  Tune 4-pillar weights (sum = 1.00), Sri Lankan risk-free rate, filing staleness thresholds, and TV divergence alert.
+                  Tune 4-pillar weights (0–100, auto-normalized; Liquidity penalty-only), Sri Lankan risk-free rate, filing staleness thresholds, and TV divergence alert.
                 </div>
                 <div className="flex gap-2">
                   <button
@@ -388,14 +388,14 @@ export default function SystemPage() {
                   <label className={`block mb-1 ${t.microLabel}`}>Valuation Wt</label>
                   <input
                     type="number"
-                    step={0.05}
+                    step={1}
                     min={0}
-                    max={1}
+                    max={100}
                     value={appSettings.pillar_weights.valuation}
                     onChange={(e) =>
                       setAppSettings({
                         ...appSettings,
-                        pillar_weights: { ...appSettings.pillar_weights, valuation: Number(e.target.value) },
+                        pillar_weights: { ...appSettings.pillar_weights, valuation: Number(e.target.value), liquidity: 0 },
                       })
                     }
                     className={`w-full px-2.5 py-1.5 ${t.input}`}
@@ -405,14 +405,14 @@ export default function SystemPage() {
                   <label className={`block mb-1 ${t.microLabel}`}>Quality Wt</label>
                   <input
                     type="number"
-                    step={0.05}
+                    step={1}
                     min={0}
-                    max={1}
+                    max={100}
                     value={appSettings.pillar_weights.quality}
                     onChange={(e) =>
                       setAppSettings({
                         ...appSettings,
-                        pillar_weights: { ...appSettings.pillar_weights, quality: Number(e.target.value) },
+                        pillar_weights: { ...appSettings.pillar_weights, quality: Number(e.target.value), liquidity: 0 },
                       })
                     }
                     className={`w-full px-2.5 py-1.5 ${t.input}`}
@@ -422,14 +422,14 @@ export default function SystemPage() {
                   <label className={`block mb-1 ${t.microLabel}`}>Growth Wt</label>
                   <input
                     type="number"
-                    step={0.05}
+                    step={1}
                     min={0}
-                    max={1}
+                    max={100}
                     value={appSettings.pillar_weights.growth}
                     onChange={(e) =>
                       setAppSettings({
                         ...appSettings,
-                        pillar_weights: { ...appSettings.pillar_weights, growth: Number(e.target.value) },
+                        pillar_weights: { ...appSettings.pillar_weights, growth: Number(e.target.value), liquidity: 0 },
                       })
                     }
                     className={`w-full px-2.5 py-1.5 ${t.input}`}
@@ -439,14 +439,14 @@ export default function SystemPage() {
                   <label className={`block mb-1 ${t.microLabel}`}>Momentum Wt</label>
                   <input
                     type="number"
-                    step={0.05}
+                    step={1}
                     min={0}
-                    max={1}
+                    max={100}
                     value={appSettings.pillar_weights.momentum}
                     onChange={(e) =>
                       setAppSettings({
                         ...appSettings,
-                        pillar_weights: { ...appSettings.pillar_weights, momentum: Number(e.target.value) },
+                        pillar_weights: { ...appSettings.pillar_weights, momentum: Number(e.target.value), liquidity: 0 },
                       })
                     }
                     className={`w-full px-2.5 py-1.5 ${t.input}`}
