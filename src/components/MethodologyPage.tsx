@@ -80,16 +80,23 @@ export default function MethodologyPage() {
     setRecomputingAll(true);
     setError(null);
     setSavedMsg(null);
-    const poll = setInterval(async () => {
+    let stopped = false;
+    let timerId: number | null = null;
+    const poll = async () => {
+      if (stopped) return;
       try {
         const res = await fetch('/api/screener/recompute-status');
-        if (res.ok) {
+        if (res.ok && !stopped) {
           setRecomputeProgress(await res.json());
         }
       } catch {
-        return;
+        // ignore transient poll failure
       }
-    }, 600);
+      if (!stopped) {
+        timerId = window.setTimeout(poll, 700);
+      }
+    };
+    timerId = window.setTimeout(poll, 600);
 
     try {
       const res = await fetch('/api/screener/recompute-all', { method: 'POST' });
@@ -101,7 +108,8 @@ export default function MethodologyPage() {
     } catch (err: any) {
       setError(err.message || 'Failed to recompute');
     } finally {
-      clearInterval(poll);
+      stopped = true;
+      if (timerId !== null) window.clearTimeout(timerId);
       setRecomputingAll(false);
     }
   };
@@ -241,9 +249,71 @@ export default function MethodologyPage() {
                 <strong className={t.heading}>Entry Timing Classification:</strong> Separates <code className={codeCls}>BUY NOW (Aligned)</code> (Buy/Strong Buy + safety gates: not illiquid, no cross-check warning, no quarterly deterioration, Smart Money &ne; Distribution + <code className={codeCls}>RS &ge; 50</code> + [Stage 2 OR Stage 1 + Bullish + <code className={codeCls}>RS &ge; 60</code>] + <code className={codeCls}>Net R:R &ge; 1.8</code>) from <code className={codeCls}>ACCUMULATE (Value Dip)</code> (Safe + MOS &ge; 20% in basing/dip) and <code className={codeCls}>WAIT FOR BREAKOUT</code>.
               </div>
               <div>
-                <strong className={t.heading}>4 Legend Playbooks &amp; 2.24% Fee-Adjusted Net R:R:</strong> Screens for <code className={codeCls}>Buffett Moat</code>, <code className={codeCls}>Minervini Leader</code>, <code className={codeCls}>Lynch GARP</code>, and <code className={codeCls}>Dividend Fortress</code>, and computes ATR/20D-swing stop-losses and target prices deducting <code className={codeCls}>2.24%</code> CSE round-trip transaction fees.
+                <strong className={t.heading}>4 Legend Playbooks &amp; 2.24% Fee-Adjusted Net R:R:</strong> Screens for <code className={codeCls}>Buffett Moat</code>, <code className={codeCls}>Minervini Leader</code>, <code className={codeCls}>Lynch GARP</code>, and <code className={codeCls}>Dividend Fortress</code>, and computes ATR/20D-swing stop-losses and target prices deducting <code className={codeCls}>2.24%</code> CSE round-trip transaction fees (<code className={codeCls}>1.12%</code> one-way; conservative <code className={codeCls}>1.023×</code> break-even threshold in <code className={codeCls}>trader_radar.py</code>).
+              </div>
+              <div>
+                <strong className={t.heading}>Action Gate vs. Reference Display (SL / T / Net R:R):</strong> For safety, <code className={codeCls}>Stage 4 (Downtrend)</code>, <code className={codeCls}>Sell</code>, and <code className={codeCls}>High Risk</code> stocks keep persisted <code className={codeCls}>target_price</code> and <code className={codeCls}>net_rr_ratio</code> suppressed in SQLite. However, <code className={codeCls}>/api/screener</code> also returns strictly additive read-only <code className={codeCls}>ref_stop_loss</code>, <code className={codeCls}>ref_target_price</code>, and <code className={codeCls}>ref_net_rr_ratio</code> so the UI displays valid levels with a muted <code className={codeCls}>Ref</code> badge and explicit gate reason (e.g., <code className={codeCls}>Stage 4</code>) — and partial <code className={codeCls}>SL</code>-only rows display <code className={codeCls}>SL X &middot; T &mdash;</code> instead of blanking out.
               </div>
             </div>
+          </div>
+
+          <div className={`${t.card} p-4 space-y-3 text-xs`}>
+            <h3 className={`text-xs font-bold uppercase border-b pb-2 ${t.border} ${t.heading}`}>
+              SL Macro &amp; Political Regime (top10_v2_calibrated)
+            </h3>
+            <div className={`space-y-2 leading-relaxed ${t.muted}`}>
+              <div>
+                <strong className={t.heading}>10 Calibrated Pillars (Weights = 100%):</strong>{' '}
+                <code className={codeCls}>Rates &amp; Curve 18%</code> &middot;{' '}
+                <code className={codeCls}>Inflation (CCPI) 14%</code> &middot;{' '}
+                <code className={codeCls}>FX (USD/LKR) 13%</code> &middot;{' '}
+                <code className={codeCls}>Reserves &amp; Cover 10%</code> &middot;{' '}
+                <code className={codeCls}>Fiscal &amp; Tax 10%</code> &middot;{' '}
+                <code className={codeCls}>IMF &amp; Debt 9%</code> &middot;{' '}
+                <code className={codeCls}>GDP &amp; Credit 8%</code> &middot;{' '}
+                <code className={codeCls}>Remittances &amp; Tourism 7%</code> &middot;{' '}
+                <code className={codeCls}>Commodities &amp; Freight 6%</code> &middot;{' '}
+                <code className={codeCls}>Political &amp; Regulatory 5%</code>.
+              </div>
+              <div>
+                <strong className={t.heading}>Official Sources &amp; Release-Date Integrity:</strong> Fetches concurrently via <code className={codeCls}>ThreadPoolExecutor</code> from CBSL (MPR, monthly CCPI, and External Sector Performance for GOR, workers&apos; remittances &amp; tourism earnings), ExchangeRate-API, World Bank, IMF DataMapper, ICE Brent (Yahoo Finance), and official RSS evidence. Monthly headline <strong>CBSL CCPI YoY</strong> is kept distinct from <strong>IMF projected annual CPI</strong>, and <code className={codeCls}>direct_live_keys</code> (<code className={codeCls}>&le;90d</code> CBSL guard) prevents LLM fallbacks from overwriting official release dates.
+              </div>
+              <div>
+                <strong className={t.heading}>Non-Blocking Refresh &amp; Coverage:</strong> Refresh runs in the background (<code className={codeCls}>background=true</code>, polling <code className={codeCls}>/api/ops/jobs/&#123;jobKey&#125;</code>) with <code className={codeCls}>15s</code> per-LLM request timeouts and a <code className={codeCls}>28s</code> per-slot rotation budget. Missing sources remain explicitly flagged (never fabricated).
+              </div>
+              <div>
+                <strong className={t.heading}>Reference &amp; Audit Modal (<code className={codeCls}>/api/macro-regime/reference</code>):</strong> Clicking any pillar card or sector macro <code className={codeCls}>&#9432;</code> cue opens a read-only audit showing exact indicator values, clickable <code className={codeCls}>https://</code> links, matched keyword/rubric rules (e.g., <code className={codeCls}>imf_eff_review</code>), and sector beta math: <code className={codeCls}>sum(Delta &divide; 10) / denominator = Raw Ratio</code> (where negative FX beta turns weaker LKR into a tailwind for USD exporters like <code className={codeCls}>Software &amp; Services</code>).
+              </div>
+            </div>
+          </div>
+
+          <div className={`${t.card} p-4 space-y-3 text-xs`}>
+            <h3 className={`text-xs font-bold uppercase border-b pb-2 ${t.border} ${t.heading}`}>
+              Downloader, PDF Extraction, FYE Guards &amp; AI Key Pool
+            </h3>
+            <div className={`space-y-2 leading-relaxed ${t.muted}`}>
+              <div>
+                <strong className={t.heading}>Isolated Heavy Processing:</strong> CPU-heavy PyMuPDF / <code className={codeCls}>pdfplumber</code> parsing runs in a low-priority <code className={codeCls}>ProcessPoolExecutor</code> (<code className={codeCls}>worker_pool.py</code>, <code className={codeCls}>PDF_EXTRACT_SEM</code>, <code className={codeCls}>180s</code> timeout, <code className={codeCls}>BrokenProcessPool</code> recovery). Permanent CDN HTTP <code className={codeCls}>403/404/410</code> errors are labeled <code className={codeCls}>upstream_blocked</code> and skipped on retry unless opted in.
+              </div>
+              <div>
+                <strong className={t.heading}>FYE &amp; Path Integrity:</strong> Extraction only populates <code className={codeCls}>fiscal_year_end_month</code> when unset and <code className={codeCls}>auto_verified</code> at a quarter-end (<code className={codeCls}>3, 6, 9, 12</code>); updates require agreeing verified Annual filings via <code className={codeCls}>reconcile_company_fiscal_year_end_months()</code>. File matching uses pure-string POSIX-safe <code className={codeCls}>normalize_pdf_path()</code>.
+              </div>
+              <div>
+                <strong className={t.heading}>Active LLM Key Pool (<code className={codeCls}>key_pool.py</code>):</strong> 2D <code className={codeCls}>(Key &times; Model)</code> cooldown/quota isolation across Gemini (<code className={codeCls}>gemini-3.1-flash-lite</code>, <code className={codeCls}>gemini-2.5-flash-lite</code>, <code className={codeCls}>gemini-2.5-flash</code>, <code className={codeCls}>gemma-3-27b-it</code>), Groq (<code className={codeCls}>openai/gpt-oss-120b</code>, <code className={codeCls}>openai/gpt-oss-20b</code>, <code className={codeCls}>qwen/qwen3.8-27b</code>), and OpenRouter (<code className={codeCls}>openrouter/free</code>). Legacy names are remapped via <code className={codeCls}>DEPRECATED_MODEL_MAP</code>.
+              </div>
+            </div>
+          </div>
+
+          <div className={`${t.card} p-4 space-y-2 text-xs`}>
+            <h3 className={`text-xs font-bold uppercase border-b pb-2 ${t.border} ${t.heading}`}>
+              Known External Limitations &amp; Notes
+            </h3>
+            <ul className={`list-disc pl-4 space-y-1 text-[11px] leading-relaxed ${t.muted}`}>
+              <li>Legacy CSE CDN HTTP <code className={codeCls}>403</code> URLs are upstream-blocked and classified separately from retryable errors.</li>
+              <li>Image-only scanned PDFs (<code className={codeCls}>scanned_pdf_unsupported</code>) require OCR or manual entry.</li>
+              <li>A few unlinked interim PDFs with audited comparative columns are kept unlinked rather than overwriting existing <code className={codeCls}>auto_verified</code> filings.</li>
+              <li>All outputs are quantitative research and calculation audit references — not personal investment advice.</li>
+            </ul>
           </div>
 
           <div className={`${t.card} p-4 space-y-3 text-xs`}>
@@ -441,7 +511,7 @@ export default function MethodologyPage() {
 
               <div className={`pt-2 border-t ${t.border}`}>
                 <div className={`${t.microLabel} mb-2`}>
-                  Composite Pillar Weights (Liquidity is Penalty-Only)
+                  Composite Pillar Weights (0–100, auto-normalized; Liquidity is Penalty-Only)
                 </div>
                 {(['valuation', 'quality', 'growth', 'momentum'] as const).map((key) => (
                   <div key={key} className="flex justify-between items-center mb-1.5">
