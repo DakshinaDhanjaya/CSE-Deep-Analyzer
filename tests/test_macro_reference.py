@@ -93,4 +93,6 @@ def test_macro_reference_url_safety_and_disclaimer():
     assert sw['contributions'][0]['key'] == 'fx_usd_lkr'
     assert sw['contributions'][0]['beta'] < 0
     assert sw['contributions'][0]['direction'] == 'positive'
+    assert sw['denominator'] > 0
+    assert abs((sw['numerator_sum'] / sw['denominator']) - sw['raw_ratio']) < 0.001
     assert 'no specific news article matched' in (sw['news_note'] or '').lower()

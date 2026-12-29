@@ -871,10 +871,7 @@ def compute_net_rr_block_reason(score: Any, latest_price: Optional[float] = None
         return 'Stale >18m'
     if vt or 'Value Trap Risk' in red_flags:
         return 'Value Trap'
-    if stage.startswith('Stage 4') and (
-        action == 'AVOID / EXIT'
-        or (safety in ('Caution', 'High Risk') and (beneish or vt or (mdd is not None and float(mdd) >= 50.0)))
-    ):
+    if stage.startswith('Stage 4'):
         return 'Stage 4'
     if fv is not None and latest_price is not None and float(latest_price) > 0 and float(fv) <= float(latest_price) * 1.023:
         return 'FV < Px'
@@ -883,6 +880,52 @@ def compute_net_rr_block_reason(score: Any, latest_price: Optional[float] = None
     if fv is None and not stage.startswith('Stage 2'):
         return 'No FV'
     return 'No Stop/Target'
+
+
+def compute_reference_trade_levels(score: Any, latest_price: Optional[float] = None) -> Dict[str, Any]:
+    """Compute strictly additive read-only reference SL / Target / Net R:R without altering action gates.
+
+    Preserves existing Stage 4 / Sell / High Risk suppression on ``target_price`` and
+    ``net_rr_ratio`` while exposing the formula-derived reference numbers for transparency.
+    """
+    if score is None:
+        return {
+            'ref_stop_loss': None,
+            'ref_target_price': None,
+            'ref_net_rr_ratio': None,
+            'is_actionable_setup': False,
+            'setup_gate_reason': 'No Data',
+        }
+    sl = getattr(score, 'stop_loss', None) if not isinstance(score, dict) else score.get('stop_loss')
+    tgt = getattr(score, 'target_price', None) if not isinstance(score, dict) else score.get('target_price')
+    rr = getattr(score, 'net_rr_ratio', None) if not isinstance(score, dict) else score.get('net_rr_ratio')
+    fv = getattr(score, 'fair_value', None) if not isinstance(score, dict) else score.get('fair_value')
+    price = float(latest_price) if (latest_price is not None and float(latest_price) > 0) else None
+
+    is_actionable = rr is not None and float(rr) > 0
+    gate_reason = None if is_actionable else compute_net_rr_block_reason(score, latest_price)
+
+    ref_sl = _r2(float(sl)) if sl is not None else None
+    ref_tgt = _r2(float(tgt)) if tgt is not None else None
+    if ref_tgt is None and fv is not None and price is not None and float(fv) > price * 1.023:
+        ref_tgt = _r2(min(float(fv), price * 2.0))
+
+    ref_rr: Optional[float] = _r2(float(rr)) if (rr is not None and float(rr) > 0) else None
+    if ref_rr is None and ref_sl is not None and ref_tgt is not None and price is not None and ref_sl < price:
+        net_up = ((ref_tgt - price) / price) * 100.0 - CSE_ROUND_TRIP_FEE_PCT
+        net_rk = ((price - ref_sl) / price) * 100.0 + CSE_ROUND_TRIP_FEE_PCT
+        if net_rk > 0 and net_up > 0:
+            ref_rr = _r2(min(15.0, net_up / net_rk))
+        else:
+            ref_rr = 0.0
+
+    return {
+        'ref_stop_loss': ref_sl,
+        'ref_target_price': ref_tgt,
+        'ref_net_rr_ratio': ref_rr,
+        'is_actionable_setup': bool(is_actionable),
+        'setup_gate_reason': gate_reason,
+    }
 
 
 def score_to_radar_dict(score: Any) -> Dict[str, Any]:

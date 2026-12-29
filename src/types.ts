@@ -346,6 +346,11 @@ export interface TraderRadarSummary {
   net_upside_pct: number | null;
   net_risk_pct: number | null;
   net_rr_block_reason?: string | null;
+  ref_stop_loss?: number | null;
+  ref_target_price?: number | null;
+  ref_net_rr_ratio?: number | null;
+  is_actionable_setup?: boolean;
+  setup_gate_reason?: string | null;
 }
 
 export interface MacroImpactSummary {
@@ -539,6 +544,11 @@ export interface ScreenerRow {
   optimizer_eligible?: boolean;
   optimizer_exclusion_reason?: string | null;
   net_rr_block_reason?: string | null;
+  ref_stop_loss?: number | null;
+  ref_target_price?: number | null;
+  ref_net_rr_ratio?: number | null;
+  is_actionable_setup?: boolean;
+  setup_gate_reason?: string | null;
   beneish_flag?: boolean;
   value_trap_flag?: boolean;
   quarterly_deterioration_flag?: boolean;
@@ -692,6 +702,11 @@ export interface FairValueSummary {
   optimizer_eligible?: boolean;
   optimizer_exclusion_reason?: string | null;
   net_rr_block_reason?: string | null;
+  ref_stop_loss?: number | null;
+  ref_target_price?: number | null;
+  ref_net_rr_ratio?: number | null;
+  is_actionable_setup?: boolean;
+  setup_gate_reason?: string | null;
   beneish_flag?: boolean;
   value_trap_flag?: boolean;
   quarterly_deterioration_flag?: boolean;
@@ -1072,6 +1087,11 @@ export interface HoldingItem {
   mos_pct?: number | null;
   net_rr_ratio?: number | null;
   net_rr_block_reason?: string | null;
+  ref_stop_loss?: number | null;
+  ref_target_price?: number | null;
+  ref_net_rr_ratio?: number | null;
+  is_actionable_setup?: boolean;
+  setup_gate_reason?: string | null;
   safety_tier?: string | null;
   market_stage?: string | null;
   target_price?: number | null;
@@ -1101,6 +1121,11 @@ export interface WatchlistItem {
   mos_pct?: number | null;
   net_rr_ratio?: number | null;
   net_rr_block_reason?: string | null;
+  ref_stop_loss?: number | null;
+  ref_target_price?: number | null;
+  ref_net_rr_ratio?: number | null;
+  is_actionable_setup?: boolean;
+  setup_gate_reason?: string | null;
   safety_tier?: string | null;
   market_stage?: string | null;
   target_price?: number | null;

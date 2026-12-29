@@ -1947,6 +1947,8 @@ def build_macro_reference_payload(
             'expected_return_adj_pct': sm.get('expected_return_adj_pct'),
             'top_drivers': sm.get('top_drivers'),
             'active_event_count': len(matched_events),
+            'numerator_sum': round(weighted_impact, 5),
+            'denominator': round(weight_norm, 5),
             'raw_ratio': round(weighted_impact / max(1e-6, weight_norm), 4) if weight_norm > 0 else 0.0,
             'formula': 'sector_ratio = sum(beta × score × weight × freshness × confidence) / sum(|beta| × weight × freshness × confidence)',
             'contributions': contribs,

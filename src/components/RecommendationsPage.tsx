@@ -1279,23 +1279,32 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                 )}
               </div>
             </div>
-            {showAllSectors && (
+            {showAllSectors && (() => {
+              const visibleSectors = allSectors.filter((s) => s.count > 0);
+              return (
               <div className={`${t.card} p-3.5 space-y-2.5`}>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
                   <span className={`font-bold uppercase tracking-wider ${t.heading}`}>
-                    <MetricLabel label={`All ${allSectors.length} CSE Sectors — Macro & Valuation Breakdown`} term="1y macro range" />
+                    <MetricLabel label={`All ${visibleSectors.length} CSE Sectors — Macro & Valuation Breakdown`} term="1y macro range" />
                   </span>
                   <span className={`font-mono ${t.muted}`}>
                     ≥ +12 Tailwind · −12 to +12 Neutral · ≤ −12 Headwind · Click any sector to filter
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-2 text-[11px]">
-                  {allSectors.map((s) => (
-                    <button
+                  {visibleSectors.map((s) => (
+                    <div
                       key={s.sector}
-                      type="button"
+                      role="button"
+                      tabIndex={0}
                       onClick={() => setSector(sector === s.sector ? 'ALL' : s.sector)}
-                      className={`text-left ${t.subCard} p-2.5 space-y-1.5 border transition-colors ${
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSector(sector === s.sector ? 'ALL' : s.sector);
+                        }
+                      }}
+                      className={`text-left ${t.subCard} p-2.5 space-y-1.5 border cursor-pointer transition-colors ${
                         sector === s.sector
                           ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]/40'
                           : 'hover:border-[var(--border-strong)]'
@@ -1305,12 +1314,26 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                         <span className={`font-semibold leading-tight truncate ${t.heading}`} title={s.sector}>
                           {s.sector}
                         </span>
-                        <StatusBadge
-                          variant={s.stance === 'Tailwind' ? 'emerald' : s.stance === 'Headwind' ? 'rose' : 'amber'}
-                          className="shrink-0 font-mono tabular-nums text-[9px]"
-                        >
-                          {s.macroScore >= 0 ? '+' : ''}{s.macroScore.toFixed(1)} · {s.stance}
-                        </StatusBadge>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <StatusBadge
+                            variant={s.stance === 'Tailwind' ? 'emerald' : s.stance === 'Headwind' ? 'rose' : 'amber'}
+                            className="shrink-0 font-mono tabular-nums text-[9px]"
+                          >
+                            {s.macroScore >= 0 ? '+' : ''}{s.macroScore.toFixed(1)} · {s.stance}
+                          </StatusBadge>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMacroRefTarget({ kind: 'sector', sector: s.sector });
+                            }}
+                            aria-label={`Inspect macro audit for ${s.sector}`}
+                            title={`Why is ${s.sector} ${s.macroScore >= 0 ? '+' : ''}${s.macroScore.toFixed(1)}?`}
+                            className={`p-0.5 rounded hover:opacity-100 opacity-70 ${t.muted}`}
+                          >
+                            <Info size={11} />
+                          </button>
+                        </div>
                       </div>
                       <div className={`grid grid-cols-2 gap-x-2 gap-y-0.5 text-[10px] font-mono tabular-nums ${t.muted}`}>
                         <span>Stocks: <strong className={t.heading}>{s.count}</strong></span>
@@ -1318,11 +1341,12 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                         <span>Avg Sc: <strong className={t.heading}>{s.avgComp != null ? s.avgComp.toFixed(1) : '—'}</strong></span>
                         <span>Med MoS: <strong className={t.heading}>{s.medMos != null ? `${s.medMos > 0 ? '+' : ''}${s.medMos.toFixed(1)}%` : '—'}</strong></span>
                       </div>
-                    </button>
+                    </div>
                   ))}
                 </div>
               </div>
-            )}
+              );
+            })()}
           </div>
         );
       })() : null}
@@ -1706,38 +1730,62 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                         </div>
                       </td>
 
-                      <td
-                        className={`${tdCls} text-right`}
-                        title={`Entry: ${r.entry_zone_low ?? '-'}-${r.entry_zone_high ?? '-'} | Stop: ${r.stop_loss ?? '-'} | Target: ${r.target_price ?? '-'} | 2.24% CSE fee-adjusted`}
-                      >
-                        <div
-                          className={`font-bold ${
-                            r.net_rr_ratio != null && r.net_rr_ratio >= 2.0
-                              ? isDark ? 'text-emerald-400' : 'text-emerald-700'
-                              : r.net_rr_ratio != null && r.net_rr_ratio >= 1.2
-                                ? isDark ? 'text-amber-400' : 'text-amber-700'
-                                : r.net_rr_ratio != null && r.net_rr_ratio > 0
-                                  ? isDark ? 'text-rose-400' : 'text-rose-700'
+                      {(() => {
+                        const effSl = r.stop_loss ?? r.ref_stop_loss ?? null;
+                        const effTgt = r.target_price ?? r.ref_target_price ?? null;
+                        const effRr =
+                          r.net_rr_ratio != null && r.net_rr_ratio > 0
+                            ? r.net_rr_ratio
+                            : r.ref_net_rr_ratio != null && r.ref_net_rr_ratio > 0
+                              ? r.ref_net_rr_ratio
+                              : null;
+                        const isRef = !(r.net_rr_ratio != null && r.net_rr_ratio > 0);
+                        const gateLbl = r.setup_gate_reason || r.net_rr_block_reason || 'No Stop/Target';
+                        return (
+                          <td
+                            className={`${tdCls} text-right`}
+                            title={`Entry: ${r.entry_zone_low ?? '-'}-${r.entry_zone_high ?? '-'} | Stop: ${effSl ?? '-'} | Target: ${effTgt ?? '-'}${isRef ? ` | Reference only — ${gateLbl}` : ''} | 2.24% CSE fee-adjusted`}
+                          >
+                            <div
+                              className={`font-bold flex items-center justify-end gap-1 ${
+                                effRr != null && !isRef
+                                  ? effRr >= 2.0
+                                    ? isDark ? 'text-emerald-400' : 'text-emerald-700'
+                                    : effRr >= 1.2
+                                      ? isDark ? 'text-amber-400' : 'text-amber-700'
+                                      : isDark ? 'text-rose-400' : 'text-rose-700'
                                   : t.muted
-                          }`}
-                        >
-                          {r.net_rr_ratio != null && r.net_rr_ratio > 0 ? (
-                            `${r.net_rr_ratio.toFixed(2)}x`
-                          ) : (
-                            <span
-                              className={`${pillCls} ${getBadgeClass('slate', isDark)} font-normal`}
-                              title={`Trade Net R:R unavailable: ${r.net_rr_block_reason || 'No Stop/Target'}`}
+                              }`}
                             >
-                              {r.net_rr_block_reason || 'No Target'}
-                            </span>
-                          )}
-                        </div>
-                        <div className={`text-[10px] truncate mt-0.5 ${t.muted}`}>
-                          {r.stop_loss != null && r.target_price != null
-                            ? `SL ${Math.round(r.stop_loss)} · T ${Math.round(r.target_price)}`
-                            : '-'}
-                        </div>
-                      </td>
+                              {effRr != null ? (
+                                <>
+                                  <span>{effRr.toFixed(2)}x</span>
+                                  {isRef && (
+                                    <span
+                                      className={`${pillCls} ${getBadgeClass('slate', isDark)} font-normal text-[9px]`}
+                                      title={`Reference only — ${gateLbl}`}
+                                    >
+                                      Ref
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                <span
+                                  className={`${pillCls} ${getBadgeClass('slate', isDark)} font-normal`}
+                                  title={`Trade Net R:R unavailable: ${gateLbl}`}
+                                >
+                                  {gateLbl}
+                                </span>
+                              )}
+                            </div>
+                            <div className={`text-[10px] truncate mt-0.5 ${t.muted}`}>
+                              {effSl != null || effTgt != null
+                                ? `SL ${effSl != null ? Math.round(effSl) : '—'} · T ${effTgt != null ? Math.round(effTgt) : '—'}`
+                                : gateLbl}
+                            </div>
+                          </td>
+                        );
+                      })()}
 
                       <td className={`${tdCls} text-center`} title={r.macro_drivers || 'Sri Lanka Macro Impact'}>
                         <div>

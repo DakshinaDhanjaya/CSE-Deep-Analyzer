@@ -67,6 +67,8 @@ interface SectorRef {
   expected_return_adj_pct: number | null;
   top_drivers: string | null;
   active_event_count: number;
+  numerator_sum?: number;
+  denominator?: number;
   raw_ratio: number;
   formula: string;
   contributions: SectorContribRef[];
@@ -364,7 +366,12 @@ export const MacroReferenceModal: React.FC<{
                       <th className="text-right px-2 py-1.5">Score</th>
                       <th className="text-right px-2 py-1.5">Beta</th>
                       <th className="text-right px-2 py-1.5">Wt</th>
-                      <th className="text-right px-2.5 py-1.5">Delta</th>
+                      <th
+                        className="text-right px-2.5 py-1.5"
+                        title="Numerator contribution (beta × score × weight × freshness × confidence) scaled by ×10 for readability"
+                      >
+                        Delta (×10 num.)
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -397,6 +404,17 @@ export const MacroReferenceModal: React.FC<{
                   </tbody>
                 </table>
               </div>
+              {sector.denominator != null && sector.denominator > 0 && (
+                <div className={`text-[10px] font-mono ${mutedCls}`}>
+                  sum(Delta ÷ 10) / denominator ={' '}
+                  {(sector.numerator_sum ?? 0).toFixed(5)} / {sector.denominator.toFixed(5)} ={' '}
+                  <strong className={isDark ? 'text-slate-200' : 'text-slate-800'}>
+                    {sector.raw_ratio >= 0 ? '+' : ''}
+                    {sector.raw_ratio.toFixed(4)}
+                  </strong>{' '}
+                  (Raw Ratio)
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">
