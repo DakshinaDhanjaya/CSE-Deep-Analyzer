@@ -5,6 +5,7 @@ import { useOpsJobs } from '../lib/useOpsJobs.js';
 import { JobStatusPill } from './ActiveJobsBar.js';
 import { MetricLabel, SectionCard } from './ui/MetricHelp.js';
 import { StatusBadge } from './ui/PagePrimitives.js';
+import { MacroReferenceModal, type MacroReferenceTarget } from './MacroReferenceModal.js';
 
 interface Top10Category {
   key: string;
@@ -104,6 +105,7 @@ export default function MacroControlPanel() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
+  const [macroRefTarget, setMacroRefTarget] = useState<MacroReferenceTarget | null>(null);
 
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('political_stability');
@@ -372,7 +374,12 @@ export default function MacroControlPanel() {
                   </tr>
                 ) : (
                   cats.map((c) => (
-                    <tr key={c.key} className={t.tableRowHover}>
+                    <tr
+                      key={c.key}
+                      onClick={() => setMacroRefTarget({ kind: 'pillar', key: c.key })}
+                      title="Click to inspect formula, official sources, and matched news/evidence"
+                      className={`${t.tableRowHover} cursor-pointer`}
+                    >
                       <td className={`px-3 py-2 font-semibold ${t.heading}`}>{c.label}</td>
                       <td className="px-3 py-2 text-right">{(c.weight * 100).toFixed(0)}%</td>
                       <td
@@ -631,6 +638,7 @@ export default function MacroControlPanel() {
           </div>
         </div>
       </SectionCard>
+      <MacroReferenceModal target={macroRefTarget} onClose={() => setMacroRefTarget(null)} isDark={t.isDark} />
     </div>
   );
 }

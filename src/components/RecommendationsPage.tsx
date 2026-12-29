@@ -4,6 +4,7 @@ import type { ScreenerRow } from '../types.js';
 import DisclaimerBanner from './DisclaimerBanner.js';
 import CompanySearchInput from './CompanySearchInput.js';
 import DataSyncHubModal from './DataSyncHubModal.js';
+import { MacroReferenceModal, type MacroReferenceTarget } from './MacroReferenceModal.js';
 import { DualConvictionBadges, QuantInsightsStrip } from './QuantInsights.js';
 import { extractScoreDrivers } from '../lib/quantInsights.js';
 import { formatExactLkr } from '../lib/metricGlossary.js';
@@ -108,6 +109,7 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
   const [compareOpen, setCompareOpen] = useState(false);
   const [drawerMetricFilter, setDrawerMetricFilter] = useState('');
   const [showAllSectors, setShowAllSectors] = useState(false);
+  const [macroRefTarget, setMacroRefTarget] = useState<MacroReferenceTarget | null>(null);
 
   const toggleCompare = (sym: string) => {
     setCompareTray((prev) => {
@@ -1195,30 +1197,50 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
                   <MetricLabel label="Sector Macro Alignment:" term="1y macro range" />
                 </span>
                 {topRes.map((s) => (
-                  <button
-                    key={`res-${s.sector}`}
-                    type="button"
-                    onClick={() => setSector(sector === s.sector ? 'ALL' : s.sector)}
-                    className="hover:opacity-85"
-                    title={`${s.sector}: ${s.stance} (click to filter)`}
-                  >
-                    <StatusBadge variant={s.stance === 'Tailwind' ? 'emerald' : s.stance === 'Headwind' ? 'rose' : 'amber'}>
-                      {s.sector} {s.macroScore >= 0 ? '+' : ''}{s.macroScore.toFixed(1)}
-                    </StatusBadge>
-                  </button>
+                  <span key={`res-${s.sector}`} className="inline-flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setSector(sector === s.sector ? 'ALL' : s.sector)}
+                      className="hover:opacity-85"
+                      title={`${s.sector}: ${s.stance} (click to filter)`}
+                    >
+                      <StatusBadge variant={s.stance === 'Tailwind' ? 'emerald' : s.stance === 'Headwind' ? 'rose' : 'amber'}>
+                        {s.sector} {s.macroScore >= 0 ? '+' : ''}{s.macroScore.toFixed(1)}
+                      </StatusBadge>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMacroRefTarget({ kind: 'sector', sector: s.sector })}
+                      aria-label={`Inspect macro audit for ${s.sector}`}
+                      title={`Why is ${s.sector} ${s.macroScore >= 0 ? '+' : ''}${s.macroScore.toFixed(1)}?`}
+                      className={`p-0.5 rounded hover:opacity-100 opacity-65 ${t.muted}`}
+                    >
+                      <Info size={11} />
+                    </button>
+                  </span>
                 ))}
                 {botHead.map((s) => (
-                  <button
-                    key={`hd-${s.sector}`}
-                    type="button"
-                    onClick={() => setSector(sector === s.sector ? 'ALL' : s.sector)}
-                    className="hover:opacity-85"
-                    title={`${s.sector}: ${s.stance} (click to filter)`}
-                  >
-                    <StatusBadge variant={s.stance === 'Headwind' ? 'rose' : s.stance === 'Tailwind' ? 'emerald' : 'amber'}>
-                      {s.sector} {s.macroScore >= 0 ? '+' : ''}{s.macroScore.toFixed(1)}
-                    </StatusBadge>
-                  </button>
+                  <span key={`hd-${s.sector}`} className="inline-flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setSector(sector === s.sector ? 'ALL' : s.sector)}
+                      className="hover:opacity-85"
+                      title={`${s.sector}: ${s.stance} (click to filter)`}
+                    >
+                      <StatusBadge variant={s.stance === 'Headwind' ? 'rose' : s.stance === 'Tailwind' ? 'emerald' : 'amber'}>
+                        {s.sector} {s.macroScore >= 0 ? '+' : ''}{s.macroScore.toFixed(1)}
+                      </StatusBadge>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMacroRefTarget({ kind: 'sector', sector: s.sector })}
+                      aria-label={`Inspect macro audit for ${s.sector}`}
+                      title={`Why is ${s.sector} ${s.macroScore >= 0 ? '+' : ''}${s.macroScore.toFixed(1)}?`}
+                      className={`p-0.5 rounded hover:opacity-100 opacity-65 ${t.muted}`}
+                    >
+                      <Info size={11} />
+                    </button>
+                  </span>
                 ))}
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -2729,6 +2751,7 @@ export default function RecommendationsPage({ onSelectSymbol, onOpenOptimizer }:
           </div>
         </div>
       )}
+      <MacroReferenceModal target={macroRefTarget} onClose={() => setMacroRefTarget(null)} isDark={t.isDark} />
     </PageShell>
   );
 }

@@ -1730,6 +1730,246 @@ def get_current_macro_regime() -> Dict[str, Any]:
     return snap
 
 
+_PILLAR_INDICATOR_KEYS: Dict[str, Tuple[str, ...]] = {
+    'rates_curve': ('cbsl_opr_pct', 'cbsl_policy_stance', 'cbsl_srr_pct', 'cbsl_awpr_pct', 'cbsl_tbill_364d_pct'),
+    'inflation': ('ccpi_yoy_pct', 'cbsl_ccpi_yoy_pct', 'imf_cpi_yoy_pct', 'wb_cpi_yoy_pct'),
+    'fx_usd_lkr': ('usd_lkr_spot', 'cbsl_usd_lkr'),
+    'reserves_cover': ('gross_reserves_usd_bn', 'wb_fx_reserves_usd', 'wb_current_account_pct'),
+    'fiscal_tax': ('imf_fiscal_balance_gdp_pct',),
+    'imf_debt': ('imf_gross_debt_gdp_pct',),
+    'gdp_credit': ('imf_gdp_growth_pct', 'wb_gdp_growth_pct', 'cse_aspi_30d_pct'),
+    'remittances_tourism': ('remittances_yoy_pct', 'tourism_revenue_yoy_pct'),
+    'commodities_freight': ('brent_crude_usd', 'fuel_import_shock'),
+    'political_regulatory': ('imf_eff_review', 'sovereign_rating', 'political_regulatory_score'),
+}
+
+
+def _safe_http_url(raw: Any) -> Optional[str]:
+    if not raw or not isinstance(raw, str):
+        return None
+    u = raw.strip()
+    low = u.lower()
+    if low.startswith('https://') or low.startswith('http://'):
+        return u
+    return None
+
+
+def build_macro_reference_payload(
+    macro_snap: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Build a strictly read-only provenance & formula audit payload for all 10 pillars and 20 sectors."""
+    snap = macro_snap if macro_snap is not None else get_current_macro_regime()
+    t10 = snap.get('top10_macro') if isinstance(snap.get('top10_macro'), dict) else {}
+    t10_cats = t10.get('categories') if isinstance(t10.get('categories'), list) else []
+    indicators = snap.get('official_indicators') if isinstance(snap.get('official_indicators'), dict) else {}
+    active_events = snap.get('active_event_overlays') if isinstance(snap.get('active_event_overlays'), list) else []
+
+    eff_weight_sum = sum(
+        float(c.get('effective_weight') or 0.0)
+        for c in t10_cats
+        if isinstance(c, dict) and c.get('status') != 'missing' and c.get('score') is not None
+    )
+
+    pillars_out: Dict[str, Dict[str, Any]] = {}
+    for cat in t10_cats:
+        if not isinstance(cat, dict) or not cat.get('key'):
+            continue
+        ck = str(cat['key'])
+        ind_list: List[Dict[str, Any]] = []
+        for ik in _PILLAR_INDICATOR_KEYS.get(ck, ()):
+            raw_ind = indicators.get(ik)
+            if not isinstance(raw_ind, dict):
+                continue
+            ind_list.append(
+                {
+                    'key': ik,
+                    'label': str(raw_ind.get('label') or ik),
+                    'value': raw_ind.get('value'),
+                    'text_value': raw_ind.get('text_value'),
+                    'unit': str(raw_ind.get('unit') or ''),
+                    'as_of_date': str(raw_ind.get('as_of_date') or '') or None,
+                    'source_org': str(raw_ind.get('source_org') or ''),
+                    'source_tier': str(raw_ind.get('source_tier') or ''),
+                    'source_url': _safe_http_url(raw_ind.get('source_url')),
+                }
+            )
+
+        news_evidence: List[Dict[str, Any]] = []
+        if ck == 'political_regulatory':
+            imf_ev = indicators.get('imf_eff_review')
+            if isinstance(imf_ev, dict) and imf_ev.get('text_value'):
+                txt = str(imf_ev['text_value'])
+                low = txt.lower()
+                rule = 'No keyword match'
+                pts = None
+                for kw in ('stall', 'suspend', 'delay', 'miss', 'fail', 'cancel'):
+                    if kw in low:
+                        rule = f'keyword "{kw}" -> -0.45'
+                        pts = -0.45
+                        break
+                if pts is None:
+                    for kw in ('complet', 'approv', 'board', 'staff-level', 'on track', 'review'):
+                        if kw in low:
+                            rule = f'keyword "{kw}" -> +0.30'
+                            pts = 0.30
+                            break
+                news_evidence.append(
+                    {
+                        'headline': txt,
+                        'source': str(imf_ev.get('source_org') or 'IMF'),
+                        'published_date': str(imf_ev.get('as_of_date') or '') or None,
+                        'url': _safe_http_url(imf_ev.get('source_url')),
+                        'rule': rule,
+                        'score_delta': pts,
+                    }
+                )
+            sov_ev = indicators.get('sovereign_rating')
+            if isinstance(sov_ev, dict) and sov_ev.get('text_value'):
+                txt = str(sov_ev['text_value'])
+                low = txt.lower()
+                rule = 'No keyword match'
+                pts = None
+                if any(w in low for w in ('upgrade', 'positive', 'ccc+', 'b-', 'b ', 'stable outlook')):
+                    rule = 'sovereign upgrade/stable keyword -> +0.35'
+                    pts = 0.35
+                elif any(w in low for w in ('downgrade', 'negative', 'default', 'sd', 'rd', 'selective default')):
+                    rule = 'sovereign downgrade/negative keyword -> -0.55'
+                    pts = -0.55
+                elif 'affirm' in low:
+                    rule = 'sovereign affirm keyword -> +0.10'
+                    pts = 0.10
+                news_evidence.append(
+                    {
+                        'headline': txt,
+                        'source': str(sov_ev.get('source_org') or 'Rating Agency'),
+                        'published_date': str(sov_ev.get('as_of_date') or '') or None,
+                        'url': _safe_http_url(sov_ev.get('source_url')),
+                        'rule': rule,
+                        'score_delta': pts,
+                    }
+                )
+
+        sc = cat.get('score')
+        ew = float(cat.get('effective_weight') or 0.0)
+        contrib_pts = round((ew * float(sc) * 100.0) / eff_weight_sum, 2) if (sc is not None and eff_weight_sum > 0) else 0.0
+        pillars_out[ck] = {
+            'key': ck,
+            'label': str(cat.get('label') or ck),
+            'weight': float(cat.get('weight') or 0.0),
+            'score': sc,
+            'confidence': cat.get('confidence'),
+            'age_days': cat.get('age_days'),
+            'freshness_mult': cat.get('freshness_mult'),
+            'effective_weight': ew,
+            'weighted_contribution_pts': contrib_pts,
+            'status': str(cat.get('status') or 'missing'),
+            'note': str(cat.get('note') or ''),
+            'evidence': str(cat.get('evidence') or ''),
+            'formula': 'pillar_contrib_pts = (weight × freshness × confidence × score × 100) / sum(effective_weights)',
+            'indicators': ind_list,
+            'news_evidence': news_evidence,
+            'evidence_note': (
+                None
+                if news_evidence
+                else 'Driven by deterministic macro sensitivity formula (no specific news article matched)'
+            ),
+            'sources': [_safe_http_url(u) for u in (cat.get('sources') or []) if _safe_http_url(u)],
+        }
+
+    sectors_out: Dict[str, Dict[str, Any]] = {}
+    for sm in (snap.get('sector_macro_impacts') or []):
+        if not isinstance(sm, dict) or not sm.get('sector'):
+            continue
+        sec_name = str(sm['sector'])
+        lookup_sec = 'Food, Beverage & Tobacco' if sec_name == 'Plantations' else sec_name
+        canon_sec = normalize_sector(lookup_sec)
+        betas_10 = dict(
+            SECTOR_TOP10_BETAS.get(canon_sec)
+            or SECTOR_TOP10_BETAS.get(lookup_sec)
+            or DEFAULT_SECTOR_TOP10_BETAS
+        )
+        contribs: List[Dict[str, Any]] = []
+        weighted_impact = 0.0
+        weight_norm = 0.0
+        for cat in t10_cats:
+            if not isinstance(cat, dict) or cat.get('status') == 'missing' or cat.get('score') is None:
+                continue
+            ck = str(cat.get('key') or '')
+            if ck not in betas_10:
+                continue
+            c_score = clamp(float(cat['score']), -1.0, 1.0)
+            c_conf = clamp(float(cat.get('confidence') if cat.get('confidence') is not None else 0.75), 0.1, 1.0)
+            c_w = clamp(float(cat.get('weight') if cat.get('weight') is not None else 0.10), 0.01, 0.50)
+            c_fresh = clamp(float(cat.get('freshness_mult') if cat.get('freshness_mult') is not None else 1.0), 0.20, 1.0)
+            beta = float(betas_10[ck])
+            eff_w = abs(beta) * c_w * c_fresh * c_conf
+            raw_c = beta * c_score * c_w * c_fresh * c_conf
+            weighted_impact += raw_c
+            weight_norm += eff_w
+            contribs.append(
+                {
+                    'key': ck,
+                    'label': str(cat.get('label') or ck),
+                    'pillar_score': round(c_score, 3),
+                    'beta': round(beta, 3),
+                    'weight': round(c_w, 3),
+                    'freshness_mult': round(c_fresh, 3),
+                    'confidence': round(c_conf, 3),
+                    'raw_contribution': round(raw_c, 5),
+                    'display_pts': round(raw_c * 10.0, 3),
+                    'direction': 'positive' if raw_c > 0.0001 else ('negative' if raw_c < -0.0001 else 'neutral'),
+                    'note': str(cat.get('note') or ''),
+                }
+            )
+        contribs.sort(key=lambda x: abs(float(x['raw_contribution'])), reverse=True)
+        matched_events: List[Dict[str, Any]] = []
+        for ev in active_events:
+            if not isinstance(ev, dict):
+                continue
+            ev_secs = [normalize_sector(str(s)) for s in (ev.get('sectors') or [])]
+            if (not ev_secs or normalize_sector(sec_name) in ev_secs) and not ev.get('symbols'):
+                matched_events.append(
+                    {
+                        'id': ev.get('id'),
+                        'title': str(ev.get('title') or ''),
+                        'category': str(ev.get('category') or ''),
+                        'score_delta': ev.get('score_delta'),
+                        'effective_from': ev.get('effective_from'),
+                        'expires_at': ev.get('expires_at'),
+                        'source_url': _safe_http_url(ev.get('source_url')),
+                        'notes': str(ev.get('notes') or ''),
+                    }
+                )
+        sectors_out[sec_name] = {
+            'sector': sec_name,
+            'macro_impact_score': sm.get('macro_impact_score'),
+            'macro_stance': sm.get('macro_stance'),
+            'expected_return_adj_pct': sm.get('expected_return_adj_pct'),
+            'top_drivers': sm.get('top_drivers'),
+            'active_event_count': len(matched_events),
+            'raw_ratio': round(weighted_impact / max(1e-6, weight_norm), 4) if weight_norm > 0 else 0.0,
+            'formula': 'sector_ratio = sum(beta × score × weight × freshness × confidence) / sum(|beta| × weight × freshness × confidence)',
+            'contributions': contribs,
+            'event_overlays': matched_events,
+            'news_note': (
+                None
+                if matched_events
+                else 'Driven by deterministic macro sensitivity formula (no specific news article matched)'
+            ),
+        }
+
+    return {
+        'disclaimer': 'Reference & Audit Only — Not a Recommendation',
+        'macro_regime_version': snap.get('macro_regime_version', 'top10_v2_calibrated'),
+        'as_of_date': snap.get('as_of_date'),
+        'overall_score': t10.get('overall_score'),
+        'coverage': t10.get('coverage'),
+        'regime_label': snap.get('regime_label'),
+        'pillars': pillars_out,
+        'sectors': sectors_out,
+    }
+
+
 def save_manual_macro_override(
     factor_scores: Dict[str, float],
     *,

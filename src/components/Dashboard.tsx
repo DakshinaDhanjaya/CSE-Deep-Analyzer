@@ -6,6 +6,7 @@ import { getBadgeClass, getThemeTokens } from '../theme.js';
 import type { ScreenerRow } from '../types.js';
 import { KpiCard, PageHeader, PageShell, StatusBadge } from './ui/PagePrimitives.js';
 import { MetricLabel } from './ui/MetricHelp.js';
+import { MacroReferenceModal, type MacroReferenceTarget } from './MacroReferenceModal.js';
 
 export default function Dashboard({
   onExplore,
@@ -28,6 +29,7 @@ export default function Dashboard({
   const [syncing, setSyncing] = useState(false);
 
   const [showApiPreview, setShowApiPreview] = useState(false);
+  const [macroRefTarget, setMacroRefTarget] = useState<MacroReferenceTarget | null>(null);
   const [showSectorMacroGrid, setShowSectorMacroGrid] = useState(false);
 
   const syncCompanies = async (sectorsData: any[]): Promise<boolean> => {
@@ -376,13 +378,16 @@ export default function Dashboard({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-2 text-[11px]">
               {list.map((s) => (
-                <div
+                <button
                   key={s.sector}
-                  className={`${t.subCard} px-2.5 py-2 flex items-center justify-between gap-2`}
+                  type="button"
+                  onClick={() => setMacroRefTarget({ kind: 'sector', sector: s.sector })}
+                  title={`Click to inspect why ${s.sector} is ${s.score >= 0 ? '+' : ''}${s.score.toFixed(1)} (${s.stance})`}
+                  className={`${t.subCard} px-2.5 py-2 flex items-center justify-between gap-2 text-left cursor-pointer hover:opacity-90`}
                 >
                   <div className="min-w-0">
                     <div className={`font-semibold truncate ${t.heading}`} title={s.sector}>{s.sector}</div>
-                    <div className={`text-[10px] font-mono ${t.muted}`}>{s.count} stocks</div>
+                    <div className={`text-[10px] font-mono ${t.muted}`}>{s.count} stocks · Why?</div>
                   </div>
                   <StatusBadge
                     variant={s.stance === 'Tailwind' ? 'emerald' : s.stance === 'Headwind' ? 'rose' : 'amber'}
@@ -390,7 +395,7 @@ export default function Dashboard({
                   >
                     {s.score >= 0 ? '+' : ''}{s.score.toFixed(1)} · {s.stance}
                   </StatusBadge>
-                </div>
+                </button>
               ))}
             </div>
           </div>
@@ -634,6 +639,7 @@ export default function Dashboard({
           </div>
         );
       })()}
+      <MacroReferenceModal target={macroRefTarget} onClose={() => setMacroRefTarget(null)} isDark={isDark} />
     </PageShell>
   );
 }

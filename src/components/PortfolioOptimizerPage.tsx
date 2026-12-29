@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
+import { MacroReferenceModal, type MacroReferenceTarget } from './MacroReferenceModal.js';
 import { MetricLabel } from './ui/MetricHelp.js';
 import {
   AlertTriangle,
@@ -398,6 +399,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
   const [showMacroSources, setShowMacroSources] = useState(false);
   const [macroLoading, setMacroLoading] = useState(false);
   const [macroNotice, setMacroNotice] = useState<string | null>(null);
+  const [macroRefTarget, setMacroRefTarget] = useState<MacroReferenceTarget | null>(null);
   const [macroSnapshot, setMacroSnapshot] = useState<MacroContext | null>(null);
   const [macroDiagnostics, setMacroDiagnostics] = useState<MacroDiagnostics | null>(null);
   const [settingsSavedMsg, setSettingsSavedMsg] = useState<string | null>(null);
@@ -1307,14 +1309,16 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                       ? 'No verified live data'
                       : (cat.evidence || cat.note || 'Verified official series');
                     return (
-                      <div
+                      <button
                         key={cat.key}
-                        title={`${catLabel} (${Math.round(cat.weight * 100)}% wt) — ${evidenceText}`}
-                        className={`p-2.5 border rounded flex flex-col justify-between gap-1 ${
-                          isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+                        type="button"
+                        onClick={() => setMacroRefTarget({ kind: 'pillar', key: cat.key })}
+                        title={`${catLabel} (${Math.round(cat.weight * 100)}% wt) — ${evidenceText} (click for Reference & Audit)`}
+                        className={`p-2.5 border rounded flex flex-col justify-between gap-1 text-left cursor-pointer transition-colors ${
+                          isDark ? 'bg-slate-900 border-slate-700 hover:border-slate-500' : 'bg-white border-slate-200 hover:border-slate-400'
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-1">
+                        <div className="flex items-start justify-between gap-1 w-full">
                           <span className={`font-sans font-bold leading-tight ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                             {catLabel}
                           </span>
@@ -1340,10 +1344,11 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
                         <div className={`text-[9.5px] leading-snug break-words ${mutedCls}`}>
                           {evidenceText}
                         </div>
-                        <div className={`text-[9px] pt-0.5 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'} ${mutedCls}`}>
-                          {cat.age_days != null ? `${cat.age_days}d old` : 'No date'} · {Math.round((cat.freshness_mult ?? 1) * 100)}% fresh
+                        <div className={`text-[9px] pt-0.5 border-t w-full flex items-center justify-between gap-1 ${isDark ? 'border-slate-800' : 'border-slate-100'} ${mutedCls}`}>
+                          <span>{cat.age_days != null ? `${cat.age_days}d old` : 'No date'} · {Math.round((cat.freshness_mult ?? 1) * 100)}% fresh</span>
+                          <span className="underline opacity-80">Why?</span>
                         </div>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
@@ -2145,6 +2150,7 @@ export default function PortfolioOptimizerPage({ onSelectSymbol }: PortfolioOpti
           )}
         </>
       )}
+      <MacroReferenceModal target={macroRefTarget} onClose={() => setMacroRefTarget(null)} isDark={isDark} />
     </div>
   );
 }

@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from ..services.ops_jobs import start_ops_job
 from ..db.connection import get_db
 from ..services.macro_regime import (
+    build_macro_reference_payload,
     delete_event_overlay,
     get_current_macro_regime,
     list_active_event_overlays,
@@ -168,3 +169,8 @@ async def get_macro_sectors_endpoint():
         'degraded_sources': snap.get('degraded_sources', []),
         'sectors': snap.get('sector_macro_impacts', []),
     }
+
+
+@router.get('/reference')
+async def get_macro_reference_endpoint():
+    return build_macro_reference_payload()
