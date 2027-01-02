@@ -2,6 +2,10 @@
 
 **CSE Deep Analyzer** is a full-stack quantitative, fundamental, and market-intelligence workstation for **Colombo Stock Exchange (CSE)** equities. It runs locally as the authoritative **Single Source of Truth** (Python FastAPI + SQLite + React/Vite desktop UI) and optionally syncs one-way to **Supabase** (PostgreSQL + RLS + Google OAuth) to power a mobile-first read-only **`cloud-web`** React PWA.
 
+**Live read-only cloud/PWA viewer:** [https://cse-deep-analyzer.vercel.app](https://cse-deep-analyzer.vercel.app)
+
+The cloud deployment is a read-only Supabase/PostgreSQL viewer protected by Google OAuth and allowlist/RLS access. It does not replace the local FastAPI/SQLite workstation, which owns ingestion, extraction and analytics.
+
 > **Authoritative Doc Policy:** This `README.md` is the single consolidated engineering handbook for the repository. Every path, route, table, command, threshold, and env var name below reflects the live codebase.
 
 ---
@@ -41,6 +45,14 @@
 - **Single Source of Truth:** All scoring, valuation, macro calibration, and technical signals compute locally in Python and persist in SQLite before syncing one-way to Supabase.
 - **Non-Blocking Web Server:** Heavy CPU-bound PDF parsing runs in a low-priority `ProcessPoolExecutor` (`spawn` context) so FastAPI's event loop and GIL remain responsive during downloads and batch recovery.
 - **Strict Secret Separation:** `SUPABASE_SERVICE_ROLE_KEY` and LLM API keys stay strictly backend-only; `cloud-web/` uses only public `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+
+### Recruiter-focused engineering highlights
+
+- **Verified 5-dimension equity analysis:** the composite score combines valuation, quality, growth and momentum pillars; liquidity and risk are calculated as a separate risk modifier, with missing-metric coverage and confidence handling.
+- **Evidence-gated PDF extraction:** deterministic PyMuPDF and `pdfplumber` extraction is followed by optional Tier-3 LLM recovery only for gaps. Accounting, unit and evidence checks determine whether a report becomes `auto_verified` or remains `needs_review`.
+- **Macro regime and testable analytics:** the Sri Lanka macro engine uses official-source feeds and walk-forward sector calibration; backtesting uses configurable strategies and transaction-cost settings.
+- **Fee-adjusted portfolio analytics:** the optimizer supports Monte Carlo-style simulated portfolio outcomes and applies the configured one-way fee for net performance analysis.
+- **One-way cloud synchronization:** local SQLite remains authoritative. Sync scripts export approved data to Supabase/PostgreSQL for the read-only PWA, with Google OAuth, allowlist checks and row-level security.
 
 ---
 
